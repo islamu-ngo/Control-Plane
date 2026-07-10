@@ -1,1 +1,6 @@
-<Solution />
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Event.ControlPlane.Blazor/Event.ControlPlane.Blazor.csproj" />
+    <Project Path="src/Event.ControlPlane.Client/Event.ControlPlane.Client.csproj" />
+  </Folder>
+</Solution>
