@@ -1,0 +1,15 @@
+# ABOUTME: Excludes local build and repository noise from future Control Plane Docker contexts.
+# ABOUTME: Keeps container inputs small without hiding product source or generated lock/config files.
+.git/
+.omo/
+dev/
+**/bin/
+**/obj/
+**/.vs/
+**/.vscode/
+**/.idea/
+**/.DS_Store
+**/*.user
+**/*.suo
+**/*.tmp
+**/*.log
