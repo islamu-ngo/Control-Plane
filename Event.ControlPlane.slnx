@@ -3,4 +3,7 @@
     <Project Path="src/Event.ControlPlane.Blazor/Event.ControlPlane.Blazor.csproj" />
     <Project Path="src/Event.ControlPlane.Client/Event.ControlPlane.Client.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Event.ControlPlane.Migration.CharacterizationTests/Event.ControlPlane.Migration.CharacterizationTests.csproj" />
+  </Folder>
 </Solution>
