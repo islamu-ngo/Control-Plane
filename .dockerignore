@@ -3,6 +3,8 @@
 .git/
 .omo/
 dev/
+.env
+.env.*
 **/bin/
 **/obj/
 **/.vs/
