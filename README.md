@@ -31,6 +31,7 @@ The public ISLAMU Event repository remains independently self-hostable and may n
 | `docs/ARCHITECTURE.md` | Product boundary and target architecture guardrails. |
 | `docs/SECURITY.md` | Security and provenance controls for the private Control Plane. |
 | `docs/OPERATIONS.md` | Operational checks for provenance, import readiness, and cleanup. |
+| `docs/PRODUCTION_OPERATIONS.md` | Production Compose/Coolify deployment, recovery, rotation, migration, upgrade, telemetry, and R10 drills. |
 | `docs/provenance/import-decision.md` | Approval basis, source facts, import decision, and adversarial probes. |
 | `docs/provenance/*.manifest.csv` | Machine-reviewable tracked file manifests with SHA-256 hashes. |
 | `docs/provenance/*.sha256` | Reproducible hash files for source verification. |
