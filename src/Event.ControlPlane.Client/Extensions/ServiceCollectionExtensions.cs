@@ -15,13 +15,19 @@ public static class ServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         services.TryAddSingleton<IControlPlaneRouteCatalog, ControlPlaneRouteCatalog>();
-        services.TryAddScoped<IControlPlaneOverviewService, UnconfiguredControlPlaneClient>();
-        services.TryAddScoped<IControlPlaneTenantService, UnconfiguredControlPlaneClient>();
-        services.TryAddScoped<IControlPlaneDomainService, UnconfiguredControlPlaneClient>();
-        services.TryAddScoped<IControlPlaneOperationsService, UnconfiguredControlPlaneClient>();
-        services.TryAddScoped<IControlPlanePlanService, UnconfiguredControlPlaneClient>();
-        services.TryAddScoped<IControlPlaneTenantConfigurationService, UnconfiguredControlPlaneClient>();
-
+        services.TryAddScoped<UnconfiguredFleetClient>();
+        services.TryAddScoped<IControlPlanePartnerService>(provider =>
+            provider.GetRequiredService<UnconfiguredFleetClient>());
+        services.TryAddScoped<IControlPlaneCustomerService>(provider =>
+            provider.GetRequiredService<UnconfiguredFleetClient>());
+        services.TryAddScoped<IControlPlaneInfrastructureService>(provider =>
+            provider.GetRequiredService<UnconfiguredFleetClient>());
+        services.TryAddScoped<IControlPlaneDeploymentService>(provider =>
+            provider.GetRequiredService<UnconfiguredFleetClient>());
+        services.TryAddScoped<IControlPlaneManagedInstanceService>(provider =>
+            provider.GetRequiredService<UnconfiguredFleetClient>());
+        services.TryAddScoped<IControlPlaneFleetOperationsService>(provider =>
+            provider.GetRequiredService<UnconfiguredFleetClient>());
         return services;
     }
 

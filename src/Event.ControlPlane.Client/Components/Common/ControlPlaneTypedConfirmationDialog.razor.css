@@ -1,0 +1,18 @@
+/* ABOUTME: Styles the bounded typed confirmation body using private Control Plane tokens. */
+/* ABOUTME: Keeps destructive confirmation content compact and readable at narrow widths. */
+
+.control-plane-confirmation__body {
+    display: grid;
+    gap: var(--isl-space-3);
+    max-inline-size: 32rem;
+}
+
+.control-plane-confirmation__body p {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.control-plane-confirmation__body code {
+    color: var(--isl-color-text);
+    font-weight: 700;
+}

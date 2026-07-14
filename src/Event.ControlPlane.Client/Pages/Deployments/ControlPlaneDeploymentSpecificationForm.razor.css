@@ -1,0 +1,56 @@
+/* ABOUTME: Provides dense isolated form layout for the schema-v1 Event deployment specification. */
+/* ABOUTME: Uses flat field groups, fixed type sizes, and responsive token-based spacing. */
+
+.control-plane-deployment-specification {
+    container-type: inline-size;
+    display: grid;
+    gap: var(--isl-space-5);
+    letter-spacing: 0;
+}
+
+.control-plane-deployment-specification__group {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.control-plane-deployment-specification__group legend {
+    margin-block-end: var(--isl-space-3);
+    color: var(--cp-text);
+    font-size: 0.875rem;
+    font-weight: 700;
+    line-height: 1.4;
+    letter-spacing: 0;
+}
+
+.control-plane-deployment-specification__grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--isl-space-3);
+}
+
+.control-plane-deployment-specification__message {
+    margin: 0;
+    color: var(--cp-error);
+    font-size: 0.875rem;
+    letter-spacing: 0;
+}
+
+.control-plane-deployment-specification__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--isl-space-2);
+}
+
+@container (max-width: 54rem) {
+    .control-plane-deployment-specification__grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@container (max-width: 34rem) {
+    .control-plane-deployment-specification__grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

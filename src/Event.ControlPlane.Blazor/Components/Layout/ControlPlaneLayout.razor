@@ -1,8 +1,8 @@
-@* ABOUTME: Minimal operator shell for the separate Event control-plane host.
-   ABOUTME: Keeps public and tenant navigation out of the dedicated control-plane app. *@
+@* ABOUTME: Operational shell for the private Event Control Plane managed fleet.
+   ABOUTME: Exposes only implemented partner, customer, connection, and deployment routes. *@
 @inherits LayoutComponentBase
 
-<MudThemeProvider />
+<MudThemeProvider Theme="@Theme" />
 <MudPopoverProvider />
 <MudDialogProvider DefaultFocus="DefaultFocus.FirstChild" />
 <MudSnackbarProvider />
@@ -12,38 +12,32 @@
 <div class="cp-shell">
     <aside class="cp-sidebar" aria-label="Control-plane navigation">
         <a class="cp-brand" href="@ControlPlaneRoutes.Overview">Event Control Plane</a>
-        <nav class="cp-nav" aria-label="Instance console navigation">
-            <span class="cp-nav__section">Instance console</span>
+        <nav class="cp-nav" aria-label="Control Plane navigation">
+            <span class="cp-nav__section">Operations</span>
             @foreach (var route in RouteCatalog.Navigation)
             {
                 <NavLink class="cp-nav__link" href="@route.Path" Match="@MatchFor(route)">
+                    <MudIcon Icon="@IconFor(route.Key)"
+                             Class="cp-nav__icon"
+                             Size="Size.Small"
+                             aria-hidden="true" />
                     @LabelFor(route.Key)
                 </NavLink>
-            }
-
-            @if (CurrentTenantSlug is { Length: > 0 } tenantSlug)
-            {
-                <span class="cp-nav__section">Tenant console</span>
-                @foreach (var route in RouteCatalog.TenantNavigation)
-                {
-                    <NavLink class="cp-nav__link" href="@TenantPath(route, tenantSlug)" Match="@MatchFor(route)">
-                        @LabelFor(route.Key)
-                    </NavLink>
-                }
             }
         </nav>
     </aside>
 
     <div class="cp-main">
         <header class="cp-topbar">
-            <span>Instance administration</span>
-            <a class="cp-link" href="/auth/signout">Sign out</a>
+            <span class="cp-topbar__context">Managed Event operations</span>
+            <form method="post" action="/auth/signout" class="cp-signout">
+                <AntiforgeryToken />
+                <button class="cp-link cp-signout__button" type="submit">Sign out</button>
+            </form>
         </header>
         <main id="main-content" class="cp-content" tabindex="-1">
             @Body
         </main>
-        <div class="cp-sr-only" aria-live="polite" aria-atomic="true"></div>
-        <div class="cp-sr-only" aria-live="assertive" aria-atomic="true"></div>
     </div>
 </div>
 
@@ -51,48 +45,105 @@
     [Inject]
     private IControlPlaneRouteCatalog RouteCatalog { get; set; } = null!;
 
-    [Inject]
-    private NavigationManager Navigation { get; set; } = null!;
-
-    private string? CurrentTenantSlug
+    private static readonly MudTheme Theme = new()
     {
-        get
+        PaletteLight = new PaletteLight
         {
-            var relativePath = Navigation.ToBaseRelativePath(Navigation.Uri).Trim('/');
-            var segments = relativePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-            return segments is ["tenant", var slug, ..] ? Uri.UnescapeDataString(slug) : null;
+            Primary = "#0D7668",
+            PrimaryContrastText = "#FFFFFF",
+            Secondary = "#65716A",
+            SecondaryContrastText = "#FFFFFF",
+            Background = "#F4F6F5",
+            Surface = "#FFFFFF",
+            TextPrimary = "#17211C",
+            TextSecondary = "#65716A",
+            LinesDefault = "#D6DDD9",
+            LinesInputs = "#A6B1AB",
+            Divider = "#D6DDD9",
+            Success = "#197044",
+            Warning = "#8A5200",
+            Error = "#B42318",
+            Info = "#356D86"
+        },
+        Typography = new Typography
+        {
+            Default = new DefaultTypography
+            {
+                FontFamily = ["Inter", "system-ui", "-apple-system", "sans-serif"],
+                FontSize = "1rem",
+                FontWeight = "400",
+                LineHeight = "1.6",
+                LetterSpacing = "0"
+            },
+            H1 = new H1Typography
+            {
+                FontSize = "2rem",
+                FontWeight = "700",
+                LineHeight = "1.2",
+                LetterSpacing = "0"
+            },
+            H2 = new H2Typography
+            {
+                FontSize = "1rem",
+                FontWeight = "700",
+                LineHeight = "1.3",
+                LetterSpacing = "0"
+            },
+            Body1 = new Body1Typography
+            {
+                FontSize = "1rem",
+                LineHeight = "1.6",
+                LetterSpacing = "0"
+            },
+            Body2 = new Body2Typography
+            {
+                FontSize = ".875rem",
+                LineHeight = "1.5",
+                LetterSpacing = "0"
+            },
+            Button = new ButtonTypography
+            {
+                FontSize = ".875rem",
+                FontWeight = "600",
+                TextTransform = "none",
+                LetterSpacing = "0"
+            },
+            Overline = new OverlineTypography
+            {
+                FontSize = ".75rem",
+                FontWeight = "700",
+                TextTransform = "uppercase",
+                LetterSpacing = "0"
+            }
+        },
+        LayoutProperties = new LayoutProperties
+        {
+            DefaultBorderRadius = "8px"
         }
-    }
+    };
 
     private static string LabelFor(string key) =>
         key switch
         {
             ControlPlaneRouteKeys.Overview => "Overview",
-            ControlPlaneRouteKeys.Tenants => "Tenants",
-            ControlPlaneRouteKeys.Domains => "Domains",
-            ControlPlaneRouteKeys.Operations => "Operations",
-            ControlPlaneRouteKeys.Plans => "Plan Studio",
-            ControlPlaneRouteKeys.Onboarding => "Onboarding",
-            ControlPlaneRouteKeys.Health => "Health",
-            ControlPlaneRouteKeys.Storage => "Storage",
-            ControlPlaneRouteKeys.Jobs => "Jobs",
-            ControlPlaneRouteKeys.Security => "Security",
-            ControlPlaneRouteKeys.Policies => "Policies",
-            ControlPlaneRouteKeys.TenantOverview => "Overview",
-            ControlPlaneRouteKeys.TenantSettings => "Settings",
-            ControlPlaneRouteKeys.TenantBranding => "Branding",
-            ControlPlaneRouteKeys.TenantModeration => "Moderation",
-            ControlPlaneRouteKeys.TenantUsers => "Users",
-            ControlPlaneRouteKeys.TenantFooterNavigation => "Footer & navigation",
-            ControlPlaneRouteKeys.TenantReports => "Reports",
-            ControlPlaneRouteKeys.TenantEvents => "Events",
-            ControlPlaneRouteKeys.TenantPolicies => "Policies",
+            ControlPlaneRouteKeys.Fleet => "Fleet",
+            ControlPlaneRouteKeys.Customers => "Customers",
+            ControlPlaneRouteKeys.Connections => "Connections",
+            ControlPlaneRouteKeys.Deployments => "Deployments",
             _ => key
+        };
+
+    private static string IconFor(string key) =>
+        key switch
+        {
+            ControlPlaneRouteKeys.Overview => Icons.Material.Filled.Dashboard,
+            ControlPlaneRouteKeys.Fleet => Icons.Material.Filled.Dashboard,
+            ControlPlaneRouteKeys.Customers => Icons.Material.Filled.Business,
+            ControlPlaneRouteKeys.Connections => Icons.Material.Filled.Cable,
+            ControlPlaneRouteKeys.Deployments => Icons.Material.Filled.CloudQueue,
+            _ => Icons.Material.Filled.Circle
         };
 
     private static NavLinkMatch MatchFor(ControlPlaneRouteDescriptor route) =>
         route.Key == ControlPlaneRouteKeys.Overview ? NavLinkMatch.All : NavLinkMatch.Prefix;
-
-    private static string TenantPath(ControlPlaneRouteDescriptor route, string tenantSlug) =>
-        route.Path.Replace("{TenantSlug}", Uri.EscapeDataString(tenantSlug), StringComparison.Ordinal);
 }

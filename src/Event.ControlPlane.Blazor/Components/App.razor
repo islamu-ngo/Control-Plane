@@ -10,14 +10,42 @@
     <base href="/" />
     <link href="_content/MudBlazor/MudBlazor.min.css" rel="stylesheet" />
     <link rel="stylesheet" href="css/control-plane.css" />
-    <link rel="icon" type="image/ico" href="favicon.ico" />
+    <link rel="stylesheet" href="Event.ControlPlane.Blazor.styles.css" />
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <HeadOutlet @rendermode="InteractiveServer" />
 </head>
 
 <body>
-    <CascadingAuthenticationState>
-        <Routes @rendermode="InteractiveServer" />
-    </CascadingAuthenticationState>
+    <div id="cp-application-shell">
+        <CascadingAuthenticationState>
+            <Routes @rendermode="InteractiveServer" />
+        </CascadingAuthenticationState>
+    </div>
+    <div id="components-reconnect-modal"
+         class="cp-reconnect"
+         role="alertdialog"
+         aria-modal="true"
+         aria-hidden="true"
+         aria-labelledby="cp-reconnect-title">
+        <div class="cp-reconnect__panel" tabindex="-1">
+            <h2 id="cp-reconnect-title">Control Plane connection</h2>
+            <div class="cp-reconnect__connecting">
+                <p><strong>Connection interrupted.</strong> Reconnecting to the control plane. An in-flight command may already have reached its target, so do not repeat it.</p>
+                <p>Attempt <span id="components-reconnect-current-attempt"></span> of <span id="components-reconnect-max-retries"></span>.</p>
+            </div>
+            <div class="cp-reconnect__failed">
+                <p><strong>Connection could not be restored.</strong></p>
+                <p>Reload, then refresh the affected resource before deciding whether to retry a command.</p>
+                <button class="cp-button" type="button" data-cp-reload>Reload page</button>
+            </div>
+            <div class="cp-reconnect__rejected">
+                <p><strong>Session state is no longer available.</strong></p>
+                <p>Reload to start a new circuit. No mutation will be replayed automatically.</p>
+                <button class="cp-button" type="button" data-cp-reload>Reload page</button>
+            </div>
+        </div>
+    </div>
+    <script src="js/control-plane-shell.js"></script>
     <script src="_framework/blazor.web.js"></script>
     <script src="_content/MudBlazor/MudBlazor.min.js"></script>
 </body>

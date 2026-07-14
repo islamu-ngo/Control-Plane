@@ -1,0 +1,159 @@
+/* ABOUTME: Provides scoped BEM styling for the managed customer inventory and create workflow. */
+/* ABOUTME: Keeps dense fleet records responsive using only the control-plane design tokens. */
+
+.control-plane-customers {
+    display: grid;
+    gap: var(--isl-space-4);
+    container-type: inline-size;
+    letter-spacing: 0;
+}
+
+.control-plane-customers__form {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+    gap: var(--isl-space-4);
+    align-items: start;
+}
+
+.control-plane-customers__form-actions {
+    display: flex;
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    gap: var(--isl-space-2);
+    align-items: center;
+}
+
+.control-plane-customers__message,
+.control-plane-customers__operation {
+    margin: 0;
+    color: var(--cp-muted);
+    font-size: 0.875rem;
+    line-height: 1.5;
+    letter-spacing: 0;
+}
+
+.control-plane-customers__operation {
+    padding: var(--isl-space-3) var(--isl-space-4);
+    border: 1px solid var(--cp-border);
+    border-radius: var(--isl-radius-lg);
+    background: var(--cp-panel-muted);
+    color: var(--cp-success);
+}
+
+.control-plane-customers__operation--error {
+    color: var(--cp-error);
+}
+
+.control-plane-customers__list {
+    display: grid;
+    gap: var(--isl-space-3);
+}
+
+.control-plane-customers__item {
+    display: grid;
+    gap: var(--isl-space-3);
+    padding: var(--isl-space-4);
+    border: 1px solid var(--cp-border);
+    border-radius: var(--isl-radius-lg);
+    background: var(--cp-panel);
+}
+
+.control-plane-customers__identity {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--isl-space-2);
+    align-items: center;
+    justify-content: space-between;
+    min-width: 0;
+}
+
+.control-plane-customers__name {
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+    color: var(--cp-text);
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1.3;
+    letter-spacing: 0;
+}
+
+.control-plane-customers__name a {
+    color: inherit;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+}
+
+.control-plane-customers__name a:hover,
+.control-plane-customers__name a:focus-visible {
+    color: var(--cp-accent);
+}
+
+.control-plane-customers__status {
+    flex: 0 0 auto;
+    padding: var(--isl-space-1) var(--isl-space-2);
+    border: 1px solid var(--cp-border);
+    border-radius: var(--isl-radius-lg);
+    color: var(--cp-muted);
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1.4;
+    letter-spacing: 0;
+}
+
+.control-plane-customers__status--active {
+    border-color: var(--cp-success);
+    color: var(--cp-success);
+}
+
+.control-plane-customers__facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: var(--isl-space-3);
+    margin: 0;
+}
+
+.control-plane-customers__facts div {
+    min-width: 0;
+}
+
+.control-plane-customers__facts dt {
+    color: var(--cp-muted);
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1.4;
+    letter-spacing: 0;
+}
+
+.control-plane-customers__facts dd {
+    margin: var(--isl-space-1) 0 0;
+    overflow-wrap: anywhere;
+    color: var(--cp-text);
+    font-size: 0.875rem;
+    line-height: 1.5;
+    letter-spacing: 0;
+}
+
+.control-plane-customers__pagination {
+    display: grid;
+    grid-template-columns: minmax(7rem, auto) minmax(8rem, 1fr) minmax(7rem, auto);
+    gap: var(--isl-space-3);
+    align-items: center;
+    margin-top: var(--isl-space-4);
+    color: var(--cp-muted);
+    font-size: 0.875rem;
+    line-height: 1.5;
+    text-align: center;
+    letter-spacing: 0;
+}
+
+@container (max-width: 32rem) {
+    .control-plane-customers__pagination {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .control-plane-customers__pagination span {
+        grid-column: 1 / -1;
+        grid-row: 1;
+    }
+}

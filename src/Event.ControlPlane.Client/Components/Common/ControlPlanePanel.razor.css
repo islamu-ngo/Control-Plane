@@ -9,12 +9,6 @@
     border: var(--isl-card-border);
     border-radius: var(--isl-card-border-radius);
     background: var(--isl-color-surface);
-    transition: var(--isl-card-transition);
-}
-
-.control-plane-panel:hover {
-    border-color: var(--isl-card-hover-border-color);
-    box-shadow: var(--isl-card-hover-shadow);
 }
 
 .control-plane-panel--compact {

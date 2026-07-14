@@ -1,0 +1,283 @@
+@* ABOUTME: Renders attributed customer lifecycle, fleet, operation, incident, and support summaries. *@
+@* ABOUTME: Gates every customer mutation from API-supplied HAL links and keeps archived history readable. *@
+
+@page "/admin/instance/customers/{CustomerId:guid}"
+@inject IControlPlaneCustomerService CustomerService
+@inject IDialogService Dialogs
+
+<PageTitle>@PageTitleText | Event Control Plane</PageTitle>
+
+<div class="control-plane-customer-detail">
+    <a class="control-plane-customer-detail__back" href="@ControlPlaneRoutes.Customers">
+        <MudIcon Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" />
+        Customers
+    </a>
+
+    @if (_loading)
+    {
+        <ControlPlanePanel Title="Customer operations" aria-live="polite">
+            <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+        </ControlPlanePanel>
+    }
+    else if (_customer?.IsSuccess != true || _customer.Value is null)
+    {
+        <ControlPlanePanel Title="Customer unavailable">
+            <p class="control-plane-customer-detail__message" role="alert">@ProblemMessage</p>
+        </ControlPlanePanel>
+    }
+    else
+    {
+        <ControlPlanePageHeader Title="@Customer.DisplayName"
+                                Eyebrow="Customer operations"
+                                Description="@Customer.ExternalReference">
+            <ActionsContent>
+                @if (CanUpdate)
+                {
+                    <ControlPlaneActionButton Variant="Variant.Outlined"
+                                              StartIcon="@Icons.Material.Filled.Edit"
+                                              Disabled="@_mutating"
+                                              OnClick="ToggleEdit">
+                        @(_editing ? "Close" : "Edit")
+                    </ControlPlaneActionButton>
+                }
+                @if (CanArchive)
+                {
+                    <ControlPlaneActionButton Variant="Variant.Outlined"
+                                              Color="Color.Warning"
+                                              StartIcon="@Icons.Material.Filled.Archive"
+                                              Disabled="@_mutating"
+                                              OnClick="ArchiveAsync">
+                        Archive
+                    </ControlPlaneActionButton>
+                }
+                @if (CanRestore)
+                {
+                    <ControlPlaneActionButton Variant="Variant.Outlined"
+                                              StartIcon="@Icons.Material.Filled.Restore"
+                                              Disabled="@_mutating"
+                                              OnClick="RestoreAsync">
+                        Restore
+                    </ControlPlaneActionButton>
+                }
+            </ActionsContent>
+        </ControlPlanePageHeader>
+
+        @if (!string.IsNullOrWhiteSpace(_operationMessage))
+        {
+            <p class="@OperationMessageClass" role="@(_operationFailed ? "alert" : "status")">
+                @_operationMessage
+            </p>
+        }
+
+        <ControlPlanePanel Title="Account">
+            <dl class="control-plane-customer-detail__facts">
+                <div><dt>Status</dt><dd>@Customer.Status</dd></div>
+                <div><dt>Revision</dt><dd>@Customer.Revision</dd></div>
+                <div><dt>Customer ID</dt><dd>@Customer.Id</dd></div>
+                <div><dt>Commercial attribution</dt><dd>@Display(Customer.CommercialAttributionReference)</dd></div>
+                <div><dt>Updated</dt><dd>@Customer.UpdatedAt.ToLocalTime().ToString("g")</dd></div>
+            </dl>
+        </ControlPlanePanel>
+
+        @if (_editing && CanUpdate)
+        {
+            <ControlPlanePanel Title="Update customer">
+                <form class="control-plane-customer-detail__form" @onsubmit="UpdateAsync" @onsubmit:preventDefault>
+                    <MudTextField T="string" Label="Display name" Variant="Variant.Outlined"
+                                  MaxLength="200" Required="true" Disabled="@_mutating" @bind-Value="_displayName" />
+                    <MudTextField T="string" Label="External reference" Variant="Variant.Outlined"
+                                  MaxLength="100" Disabled="@_mutating" @bind-Value="_externalReference" />
+                    <MudTextField T="string" Label="Commercial attribution reference" Variant="Variant.Outlined"
+                                  MaxLength="100" Disabled="@_mutating" @bind-Value="_commercialAttributionReference" />
+                    <ControlPlaneActionButton ButtonType="ButtonType.Submit"
+                                              StartIcon="@Icons.Material.Filled.Save"
+                                              Disabled="@(!CanSubmitUpdate)">
+                        Save
+                    </ControlPlaneActionButton>
+                </form>
+            </ControlPlanePanel>
+        }
+
+        @if (_summary?.IsSuccess == true && _summary.Value is { } summary)
+        {
+            <section class="control-plane-customer-detail__metrics" aria-label="Customer operation totals">
+                @Metric("Deployments", summary.DeploymentCount)
+                @Metric("Instances", summary.ManagedInstanceCount)
+                @Metric("Operations", summary.OperationCount)
+                @Metric("Incidents", summary.IncidentCount)
+                @Metric("Support grants", summary.SupportGrantCount)
+            </section>
+
+            <ControlPlanePanel Title="Managed instances" Description="@CountLabel(summary.ManagedInstances.Count, "instance")">
+                @if (summary.ManagedInstances.Count == 0)
+                {
+                    <p class="control-plane-customer-detail__message">No managed instances.</p>
+                }
+                else
+                {
+                    <div class="control-plane-customer-detail__rows" role="list">
+                        @foreach (var instance in summary.ManagedInstances)
+                        {
+                            <article class="control-plane-customer-detail__row" role="listitem" @key="instance.Id">
+                                <strong>@instance.DisplayName</strong>
+                                <span>@instance.HealthState health</span>
+                                <span>@instance.ProviderState provider</span>
+                                <span>@(instance.IsFresh ? "Fresh evidence" : "Stale evidence")</span>
+                            </article>
+                        }
+                    </div>
+                }
+            </ControlPlanePanel>
+
+            <ControlPlanePanel Title="Recent operations" Description="@CountLabel(summary.Operations.Count, "operation")">
+                <div class="control-plane-customer-detail__rows" role="list">
+                    @foreach (var operation in summary.Operations)
+                    {
+                        <article class="control-plane-customer-detail__row" role="listitem" @key="operation.Id">
+                            <strong>@operation.Kind</strong>
+                            <span>@operation.Status</span>
+                            <span>@operation.CurrentStep</span>
+                            <span>@operation.UpdatedAt.ToLocalTime().ToString("g")</span>
+                        </article>
+                    }
+                </div>
+            </ControlPlanePanel>
+
+            @if (summary.Incidents.Count > 0 || summary.SupportGrants.Count > 0)
+            {
+                <section class="control-plane-customer-detail__split">
+                    <ControlPlanePanel Title="Open incidents">
+                        <div class="control-plane-customer-detail__rows" role="list">
+                            @foreach (var incident in summary.Incidents)
+                            {
+                                <article class="control-plane-customer-detail__row" role="listitem" @key="incident.Id">
+                                    <strong>@incident.Code</strong><span>@incident.Severity</span><span>@incident.Status</span>
+                                </article>
+                            }
+                        </div>
+                    </ControlPlanePanel>
+                    <ControlPlanePanel Title="Support access">
+                        <div class="control-plane-customer-detail__rows" role="list">
+                            @foreach (var grant in summary.SupportGrants)
+                            {
+                                <article class="control-plane-customer-detail__row" role="listitem" @key="grant.Id">
+                                    <strong>@grant.AccessMode</strong><span>@grant.Status</span><span>Expires @grant.ExpiresAt.ToLocalTime().ToString("g")</span>
+                                </article>
+                            }
+                        </div>
+                    </ControlPlanePanel>
+                </section>
+            }
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public Guid CustomerId { get; set; }
+
+    private ControlPlaneResult<ControlPlaneCustomer>? _customer;
+    private ControlPlaneResult<ControlPlaneCustomerOperationsSummary>? _summary;
+    private string? _displayName;
+    private string? _externalReference;
+    private string? _commercialAttributionReference;
+    private string? _operationMessage;
+    private bool _loading = true;
+    private bool _editing;
+    private bool _mutating;
+    private bool _operationFailed;
+
+    private ControlPlaneCustomer Customer => _customer!.Value!;
+    private string PageTitleText => _customer?.Value?.DisplayName ?? "Customer";
+    private bool CanUpdate => ControlPlaneHal.HasLink(Customer, ControlPlaneLinkRelations.Update);
+    private bool CanArchive => ControlPlaneHal.HasLink(Customer, ControlPlaneLinkRelations.Archive);
+    private bool CanRestore => ControlPlaneHal.HasLink(Customer, ControlPlaneLinkRelations.Restore);
+    private bool CanSubmitUpdate => CanUpdate && !_mutating && !string.IsNullOrWhiteSpace(_displayName);
+    private string ProblemMessage => ControlPlaneUiText.Problem(_customer, "The customer could not be loaded.");
+    private string OperationMessageClass => _operationFailed
+        ? "control-plane-customer-detail__operation control-plane-customer-detail__operation--error"
+        : "control-plane-customer-detail__operation";
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        var customer = CustomerService.GetAsync(CustomerId);
+        var summary = CustomerService.GetOperationsSummaryAsync(CustomerId);
+        await Task.WhenAll(customer, summary);
+        _customer = await customer;
+        _summary = await summary;
+        _loading = false;
+    }
+
+    private void ToggleEdit()
+    {
+        _editing = !_editing;
+        if (_editing)
+        {
+            _displayName = Customer.DisplayName;
+            _externalReference = Customer.ExternalReference;
+            _commercialAttributionReference = Customer.CommercialAttributionReference;
+        }
+    }
+
+    private async Task UpdateAsync()
+    {
+        if (!CanSubmitUpdate) return;
+        await MutateAsync(CustomerService.UpdateAsync(CustomerId, new(
+            Customer.Revision,
+            _displayName!.Trim(),
+            Normalize(_externalReference),
+            Normalize(_commercialAttributionReference))), "Customer updated.");
+        _editing = false;
+    }
+
+    private async Task ArchiveAsync()
+    {
+        if (!CanArchive || !await ConfirmAsync("Archive customer", "ARCHIVE")) return;
+        await MutateAsync(CustomerService.ArchiveAsync(CustomerId, Customer.Revision), "Customer archived.");
+    }
+
+    private async Task RestoreAsync()
+    {
+        if (!CanRestore || !await ConfirmAsync("Restore customer", "RESTORE")) return;
+        await MutateAsync(CustomerService.RestoreAsync(CustomerId, Customer.Revision), "Customer restored.");
+    }
+
+    private Task<bool> ConfirmAsync(string title, string phrase) => ControlPlaneConfirmation.ShowAsync(
+        Dialogs,
+        title,
+        $"Apply this lifecycle transition to {Customer.DisplayName}. Historical operations remain retained.",
+        $"{phrase} {Customer.DisplayName}",
+        title,
+        phrase == "ARCHIVE" ? Color.Warning : Color.Primary);
+
+    private async Task MutateAsync(Task<ControlPlaneResult<ControlPlaneCustomer>> mutation, string successMessage)
+    {
+        _mutating = true;
+        _operationMessage = null;
+        var result = await mutation;
+        _operationFailed = !result.IsSuccess;
+        _operationMessage = result.IsSuccess
+            ? successMessage
+            : ControlPlaneUiText.Problem(result, "The customer lifecycle request failed.");
+        _mutating = false;
+        await LoadAsync();
+    }
+
+    private static RenderFragment Metric(string label, long value) => builder =>
+    {
+        builder.OpenElement(0, "div");
+        builder.OpenElement(1, "span");
+        builder.AddContent(2, label);
+        builder.CloseElement();
+        builder.OpenElement(3, "strong");
+        builder.AddContent(4, value.ToString("N0"));
+        builder.CloseElement();
+        builder.CloseElement();
+    };
+
+    private static string CountLabel(int count, string noun) => count == 1 ? $"1 {noun}" : $"{count:N0} {noun}s";
+    private static string? Normalize(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    private static string Display(string? value) => string.IsNullOrWhiteSpace(value) ? "Not set" : value;
+}

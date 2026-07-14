@@ -1,0 +1,227 @@
+/* ABOUTME: Provides dense isolated fleet deployment inventory, preview, and revision layouts. */
+/* ABOUTME: Keeps responsive operational tables flat with 8px bounds and zero letter spacing. */
+
+.control-plane-deployments {
+    container-type: inline-size;
+    display: grid;
+    gap: var(--isl-space-5);
+    letter-spacing: 0;
+}
+
+.control-plane-deployments__notice {
+    padding: var(--isl-space-3) var(--isl-space-4);
+    border: 1px solid var(--cp-border);
+    border-radius: 8px;
+    background: var(--cp-panel);
+    color: var(--cp-text);
+    font-size: 0.875rem;
+    letter-spacing: 0;
+}
+
+.control-plane-deployments__message {
+    margin: 0;
+    color: var(--cp-muted);
+    font-size: 0.875rem;
+    letter-spacing: 0;
+}
+
+.control-plane-deployments__envelope {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--isl-space-3);
+    margin-block-end: var(--isl-space-5);
+}
+
+.control-plane-deployments__table {
+    inline-size: 100%;
+    background: transparent;
+}
+
+.control-plane-deployments__name {
+    color: var(--cp-text);
+    font-weight: 700;
+    letter-spacing: 0;
+}
+
+.control-plane-deployments__actions-heading {
+    inline-size: 7rem;
+    text-align: end;
+}
+
+.control-plane-deployments__row-actions {
+    display: flex;
+    min-block-size: 2.25rem;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--isl-space-1);
+}
+
+.control-plane-deployments__pagination {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--isl-space-2);
+    min-block-size: 2.5rem;
+    margin-block-start: var(--isl-space-3);
+    color: var(--cp-muted);
+    font-size: 0.8125rem;
+    letter-spacing: 0;
+}
+
+.control-plane-deployments__revision-form {
+    margin-block-end: var(--isl-space-5);
+    padding-block-end: var(--isl-space-5);
+    border-block-end: 1px solid var(--cp-border);
+}
+
+.control-plane-deployments__section {
+    min-inline-size: 0;
+    padding-block: var(--isl-space-4);
+    border-block-end: 1px solid var(--cp-border);
+}
+
+.control-plane-deployments__section:last-child {
+    padding-block-end: 0;
+    border-block-end: 0;
+}
+
+.control-plane-deployments__section h3 {
+    margin: 0 0 var(--isl-space-3);
+    color: var(--cp-text);
+    font-size: 0.9375rem;
+    font-weight: 700;
+    line-height: 1.4;
+    letter-spacing: 0;
+}
+
+.control-plane-deployments__section-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--isl-space-3);
+}
+
+.control-plane-deployments__facts {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--isl-space-3);
+    margin: 0;
+}
+
+.control-plane-deployments__facts--secrets {
+    margin-block-start: var(--isl-space-4);
+}
+
+.control-plane-deployments__facts div {
+    min-inline-size: 0;
+}
+
+.control-plane-deployments__facts dt {
+    color: var(--cp-muted);
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1.35;
+    letter-spacing: 0;
+}
+
+.control-plane-deployments__facts dd {
+    margin: var(--isl-space-1) 0 0;
+    overflow-wrap: anywhere;
+    color: var(--cp-text);
+    font-size: 0.875rem;
+    line-height: 1.45;
+    letter-spacing: 0;
+}
+
+.control-plane-deployments__facts dd.control-plane-deployments__hash {
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 0.75rem;
+}
+
+.control-plane-deployments__risk {
+    flex: 0 0 auto;
+    color: var(--cp-muted);
+    font-size: 0.8125rem;
+    font-weight: 700;
+    letter-spacing: 0;
+}
+
+.control-plane-deployments__risk--low {
+    color: var(--cp-success);
+}
+
+.control-plane-deployments__risk--medium {
+    color: var(--cp-warning);
+}
+
+.control-plane-deployments__risk--high {
+    color: var(--cp-error);
+}
+
+.control-plane-deployments__table-scroll {
+    overflow-x: auto;
+}
+
+.control-plane-deployments__data-table {
+    inline-size: 100%;
+    min-inline-size: 42rem;
+    border-collapse: collapse;
+    color: var(--cp-text);
+    font-size: 0.8125rem;
+    letter-spacing: 0;
+}
+
+.control-plane-deployments__data-table th,
+.control-plane-deployments__data-table td {
+    padding: var(--isl-space-2) var(--isl-space-3);
+    border-block-end: 1px solid var(--cp-border);
+    text-align: start;
+    vertical-align: top;
+}
+
+.control-plane-deployments__data-table th {
+    color: var(--cp-muted);
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0;
+}
+
+.control-plane-deployments__data-table code,
+.control-plane-deployments__list code {
+    overflow-wrap: anywhere;
+    color: inherit;
+    font-size: 0.75rem;
+}
+
+.control-plane-deployments__list {
+    display: grid;
+    gap: var(--isl-space-2);
+    margin: 0;
+    padding-inline-start: var(--isl-space-5);
+    color: var(--cp-text);
+    font-size: 0.875rem;
+    letter-spacing: 0;
+}
+
+@container (max-width: 62rem) {
+    .control-plane-deployments__facts {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@container (max-width: 48rem) {
+    .control-plane-deployments__envelope {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@container (max-width: 34rem) {
+    .control-plane-deployments__facts {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .control-plane-deployments__section-heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}

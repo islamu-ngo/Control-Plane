@@ -1,0 +1,130 @@
+/* ABOUTME: Styles the compact partner and inventory view for the managed Event fleet. */
+/* ABOUTME: Uses shared Control Plane tokens, BEM naming, and stable responsive tracks. */
+
+.control-plane-fleet {
+    display: grid;
+    gap: var(--isl-space-6);
+    inline-size: min(100%, 72rem);
+    margin-inline: auto;
+}
+
+.control-plane-fleet__message,
+.control-plane-fleet__operation {
+    margin-block: 0;
+    color: var(--cp-muted);
+    overflow-wrap: anywhere;
+}
+
+.control-plane-fleet__operation {
+    padding: var(--isl-space-3) var(--isl-space-4);
+    border: 1px solid var(--cp-border);
+    border-radius: 8px;
+    background: var(--cp-panel-muted);
+}
+
+.control-plane-fleet__form {
+    display: grid;
+    grid-template-columns: minmax(14rem, 28rem) auto;
+    align-items: end;
+    gap: var(--isl-space-3);
+}
+
+.control-plane-fleet__panel-action { display: flex; justify-content: flex-end; margin-block-end: var(--isl-space-3); }
+.control-plane-fleet__capacity-form,
+.control-plane-fleet__filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: var(--isl-space-3);
+    align-items: center;
+}
+
+.control-plane-fleet__facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: var(--isl-space-4);
+    margin: 0;
+}
+
+.control-plane-fleet__facts div {
+    min-inline-size: 0;
+}
+
+.control-plane-fleet__facts dt,
+.control-plane-fleet__metric span {
+    color: var(--cp-muted);
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0;
+}
+
+.control-plane-fleet__facts dd {
+    margin: var(--isl-space-1) 0 0;
+    color: var(--cp-text);
+    overflow-wrap: anywhere;
+}
+
+.control-plane-fleet__inventory {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--isl-space-3);
+}
+
+.control-plane-fleet__metric {
+    display: grid;
+    gap: var(--isl-space-2);
+    min-block-size: 6rem;
+    padding: var(--isl-space-4);
+    border: 1px solid var(--cp-border);
+    border-radius: 8px;
+    background: var(--cp-panel);
+    color: var(--cp-text);
+    text-decoration: none;
+    transition: border-color 150ms ease-out;
+}
+
+.control-plane-fleet__metric:hover,
+.control-plane-fleet__metric:focus-visible {
+    border-color: var(--cp-accent);
+}
+
+.control-plane-fleet__metric:focus-visible {
+    outline: 2px solid var(--cp-accent);
+    outline-offset: 2px;
+}
+
+.control-plane-fleet__metric strong {
+    align-self: end;
+    font-size: 1.5rem;
+    letter-spacing: 0;
+}
+
+.control-plane-fleet__summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+    gap: var(--isl-space-2);
+    margin-block: var(--isl-space-4);
+}
+
+.control-plane-fleet__summary div { display: grid; gap: var(--isl-space-1); padding: var(--isl-space-3); border: 1px solid var(--cp-border); border-radius: 8px; }
+.control-plane-fleet__summary span { color: var(--cp-muted); font-size: 0.75rem; font-weight: 700; }
+.control-plane-fleet__summary strong { font-size: 1.25rem; }
+.control-plane-fleet__rows { display: grid; }
+.control-plane-fleet__row { display: grid; grid-template-columns: minmax(12rem, 1.5fr) repeat(4, minmax(7rem, 1fr)); gap: var(--isl-space-3); align-items: center; padding-block: var(--isl-space-3); border-bottom: 1px solid var(--cp-border); }
+.control-plane-fleet__row:last-child { border-bottom: 0; }
+.control-plane-fleet__row div { display: grid; gap: var(--isl-space-1); }
+.control-plane-fleet__row a,
+.control-plane-fleet__row span { color: var(--cp-muted); font-size: 0.875rem; overflow-wrap: anywhere; }
+
+@media (max-width: 48.75rem) {
+    .control-plane-fleet__inventory,
+    .control-plane-fleet__form,
+    .control-plane-fleet__row {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .control-plane-fleet__metric {
+        transition: none;
+    }
+}

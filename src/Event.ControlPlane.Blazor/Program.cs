@@ -1,56 +1,50 @@
-// ABOUTME: Composition root for the self-hostable Event control-plane Blazor BFF host.
-// ABOUTME: Wires Infisical/env configuration, Keycloak OIDC, server-side BFF proxying, and Razor components.
+// ABOUTME: Composes the private Control Plane Interactive Server host and direct typed API transport.
+// ABOUTME: Wires canonical configuration, health, confidential OIDC, browser security, and the Client RCL.
 
-using Event.ControlPlane.Blazor.Clients;
+using Event.ControlPlane.Blazor.Authentication;
+using Event.ControlPlane.Blazor.Api;
 using Event.ControlPlane.Blazor.Components;
+using Event.ControlPlane.Blazor.Endpoints;
 using Event.ControlPlane.Blazor.Extensions;
+using Event.ControlPlane.Blazor.Security;
 using Event.ControlPlane.Blazor.Services;
 using Event.ControlPlane.Client;
 using Event.ControlPlane.Client.Extensions;
 using Event.ControlPlane.Client.Services;
-using Event.Web.BffHosting.Authentication;
-using Event.Web.BffHosting.Endpoints;
-using Event.Web.BffHosting.Extensions;
-using Event.Web.BffHosting.Proxy;
-using Event.Web.BffHosting.Security;
-using Explore.Secrets.Extensions;
+using Event.ControlPlane.ServiceDefaults;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.HttpOverrides;
 using MudBlazor.Services;
 using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Host.UseSerilog((ctx, services, loggerConfiguration) =>
-    loggerConfiguration
-        .ReadFrom.Configuration(ctx.Configuration)
+builder.Host.UseSerilog((context, services, configuration) =>
+    configuration
+        .ReadFrom.Configuration(context.Configuration)
         .ReadFrom.Services(services)
         .Enrich.FromLogContext(),
     writeToProviders: true);
 
-builder.Configuration.AddInfisicalControlPlaneCompatibility();
-
-builder.AddServiceDefaults();
-builder.AddOidcDiscoveryReadinessCheck();
-
-builder.Services.AddSecretManagement(
-    builder.Configuration,
-    enableAuditing: true,
-    enableRefreshService: true,
-    enableSecretResolution: false);
-
+builder.AddControlPlaneServiceDefaults();
+builder.Services.AddControlPlaneProxyTrust(builder.Configuration);
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddOptions();
-
-builder.Services.AddEventBffHosting(
+builder.Services.AddAntiforgery(options =>
+{
+    options.Cookie.Name = builder.Environment.IsDevelopment()
+        ? "event-control-plane-antiforgery-dev"
+        : "__Host-event-control-plane-antiforgery";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+        ? CookieSecurePolicy.SameAsRequest
+        : CookieSecurePolicy.Always;
+    options.Cookie.Path = "/";
+});
+builder.Services.AddControlPlaneAuthentication(
     builder.Configuration,
-    builder.Environment,
-    EventBffHostProfile.ControlPlane);
-builder.Services.AddEventBffKeycloakAuthentication(
-    builder.Configuration,
-    builder.Environment,
-    EventBffHostProfile.ControlPlane);
-builder.Services.AddAntiforgery(options => options.HeaderName = "X-CSRF-TOKEN");
-builder.Services.AddEventApiProxy(builder.Configuration, builder.Environment);
-builder.Services.AddScoped<IEventBffCookieSessionHandler, ControlPlaneBffCookieSessionHandler>();
+    builder.Environment);
 
 builder.Services.AddMudServices(config =>
 {
@@ -64,39 +58,52 @@ builder.Services.AddMudServices(config =>
     config.SnackbarConfiguration.ShowTransitionDuration = 200;
 });
 builder.Services.AddEventControlPlaneClient();
-builder.Services.AddTransient<EventBffBearerForwardingHandler>();
-builder.Services.AddHttpClient(ControlPlaneBffCookieSessionHandler.AdminAuthorityHttpClientName, client =>
+
+var apiBaseUri = builder.Configuration.GetControlPlaneApiBaseUri();
+builder.Services.AddHttpClient(AdminAuthorityClaimsEnricher.HttpClientName, client =>
 {
-    client.BaseAddress = new Uri(EventApiBaseAddressResolver.Resolve(builder.Configuration));
+    client.BaseAddress = apiBaseUri;
     client.Timeout = TimeSpan.FromSeconds(5);
 })
-    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseCookies = false });
-builder.Services.AddHttpClient<IEventApiClient, EventApiClient>(client =>
-    client.BaseAddress = new Uri(EventApiBaseAddressResolver.Resolve(builder.Configuration)))
-    .AddHttpMessageHandler<EventBffBearerForwardingHandler>()
-    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseCookies = false });
-builder.Services.AddScoped<ControlPlaneApiAdapter>();
-builder.Services.AddScoped<IControlPlaneOverviewService>(provider =>
-    provider.GetRequiredService<ControlPlaneApiAdapter>());
-builder.Services.AddScoped<IControlPlaneTenantService>(provider =>
-    provider.GetRequiredService<ControlPlaneApiAdapter>());
-builder.Services.AddScoped<IControlPlaneDomainService>(provider =>
-    provider.GetRequiredService<ControlPlaneApiAdapter>());
-builder.Services.AddScoped<IControlPlaneOperationsService>(provider =>
-    provider.GetRequiredService<ControlPlaneApiAdapter>());
-builder.Services.AddScoped<IControlPlanePlanService>(provider =>
-    provider.GetRequiredService<ControlPlaneApiAdapter>());
-builder.Services.AddScoped<IControlPlaneTenantConfigurationService>(provider =>
-    provider.GetRequiredService<ControlPlaneApiAdapter>());
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        UseCookies = false,
+        AllowAutoRedirect = false
+    });
+builder.Services.AddTransient<UserAccessTokenHandler>();
+builder.Services.AddHttpClient<IControlPlaneApiClient, ControlPlaneApiClient>(client =>
+{
+    client.BaseAddress = apiBaseUri;
+    client.Timeout = TimeSpan.FromSeconds(30);
+})
+    .AddHttpMessageHandler<UserAccessTokenHandler>()
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        UseCookies = false,
+        AllowAutoRedirect = false
+    });
+
+builder.Services.AddScoped<FleetControlPlaneApiAdapter>();
+builder.Services.AddScoped<IControlPlanePartnerService>(provider =>
+    provider.GetRequiredService<FleetControlPlaneApiAdapter>());
+builder.Services.AddScoped<IControlPlaneCustomerService>(provider =>
+    provider.GetRequiredService<FleetControlPlaneApiAdapter>());
+builder.Services.AddScoped<IControlPlaneInfrastructureService>(provider =>
+    provider.GetRequiredService<FleetControlPlaneApiAdapter>());
+builder.Services.AddScoped<IControlPlaneDeploymentService>(provider =>
+    provider.GetRequiredService<FleetControlPlaneApiAdapter>());
+builder.Services.AddScoped<IControlPlaneManagedInstanceService>(provider =>
+    provider.GetRequiredService<FleetControlPlaneApiAdapter>());
+builder.Services.AddScoped<IControlPlaneFleetOperationsService>(provider =>
+    provider.GetRequiredService<FleetControlPlaneApiAdapter>());
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 var app = builder.Build();
 
-app.UseEventBffForwardedHeaders();
-app.UseEventBffSecurityHeaders();
-app.MapDefaultEndpoints();
+app.UseForwardedHeaders();
+app.UseControlPlaneSecurityHeaders();
 
 if (app.Environment.IsDevelopment())
 {
@@ -109,22 +116,17 @@ else
 }
 
 app.UseHttpsRedirection();
-app.UseEventBffAntiforgeryToken();
 app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
-app.UseEventApiProxyAntiforgery();
 app.UseAntiforgery();
 
-app.MapEventBffAuthEndpoints();
+app.MapControlPlaneHealthEndpoints();
+app.MapControlPlaneAuthEndpoints();
 app.MapStaticAssets();
-
-app.MapReverseProxy()
-    .RequireAuthorization(EventBffAuthorizationPolicies.ControlPlaneAccess);
-
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()
     .AddAdditionalAssemblies(ControlPlaneClientAssembly.Value)
-    .RequireAuthorization(EventBffAuthorizationPolicies.ControlPlaneAccess);
+    .RequireAuthorization(ControlPlaneAuthenticationDefaults.InstanceAdminPolicy);
 
 await app.RunAsync();

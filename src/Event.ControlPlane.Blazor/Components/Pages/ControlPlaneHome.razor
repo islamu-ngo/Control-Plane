@@ -6,14 +6,14 @@
 
 <PageTitle>Event Control Plane</PageTitle>
 
-<main class="cp-page">
+<div class="cp-page">
     <h1>Event Control Plane</h1>
     <p>Opening the instance console.</p>
-</main>
+</div>
 
 @code {
     protected override void OnInitialized()
     {
-        Navigation.NavigateTo(ControlPlaneRoutes.Overview, replace: true);
+        Navigation.NavigateTo(ControlPlaneRoutes.Fleet, replace: true);
     }
 }

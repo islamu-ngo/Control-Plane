@@ -1,0 +1,80 @@
+/* ABOUTME: Styles the dense customer operations detail and lifecycle workspace. */
+/* ABOUTME: Uses stable responsive tracks and existing Control Plane design tokens. */
+
+.control-plane-customer-detail {
+    display: grid;
+    gap: var(--isl-space-4);
+    inline-size: min(100%, 80rem);
+    margin-inline: auto;
+    letter-spacing: 0;
+}
+
+.control-plane-customer-detail__back {
+    display: inline-flex;
+    gap: var(--isl-space-2);
+    align-items: center;
+    inline-size: fit-content;
+    color: var(--cp-muted);
+    text-decoration: none;
+}
+
+.control-plane-customer-detail__back:hover,
+.control-plane-customer-detail__back:focus-visible { color: var(--cp-accent); }
+
+.control-plane-customer-detail__message { margin: 0; color: var(--cp-muted); }
+
+.control-plane-customer-detail__operation {
+    margin: 0;
+    padding: var(--isl-space-3) var(--isl-space-4);
+    border: 1px solid var(--cp-success);
+    border-radius: 8px;
+    color: var(--cp-success);
+}
+
+.control-plane-customer-detail__operation--error { border-color: var(--cp-error); color: var(--cp-error); }
+
+.control-plane-customer-detail__facts,
+.control-plane-customer-detail__metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: var(--isl-space-3);
+    margin: 0;
+}
+
+.control-plane-customer-detail__facts dt,
+.control-plane-customer-detail__metrics span { color: var(--cp-muted); font-size: 0.75rem; font-weight: 700; }
+.control-plane-customer-detail__facts dd { margin: var(--isl-space-1) 0 0; overflow-wrap: anywhere; }
+
+.control-plane-customer-detail__metrics div {
+    display: grid;
+    gap: var(--isl-space-2);
+    min-block-size: 5rem;
+    padding: var(--isl-space-4);
+    border: 1px solid var(--cp-border);
+    border-radius: 8px;
+    background: var(--cp-panel);
+}
+
+.control-plane-customer-detail__metrics strong { align-self: end; font-size: 1.4rem; }
+.control-plane-customer-detail__form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--isl-space-3); align-items: end; }
+.control-plane-customer-detail__rows { display: grid; gap: var(--isl-space-2); }
+
+.control-plane-customer-detail__row {
+    display: grid;
+    grid-template-columns: minmax(10rem, 1.5fr) repeat(3, minmax(7rem, 1fr));
+    gap: var(--isl-space-3);
+    align-items: center;
+    padding-block: var(--isl-space-2);
+    border-bottom: 1px solid var(--cp-border);
+    overflow-wrap: anywhere;
+}
+
+.control-plane-customer-detail__row:last-child { border-bottom: 0; }
+.control-plane-customer-detail__row span { color: var(--cp-muted); font-size: 0.875rem; }
+.control-plane-customer-detail__split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--isl-space-4); }
+
+@media (max-width: 52rem) {
+    .control-plane-customer-detail__form,
+    .control-plane-customer-detail__split,
+    .control-plane-customer-detail__row { grid-template-columns: 1fr; }
+}

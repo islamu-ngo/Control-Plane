@@ -1,0 +1,67 @@
+@* ABOUTME: Provides a reusable typed confirmation dialog for high-impact fleet mutations. *@
+@* ABOUTME: Requires an exact bounded phrase and returns only a confirmed-or-cancelled result. *@
+
+<MudDialog Class="control-plane-confirmation" DefaultFocus="DefaultFocus.FirstChild">
+    <DialogContent>
+        <div class="control-plane-confirmation__body">
+            <p dir="auto">@Description</p>
+            <p>Type <code dir="ltr">@RequiredPhrase</code> to continue.</p>
+            <MudTextField T="string"
+                          Label="Confirmation phrase"
+                          Variant="Variant.Outlined"
+                          Immediate="true"
+                          MaxLength="320"
+                          Disabled="@_closing"
+                          autocomplete="off"
+                          @bind-Value="_confirmationText" />
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <ControlPlaneActionButton Color="@ConfirmColor"
+                                  Disabled="@(!CanConfirm || _closing)"
+                                  OnClick="ConfirmAsync">
+            @ConfirmLabel
+        </ControlPlaneActionButton>
+        <ControlPlaneActionButton Color="Color.Default"
+                                  Variant="Variant.Text"
+                                  Disabled="@_closing"
+                                  OnClick="CancelAsync">
+            Cancel
+        </ControlPlaneActionButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter, EditorRequired] public string Description { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string RequiredPhrase { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string ConfirmLabel { get; set; } = string.Empty;
+    [Parameter] public Color ConfirmColor { get; set; } = Color.Error;
+
+    private string _confirmationText = string.Empty;
+    private bool _closing;
+
+    private bool CanConfirm =>
+        string.Equals(_confirmationText, RequiredPhrase, StringComparison.Ordinal);
+
+    private Task ConfirmAsync()
+    {
+        if (!CanConfirm)
+        {
+            return Task.CompletedTask;
+        }
+
+        _closing = true;
+        Dialog.Close(DialogResult.Ok(true));
+        return Task.CompletedTask;
+    }
+
+    private Task CancelAsync()
+    {
+        _closing = true;
+        Dialog.Close(DialogResult.Cancel());
+        return Task.CompletedTask;
+    }
+}

@@ -2,7 +2,7 @@
   "runtime": "Net100",
   "documentGenerator": {
     "fromDocument": {
-      "json": "../schemas/openapi.json",
+      "json": "../Event.ControlPlane.API/schemas/openapi.json",
       "url": "",
       "output": null
     }
@@ -18,7 +18,7 @@
       "disposeHttpClient": false,
       "protectedMethods": [],
       "generateExceptionClasses": true,
-      "exceptionClass": "ApiException",
+      "exceptionClass": "ControlPlaneApiException",
       "wrapDtoExceptions": true,
       "useHttpClientCreationMethod": false,
       "httpClientType": "System.Net.Http.HttpClient",
@@ -39,7 +39,7 @@
       "useRequestAndResponseSerializationSettings": false,
       "serializeTypeInformation": false,
       "queryNullValue": "",
-      "className": "EventApiClient",
+      "className": "ControlPlaneApiClient",
       "operationGenerationMode": "SingleClientFromOperationId",
       "additionalNamespaceUsages": [],
       "additionalContractNamespaceUsages": [],
@@ -54,7 +54,7 @@
       "wrapResponseMethods": [],
       "generateResponseClasses": true,
       "responseClass": "SwaggerResponse",
-      "namespace": "Event.ControlPlane.Blazor.Clients",
+      "namespace": "Event.ControlPlane.Blazor.Api",
       "requiredPropertiesMustBeDefined": true,
       "dateType": "System.DateTimeOffset",
       "jsonConverters": null,
@@ -91,7 +91,7 @@
       "enumNameGeneratorType": null,
       "serviceHost": null,
       "serviceSchemes": null,
-      "output": "Clients/EventApiClient.g.cs"
+      "output": "Clients/ControlPlaneApiClient.g.cs"
     }
   }
 }

@@ -1,100 +1,846 @@
-@* ABOUTME: Shared control-plane overview page for embedded and separate Blazor hosts. *@
-@* ABOUTME: Reads through host-provided services and fails closed when no API adapter is registered. *@
+@* ABOUTME: Renders the focused managed-instance operational dashboard at the private product root. *@
+@* ABOUTME: Uses HAL-gated registration, refresh, and redeploy actions with bounded operational evidence. *@
+
 @page "/admin/instance"
-@inject IControlPlaneOverviewService OverviewService
+@inject IControlPlaneManagedInstanceService ManagedInstances
+@inject IControlPlaneInfrastructureService Infrastructure
+@inject IDialogService Dialogs
 
-<PageTitle>Event Control Plane</PageTitle>
+<PageTitle>Overview | Event Control Plane</PageTitle>
 
-<main class="control-plane-overview">
-    <ControlPlanePageHeader Title="Event Control Plane"
-                            Eyebrow="Instance console"
-                            Description="Instance operations for multi-tenant deployments." />
-
+<div class="instance-dashboard">
     @if (_loading)
     {
-        <ControlPlanePanel Title="Loading"
-                           Description="Checking control-plane readiness."
-                           aria-live="polite">
-            <p class="control-plane-overview__muted">The control-plane adapter is being queried.</p>
+        <ControlPlanePageHeader Title="Managed Event" Eyebrow="Operations" />
+        <ControlPlanePanel Title="Instance status" aria-live="polite">
+            <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
         </ControlPlanePanel>
     }
-    else if (_overview?.IsSuccess == true && _overview.Value is { } overview)
+    else if (_instances?.IsSuccess != true)
     {
-        <section class="control-plane-overview__summary" aria-label="Instance summary">
-            <div class="control-plane-overview__summary-item">
-                <span class="control-plane-overview__label">Deployment mode</span>
-                <strong class="control-plane-overview__value">@overview.DeploymentMode</strong>
+        <ControlPlanePageHeader Title="Managed Event" Eyebrow="Operations" />
+        <ControlPlanePanel Title="Instance unavailable">
+            <p class="instance-dashboard__message" role="alert">@ProblemMessage(_instances)</p>
+        </ControlPlanePanel>
+    }
+    else if (_instances.Value?.Items.Count == 0)
+    {
+        <ControlPlanePageHeader Title="Managed Event" Eyebrow="Operations" />
+        <ControlPlanePanel Title="No managed instance">
+            <div class="instance-dashboard__empty-actions">
+                <ControlPlaneActionButton Href="@ControlPlaneRoutes.Customers"
+                                          Variant="Variant.Outlined"
+                                          StartIcon="@Icons.Material.Filled.Business">
+                    Customers
+                </ControlPlaneActionButton>
+                <ControlPlaneActionButton Href="@ControlPlaneRoutes.Fleet"
+                                          Variant="Variant.Outlined"
+                                          StartIcon="@Icons.Material.Filled.Dashboard">
+                    Fleet setup
+                </ControlPlaneActionButton>
             </div>
-            <div class="control-plane-overview__summary-item">
-                <span class="control-plane-overview__label">Public host</span>
-                <strong class="control-plane-overview__value">@DisplayValue(overview.PublicHost)</strong>
-            </div>
-            <div class="control-plane-overview__summary-item">
-                <span class="control-plane-overview__label">Admin host</span>
-                <strong class="control-plane-overview__value">@DisplayValue(overview.AdminHost)</strong>
-            </div>
-            <div class="control-plane-overview__summary-item">
-                <span class="control-plane-overview__label">Version</span>
-                <strong class="control-plane-overview__value">@DisplayValue(overview.Version)</strong>
-            </div>
-        </section>
-
-        @if (overview.Warnings.Count > 0)
-        {
-            <ControlPlanePanel Title="Warnings"
-                               Description="Items that need instance-operator attention.">
-                <ul class="control-plane-overview__warning-list">
-                    @foreach (var warning in overview.Warnings)
-                    {
-                        <li class="control-plane-overview__warning control-plane-overview__warning--@warning.Severity">
-                            <strong>@warning.Code</strong>
-                            <span>@warning.Message</span>
-                            @if (!string.IsNullOrWhiteSpace(warning.Remediation))
-                            {
-                                <span class="control-plane-overview__muted">@warning.Remediation</span>
-                            }
-                        </li>
-                    }
-                </ul>
-            </ControlPlanePanel>
-        }
-
-        <section class="control-plane-overview__grid" aria-label="Operational status">
-            @foreach (var card in overview.StatusCards)
-            {
-                <article class="control-plane-overview__card control-plane-overview__card--@card.Severity">
-                    <span class="control-plane-overview__kicker">@card.Key</span>
-                    <h2 class="control-plane-overview__card-title">@card.Label</h2>
-                    <p class="control-plane-overview__card-value">@card.Value</p>
-                    @if (!string.IsNullOrWhiteSpace(card.Detail))
-                    {
-                        <p class="control-plane-overview__muted">@card.Detail</p>
-                    }
-                </article>
-            }
-        </section>
+        </ControlPlanePanel>
     }
     else
     {
-        <ControlPlanePanel Title="Control-plane API unavailable"
-                           Description="@(_overview?.Problem?.Message ?? "The host is ready, but the control-plane API adapter is not configured yet.")">
-            <p class="control-plane-overview__muted">
-                This page fails closed when the host cannot reach the server-side control-plane API or has not registered an adapter.
-            </p>
-        </ControlPlanePanel>
+        @if (_instances.Value!.TotalCount > 1)
+        {
+            <section class="instance-dashboard__selector" aria-labelledby="managed-instance-selector-title">
+                <div>
+                    <h2 id="managed-instance-selector-title">Managed instance</h2>
+                    <span>@_instances.Value.TotalCount.ToString("N0") instances</span>
+                </div>
+                <div class="instance-dashboard__selector-control">
+                    <MudSelect T="Guid"
+                               Label="Instance"
+                               Variant="Variant.Outlined"
+                               Value="@_selectedInstanceId"
+                               ValueChanged="SelectInstanceAsync">
+                        @foreach (var summary in _instances.Value.Items)
+                        {
+                            <MudSelectItem T="Guid" Value="@summary.Id">@summary.DisplayName</MudSelectItem>
+                        }
+                    </MudSelect>
+                </div>
+            </section>
+        }
+
+        @if (_instance?.IsSuccess != true || _instance.Value is null)
+        {
+            <ControlPlanePageHeader Title="Managed Event" Eyebrow="Operations" />
+            <ControlPlanePanel Title="Instance unavailable">
+                <p class="instance-dashboard__message" role="alert">@ProblemMessage(_instance)</p>
+            </ControlPlanePanel>
+        }
+        else
+        {
+            var instance = _instance.Value;
+            <ControlPlanePageHeader Title="@instance.DisplayName"
+                                    Eyebrow="@InstanceEyebrow(instance)"
+                                    Description="@instance.PublicEndpoint.Host">
+                <MetaContent>
+                    <span class="instance-dashboard__identifier">@instance.Id</span>
+                </MetaContent>
+                <ActionsContent>
+                    @if (ControlPlaneHal.HasLink(instance, ControlPlaneLinkRelations.Restart))
+                    {
+                        <ControlPlaneActionButton Disabled="@_actionPending"
+                                                  StartIcon="@Icons.Material.Filled.RestartAlt"
+                                                  OnClick="RestartAsync">
+                            Restart
+                        </ControlPlaneActionButton>
+                    }
+                    @if (ControlPlaneHal.HasLink(instance, ControlPlaneLinkRelations.Redeploy))
+                    {
+                        <ControlPlaneActionButton Disabled="@_actionPending"
+                                                  StartIcon="@Icons.Material.Filled.RocketLaunch"
+                                                  OnClick="RedeployAsync">
+                            Redeploy
+                        </ControlPlaneActionButton>
+                    }
+                    @if (ControlPlaneHal.HasLink(instance, ControlPlaneLinkRelations.RefreshStatus))
+                    {
+                        <ControlPlaneActionButton Variant="Variant.Outlined"
+                                                  Disabled="@_actionPending"
+                                                  StartIcon="@Icons.Material.Filled.Refresh"
+                                                  OnClick="RefreshStatusAsync">
+                            Refresh status
+                        </ControlPlaneActionButton>
+                    }
+                    <ControlPlaneActionButton Href="@instance.PublicEndpoint.ToString()"
+                                              Variant="Variant.Outlined"
+                                              StartIcon="@Icons.Material.Filled.OpenInNew"
+                                              target="_blank"
+                                              rel="noopener noreferrer">
+                        Open Event
+                    </ControlPlaneActionButton>
+                </ActionsContent>
+            </ControlPlanePageHeader>
+
+            <section class="instance-dashboard__signals" aria-label="Current instance state">
+                <div class="instance-dashboard__signal">
+                    <span>Health</span>
+                    <strong class="@HealthClass(instance)">@HealthLabel(instance)</strong>
+                </div>
+                <div class="instance-dashboard__signal">
+                    <span>Registration</span>
+                    <strong>@StateLabel(instance.RegistrationState)</strong>
+                </div>
+                <div class="instance-dashboard__signal">
+                    <span>Compatibility</span>
+                    <strong>@StateLabel(instance.CompatibilityState)</strong>
+                </div>
+                <div class="instance-dashboard__signal">
+                    <span>Event version</span>
+                    <strong>@(instance.EventVersion ?? "Not reported")</strong>
+                </div>
+            </section>
+
+            <div class="instance-dashboard__workspace">
+                <ControlPlanePanel Title="Event instance" Description="Identity and management contract">
+                    <dl class="instance-dashboard__facts">
+                        <div>
+                            <dt>Deployment mode</dt>
+                            <dd>@ModeLabel(instance.EventDeploymentMode)</dd>
+                        </div>
+                        <div>
+                            <dt>Environment</dt>
+                            <dd>@StateLabel(instance.Environment)</dd>
+                        </div>
+                        <div>
+                            <dt>Origin</dt>
+                            <dd>@StateLabel(instance.Origin)</dd>
+                        </div>
+                        <div>
+                            <dt>Trust</dt>
+                            <dd>@StateLabel(instance.TrustState)</dd>
+                        </div>
+                        <div>
+                            <dt>Management API</dt>
+                            <dd>@(instance.ManagementApiVersion ?? "Not registered")</dd>
+                        </div>
+                        <div>
+                            <dt>Last Event observation</dt>
+                            <dd>@ObservationLabel(instance)</dd>
+                        </div>
+                    </dl>
+                </ControlPlanePanel>
+
+                <ControlPlanePanel Title="Provider placement" Description="Verified Coolify references and observations">
+                    @if (instance.ProviderBindings.Count == 0)
+                    {
+                        <p class="instance-dashboard__message">No provider resources are bound.</p>
+                    }
+                    else
+                    {
+                        <dl class="instance-dashboard__facts">
+                            <div>
+                                <dt>Server</dt>
+                                <dd class="@ServerClass">@ServerLabel</dd>
+                            </div>
+                            <div>
+                                <dt>Deployment</dt>
+                                <dd>@DeploymentLabel</dd>
+                            </div>
+                            <div>
+                                <dt>Backup</dt>
+                                <dd>Capability unavailable</dd>
+                            </div>
+                            <div>
+                                <dt>Restart</dt>
+                                <dd>@RestartAvailabilityLabel(instance)</dd>
+                            </div>
+                            <div>
+                                <dt>Redeploy</dt>
+                                <dd>@RedeployAvailabilityLabel(instance)</dd>
+                            </div>
+                            <div>
+                                <dt>Bound resources</dt>
+                                <dd>@instance.ProviderBindings.Count.ToString("N0")</dd>
+                            </div>
+                        </dl>
+                    }
+
+                    @if (_connection?.IsSuccess == true && _connection.Value is not null)
+                    {
+                        <div class="instance-dashboard__provider-action">
+                            <ControlPlaneActionButton Href="@_connection.Value.Endpoint.ToString()"
+                                                      Variant="Variant.Outlined"
+                                                      StartIcon="@Icons.Material.Filled.OpenInNew"
+                                                      target="_blank"
+                                                      rel="noopener noreferrer">
+                                Open Coolify
+                            </ControlPlaneActionButton>
+                        </div>
+                    }
+                </ControlPlanePanel>
+            </div>
+
+            @if (instance.OperationalWarnings.Count > 0)
+            {
+                <ControlPlanePanel Title="Operational warnings">
+                    <ul class="instance-dashboard__evidence-list" aria-live="polite">
+                        @foreach (var warning in instance.OperationalWarnings)
+                        {
+                            <li>
+                                <span class="@SeverityClass(warning.Severity)">@StateLabel(warning.Severity)</span>
+                                <div>
+                                    <strong>@warning.Message</strong>
+                                    <small>@(warning.ObservedAt?.ToLocalTime().ToString("g") ?? "No observation time")</small>
+                                </div>
+                            </li>
+                        }
+                    </ul>
+                </ControlPlanePanel>
+            }
+
+            <div class="instance-dashboard__workspace">
+                <ControlPlanePanel Title="Operational capabilities">
+                    <ul class="instance-dashboard__evidence-list">
+                        @foreach (var capability in instance.OperationalCapabilities)
+                        {
+                            <li>
+                                <span class="@CapabilityClass(capability.State)">@OperationalLabel(capability.Capability)</span>
+                                <div>
+                                    <strong>@StateLabel(capability.State)</strong>
+                                    <small>@capability.Description</small>
+                                </div>
+                            </li>
+                        }
+                    </ul>
+                </ControlPlanePanel>
+
+                <ControlPlanePanel Title="Incidents">
+                    @if (instance.Incidents.Count == 0)
+                    {
+                        <p class="instance-dashboard__message">No operational incidents recorded.</p>
+                    }
+                    else
+                    {
+                        <ul class="instance-dashboard__evidence-list">
+                            @foreach (var incident in instance.Incidents)
+                            {
+                                <li>
+                                    <span class="@SeverityClass(incident.Severity)">@StateLabel(incident.Status)</span>
+                                    <div>
+                                        <strong>@incident.Title</strong>
+                                        <small>@incident.UpdatedAt.ToLocalTime().ToString("g")</small>
+                                    </div>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </ControlPlanePanel>
+            </div>
+
+            <ControlPlanePanel Title="Recent operational events">
+                @if (instance.OperationalEvents.Count == 0)
+                {
+                    <p class="instance-dashboard__message">No operational events recorded.</p>
+                }
+                else
+                {
+                    <ol class="instance-dashboard__timeline">
+                        @foreach (var operationEvent in instance.OperationalEvents)
+                        {
+                            <li>
+                                <time datetime="@operationEvent.OccurredAt.ToString("O")">
+                                    @operationEvent.OccurredAt.ToLocalTime().ToString("g")
+                                </time>
+                                <div>
+                                    <strong>@OperationalLabel(operationEvent.Category) · @OperationalLabel(operationEvent.Code)</strong>
+                                    <span>@OperationalLabel(operationEvent.State)</span>
+                                    @if (!string.IsNullOrWhiteSpace(operationEvent.DetailCode))
+                                    {
+                                        <small>@OperationalLabel(operationEvent.DetailCode)</small>
+                                    }
+                                </div>
+                            </li>
+                        }
+                    </ol>
+                }
+            </ControlPlanePanel>
+
+            @if (ControlPlaneHal.HasLink(instance, ControlPlaneLinkRelations.IssueRegistrationChallenge)
+                 || _challenge?.IsSuccess == true)
+            {
+                <ControlPlanePanel Title="Managed registration" Description="Single-use Event bootstrap values">
+                    @if (ControlPlaneHal.HasLink(instance, ControlPlaneLinkRelations.IssueRegistrationChallenge))
+                    {
+                        <ControlPlaneActionButton Disabled="@_actionPending"
+                                                  StartIcon="@Icons.Material.Filled.Key"
+                                                  OnClick="IssueRegistrationChallengeAsync">
+                            Issue challenge
+                        </ControlPlaneActionButton>
+                    }
+
+                    @if (_challenge?.IsSuccess == true && _challenge.Value is not null)
+                    {
+                        <div class="instance-dashboard__challenge" role="status">
+                            <span>Expires @_challenge.Value.ExpiresAt.ToLocalTime().ToString("g")</span>
+                            <dl>
+                                @foreach (var value in _challenge.Value.EnvironmentVariables.OrderBy(item => item.Key))
+                                {
+                                    <div>
+                                        <dt>@value.Key</dt>
+                                        <dd><code>@value.Value</code></dd>
+                                    </div>
+                                }
+                            </dl>
+                        </div>
+                    }
+                </ControlPlanePanel>
+            }
+        }
     }
-</main>
+
+    @if (!string.IsNullOrWhiteSpace(_operationMessage))
+    {
+        <p class="instance-dashboard__operation"
+           role="@(_operationFailed ? "alert" : "status")"
+           aria-live="@(_operationFailed ? "assertive" : "polite")"
+           tabindex="-1"
+           @ref="_operationStatus">@_operationMessage</p>
+    }
+</div>
 
 @code {
-    private ControlPlaneResult<ControlPlaneOverview>? _overview;
+    private ControlPlaneResult<ControlPlanePage<ControlPlaneManagedEventInstanceSummary>>? _instances;
+    private ControlPlaneResult<ControlPlaneManagedEventInstance>? _instance;
+    private ControlPlaneResult<ControlPlaneCoolifyConnection>? _connection;
+    private ControlPlaneResult<IReadOnlyList<ControlPlaneCoolifyServer>>? _servers;
+    private ControlPlaneResult<IReadOnlyList<ControlPlaneCoolifyRunningDeployment>>? _deployments;
+    private ControlPlaneResult<ControlPlaneManagedInstanceRegistrationChallenge>? _challenge;
+    private Guid _selectedInstanceId;
+    private long _instanceGeneration;
+    private string? _restartIdempotencyKey;
+    private string? _redeployIdempotencyKey;
+    private string? _operationMessage;
     private bool _loading = true;
+    private bool _actionPending;
+    private bool _operationFailed;
+    private bool _focusOperationStatus;
+    private ElementReference _operationStatus;
 
-    protected override async Task OnInitializedAsync()
+    private ControlPlaneProviderResourceBinding? ServerBinding =>
+        _instance?.Value?.ProviderBindings.FirstOrDefault(binding =>
+            binding.Kind == ControlPlaneProviderResourceKind.Server);
+
+    private ControlPlaneProviderResourceBinding? ServiceBinding =>
+        _instance?.Value?.ProviderBindings.FirstOrDefault(binding =>
+            binding.Kind == ControlPlaneProviderResourceKind.Service);
+
+    private string ServerLabel
     {
-        _overview = await OverviewService.GetOverviewAsync();
-        _loading = false;
+        get
+        {
+            if (ServerBinding is null)
+            {
+                return "Not bound";
+            }
+
+            var server = _servers?.Value?.SingleOrDefault(item => item.Uuid == ServerBinding.ExternalReference);
+            return server switch
+            {
+                { IsReachable: true, IsUsable: true } => "Reachable",
+                { IsReachable: false } => "Unreachable",
+                { IsUsable: false } => "Not usable",
+                null when _servers?.IsSuccess == true => "Not observed",
+                _ => "Unavailable"
+            };
+        }
     }
 
-    private static string DisplayValue(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? "Not configured" : value;
+    private string ServerClass => ServerLabel == "Reachable"
+        ? "instance-dashboard__state--success"
+        : "instance-dashboard__state--warning";
+
+    private string DeploymentLabel
+    {
+        get
+        {
+            if (ServiceBinding is null)
+            {
+                return "Not bound";
+            }
+
+            var deployment = _deployments?.Value?.FirstOrDefault(item =>
+                item.ApplicationId == ServiceBinding.ExternalReference);
+            return deployment?.Status
+                ?? (_deployments?.IsSuccess == true ? "Not running" : "Unavailable");
+        }
+    }
+
+    private string RedeployAvailabilityLabel(ControlPlaneManagedEventInstance instance)
+    {
+        if (ControlPlaneHal.HasLink(instance, ControlPlaneLinkRelations.Redeploy))
+        {
+            return "Available";
+        }
+
+        return _connection?.Value?.Capabilities.Contains(
+            ControlPlaneCoolifyCapabilityNames.ServicesRedeploy,
+            StringComparer.Ordinal) == true
+            ? "Temporarily unavailable"
+            : "Unavailable for version or token";
+    }
+
+    private string RestartAvailabilityLabel(ControlPlaneManagedEventInstance instance)
+    {
+        if (ControlPlaneHal.HasLink(instance, ControlPlaneLinkRelations.Restart))
+        {
+            return "Available";
+        }
+
+        return _connection?.Value?.Capabilities.Contains(
+            ControlPlaneCoolifyCapabilityNames.ServicesRestart,
+            StringComparer.Ordinal) == true
+            ? "Temporarily unavailable"
+            : "Unavailable for version or token";
+    }
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusOperationStatus)
+        {
+            _focusOperationStatus = false;
+            await _operationStatus.FocusAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        var generation = ++_instanceGeneration;
+        _loading = true;
+        var instances = await ManagedInstances.ListAsync(pageSize: 20);
+        if (!IsGenerationCurrent(generation))
+        {
+            return;
+        }
+
+        _instances = instances;
+        if (instances.IsSuccess && instances.Value?.Items.Count > 0)
+        {
+            var instanceId = instances.Value.Items[0].Id;
+            _selectedInstanceId = instanceId;
+            ResetSelectedInstanceState();
+            await LoadInstanceAsync(instanceId, generation);
+        }
+
+        if (IsGenerationCurrent(generation))
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SelectInstanceAsync(Guid instanceId)
+    {
+        var generation = ++_instanceGeneration;
+        _selectedInstanceId = instanceId;
+        _loading = true;
+        ResetSelectedInstanceState();
+        await LoadInstanceAsync(instanceId, generation);
+        if (IsInstanceContextCurrent(generation, instanceId))
+        {
+            _loading = false;
+        }
+    }
+
+    private void ResetSelectedInstanceState()
+    {
+        _instance = null;
+        _connection = null;
+        _servers = null;
+        _deployments = null;
+        _challenge = null;
+        _restartIdempotencyKey = null;
+        _redeployIdempotencyKey = null;
+        _operationMessage = null;
+        _operationFailed = false;
+        _focusOperationStatus = false;
+        _actionPending = false;
+    }
+
+    private async Task LoadInstanceAsync(Guid instanceId, long generation)
+    {
+        var instance = await ManagedInstances.GetAsync(instanceId);
+        if (!IsInstanceContextCurrent(generation, instanceId))
+        {
+            return;
+        }
+
+        _instance = instance.IsSuccess
+            && instance.Value is not null
+            && instance.Value.Id != instanceId
+                ? null
+                : instance;
+        _connection = null;
+        _servers = null;
+        _deployments = null;
+        if (_instance?.IsSuccess == true && _instance.Value is not null)
+        {
+            await LoadProviderAsync(_instance.Value, instanceId, generation);
+        }
+    }
+
+    private async Task LoadProviderAsync(
+        ControlPlaneManagedEventInstance instance,
+        Guid instanceId,
+        long generation)
+    {
+        var connectionId = instance.ProviderBindings
+            .Select(binding => binding.InfrastructureConnectionId)
+            .Distinct()
+            .SingleOrDefault();
+        if (connectionId == Guid.Empty)
+        {
+            return;
+        }
+
+        var connection = await Infrastructure.GetAsync(connectionId);
+        if (!IsInstanceContextCurrent(generation, instanceId))
+        {
+            return;
+        }
+
+        _connection = connection.IsSuccess
+            && connection.Value is not null
+            && connection.Value.Id != connectionId
+                ? null
+                : connection;
+        if (_connection?.IsSuccess != true || _connection.Value is null)
+        {
+            return;
+        }
+
+        if (ControlPlaneHal.HasLink(_connection.Value, ControlPlaneLinkRelations.Servers))
+        {
+            var servers = await Infrastructure.ListServersAsync(connectionId);
+            if (!IsInstanceContextCurrent(generation, instanceId))
+            {
+                return;
+            }
+
+            _servers = servers;
+        }
+
+        if (ControlPlaneHal.HasLink(_connection.Value, ControlPlaneLinkRelations.RunningDeployments))
+        {
+            var deployments = await Infrastructure.ListRunningDeploymentsAsync(connectionId);
+            if (!IsInstanceContextCurrent(generation, instanceId))
+            {
+                return;
+            }
+
+            _deployments = deployments;
+        }
+    }
+
+    private async Task RefreshStatusAsync()
+    {
+        var generation = _instanceGeneration;
+        var instance = _instance?.Value;
+        if (instance is null
+            || !IsInstanceContextCurrent(generation, instance.Id)
+            || !ControlPlaneHal.HasLink(instance, ControlPlaneLinkRelations.RefreshStatus))
+        {
+            return;
+        }
+
+        var instanceId = instance.Id;
+        _actionPending = true;
+        try
+        {
+            var result = await ManagedInstances.RefreshStatusAsync(instanceId);
+            if (!IsInstanceContextCurrent(generation, instanceId))
+            {
+                return;
+            }
+
+            _operationFailed = !result.IsSuccess;
+            _operationMessage = result.IsSuccess
+                ? "Instance status refreshed."
+                : ProblemMessage(result);
+            if (result.IsSuccess)
+            {
+                await LoadInstanceAsync(instanceId, generation);
+                if (!IsInstanceContextCurrent(generation, instanceId))
+                {
+                    return;
+                }
+            }
+
+            _focusOperationStatus = true;
+        }
+        finally
+        {
+            if (IsInstanceContextCurrent(generation, instanceId))
+            {
+                _actionPending = false;
+            }
+        }
+    }
+
+    private async Task IssueRegistrationChallengeAsync()
+    {
+        var generation = _instanceGeneration;
+        var instance = _instance?.Value;
+        if (instance is null
+            || !IsInstanceContextCurrent(generation, instance.Id)
+            || !ControlPlaneHal.HasLink(
+                instance,
+                ControlPlaneLinkRelations.IssueRegistrationChallenge))
+        {
+            return;
+        }
+
+        var instanceId = instance.Id;
+        _actionPending = true;
+        try
+        {
+            var challenge = await ManagedInstances.IssueRegistrationChallengeAsync(instanceId);
+            if (!IsInstanceContextCurrent(generation, instanceId))
+            {
+                return;
+            }
+
+            _challenge = challenge;
+            _operationFailed = !challenge.IsSuccess;
+            _operationMessage = challenge.IsSuccess
+                ? "Registration challenge issued."
+                : ProblemMessage(challenge);
+            if (challenge.IsSuccess)
+            {
+                await LoadInstanceAsync(instanceId, generation);
+                if (!IsInstanceContextCurrent(generation, instanceId))
+                {
+                    return;
+                }
+            }
+
+            _focusOperationStatus = true;
+        }
+        finally
+        {
+            if (IsInstanceContextCurrent(generation, instanceId))
+            {
+                _actionPending = false;
+            }
+        }
+    }
+
+    private async Task RedeployAsync()
+    {
+        var generation = _instanceGeneration;
+        var instance = _instance?.Value;
+        if (instance is null
+            || !IsInstanceContextCurrent(generation, instance.Id)
+            || !ControlPlaneHal.HasLink(instance, ControlPlaneLinkRelations.Redeploy))
+        {
+            return;
+        }
+
+        var instanceId = instance.Id;
+        if (!await ControlPlaneConfirmation.ShowAsync(
+                Dialogs,
+                "Confirm redeploy",
+                $"Redeploy {instance.DisplayName}. The provider may accept this command before the UI receives its result.",
+                $"REDEPLOY {instance.DisplayName}",
+                "Redeploy")
+            || !IsInstanceContextCurrent(generation, instanceId)
+            || _instance?.Value?.Id != instanceId
+            || !ControlPlaneHal.HasLink(_instance.Value, ControlPlaneLinkRelations.Redeploy))
+        {
+            return;
+        }
+
+        _actionPending = true;
+        _redeployIdempotencyKey ??= Guid.CreateVersion7().ToString("N");
+        var idempotencyKey = _redeployIdempotencyKey;
+        try
+        {
+            var result = await ManagedInstances.RedeployAsync(instanceId, idempotencyKey);
+            if (!IsInstanceContextCurrent(generation, instanceId))
+            {
+                return;
+            }
+
+            _operationFailed = !result.IsSuccess;
+            _operationMessage = result.IsSuccess && result.Value is not null
+                ? $"Redeploy scheduled. Operation {result.Value.Id} is {StateLabel(result.Value.Status).ToLowerInvariant()}."
+                : ProblemMessage(result);
+            if (result.IsSuccess)
+            {
+                _redeployIdempotencyKey = null;
+                await LoadInstanceAsync(instanceId, generation);
+                if (!IsInstanceContextCurrent(generation, instanceId))
+                {
+                    return;
+                }
+            }
+
+            _focusOperationStatus = true;
+        }
+        finally
+        {
+            if (IsInstanceContextCurrent(generation, instanceId))
+            {
+                _actionPending = false;
+            }
+        }
+    }
+
+    private async Task RestartAsync()
+    {
+        var generation = _instanceGeneration;
+        var instance = _instance?.Value;
+        if (instance is null
+            || !IsInstanceContextCurrent(generation, instance.Id)
+            || !ControlPlaneHal.HasLink(instance, ControlPlaneLinkRelations.Restart))
+        {
+            return;
+        }
+
+        var instanceId = instance.Id;
+        if (!await ControlPlaneConfirmation.ShowAsync(
+                Dialogs,
+                "Confirm restart",
+                $"Restart {instance.DisplayName}. Verify its current health before repeating this command after a connection loss.",
+                $"RESTART {instance.DisplayName}",
+                "Restart")
+            || !IsInstanceContextCurrent(generation, instanceId)
+            || _instance?.Value?.Id != instanceId
+            || !ControlPlaneHal.HasLink(_instance.Value, ControlPlaneLinkRelations.Restart))
+        {
+            return;
+        }
+
+        _actionPending = true;
+        _restartIdempotencyKey ??= Guid.CreateVersion7().ToString("N");
+        var idempotencyKey = _restartIdempotencyKey;
+        try
+        {
+            var result = await ManagedInstances.RestartAsync(instanceId, idempotencyKey);
+            if (!IsInstanceContextCurrent(generation, instanceId))
+            {
+                return;
+            }
+
+            _operationFailed = !result.IsSuccess;
+            _operationMessage = result.IsSuccess && result.Value is not null
+                ? $"Restart scheduled. Operation {result.Value.Id} is {StateLabel(result.Value.Status).ToLowerInvariant()}."
+                : ProblemMessage(result);
+            if (result.IsSuccess)
+            {
+                _restartIdempotencyKey = null;
+                await LoadInstanceAsync(instanceId, generation);
+                if (!IsInstanceContextCurrent(generation, instanceId))
+                {
+                    return;
+                }
+            }
+
+            _focusOperationStatus = true;
+        }
+        finally
+        {
+            if (IsInstanceContextCurrent(generation, instanceId))
+            {
+                _actionPending = false;
+            }
+        }
+    }
+
+    private bool IsGenerationCurrent(long generation) =>
+        generation == _instanceGeneration;
+
+    private bool IsInstanceContextCurrent(long generation, Guid instanceId) =>
+        IsGenerationCurrent(generation) && _selectedInstanceId == instanceId;
+
+    private static string InstanceEyebrow(ControlPlaneManagedEventInstance instance) =>
+        $"{ModeLabel(instance.EventDeploymentMode)} | {StateLabel(instance.Environment)}";
+
+    private static string ModeLabel(ControlPlaneEventDeploymentMode mode) =>
+        mode == ControlPlaneEventDeploymentMode.SingleTenant ? "Single tenant" : "Multi-tenant";
+
+    private static string HealthLabel(ControlPlaneManagedEventInstance instance) =>
+        instance.LatestHealth is null ? "Not observed" : StateLabel(instance.LatestHealth.HealthState);
+
+    private static string HealthClass(ControlPlaneManagedEventInstance instance) =>
+        instance.LatestHealth?.HealthState switch
+        {
+            ControlPlaneInstanceHealthState.Healthy => "instance-dashboard__state--success",
+            ControlPlaneInstanceHealthState.Degraded => "instance-dashboard__state--warning",
+            ControlPlaneInstanceHealthState.Unavailable => "instance-dashboard__state--error",
+            _ => string.Empty
+        };
+
+    private static string ObservationLabel(ControlPlaneManagedEventInstance instance) =>
+        instance.LatestHealth?.ObservedAt.ToLocalTime().ToString("g") ?? "Not observed";
+
+    private static string CapabilityClass(ControlPlaneOperationalCapabilityState state) =>
+        state == ControlPlaneOperationalCapabilityState.Available
+            ? "instance-dashboard__state--success"
+            : "instance-dashboard__state--warning";
+
+    private static string SeverityClass(ControlPlaneIncidentSeverity severity) =>
+        severity is ControlPlaneIncidentSeverity.High or ControlPlaneIncidentSeverity.Critical
+            ? "instance-dashboard__state--error"
+            : "instance-dashboard__state--warning";
+
+    private static string OperationalLabel(string value) =>
+        value.Replace('-', ' ');
+
+    private static string StateLabel<T>(T value) where T : struct, Enum =>
+        value.ToString() switch
+        {
+            "UpgradeRequired" => "Upgrade required",
+            "PreExisting" => "Pre-existing",
+            _ => value.ToString()
+        };
+
+    private static string ProblemMessage<T>(ControlPlaneResult<T>? result) =>
+        ControlPlaneUiText.Problem(result, "The control-plane API is temporarily unavailable.");
 }

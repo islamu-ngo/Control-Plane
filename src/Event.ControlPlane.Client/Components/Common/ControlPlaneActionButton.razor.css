@@ -19,10 +19,44 @@
 }
 
 .control-plane-action-button ::deep .mud-button-outlined {
-    border-color: var(--mud-palette-lines-default);
+    border: 1px solid var(--isl-color-text-secondary);
 }
 
 .control-plane-action-button ::deep .mud-button-outlined:hover {
     border-color: var(--mud-palette-primary);
     box-shadow: 0 0 0 1px var(--isl-button-ring);
+}
+
+.control-plane-action-button ::deep .mud-button-outlined-warning,
+.control-plane-action-button ::deep .mud-button-outlined-warning:hover,
+.control-plane-action-button ::deep .mud-button-outlined-warning:active {
+    color: var(--isl-color-warning-strong);
+    border-color: var(--isl-color-warning-strong);
+    box-shadow: none;
+    --mud-ripple-color: transparent;
+}
+
+.control-plane-action-button ::deep .mud-button-filled-warning,
+.control-plane-action-button ::deep .mud-button-filled-warning:hover,
+.control-plane-action-button ::deep .mud-button-filled-warning:active {
+    color: var(--isl-color-background);
+    border-color: var(--isl-color-warning-strong);
+    background-color: var(--isl-color-warning-strong);
+    box-shadow: none;
+    --mud-ripple-color: transparent;
+}
+
+.control-plane-action-button ::deep .mud-button-outlined-error,
+.control-plane-action-button ::deep .mud-button-filled-error {
+    --mud-ripple-color: transparent;
+}
+
+.control-plane-action-button ::deep .mud-button-outlined-error:hover,
+.control-plane-action-button ::deep .mud-button-outlined-error:active,
+.control-plane-action-button ::deep .mud-button-filled-error:hover,
+.control-plane-action-button ::deep .mud-button-filled-error:active {
+    color: var(--isl-color-background);
+    border-color: var(--mud-palette-error-darken);
+    background-color: var(--mud-palette-error-darken);
+    box-shadow: none;
 }

@@ -1,0 +1,987 @@
+@* ABOUTME: Manages partner-owned Coolify connections through HAL-authorized fleet service operations. *@
+@* ABOUTME: Keeps credentials write-only while exposing versioned capability and permission evidence. *@
+
+@page "/admin/instance/connections"
+@inject IControlPlaneInfrastructureService InfrastructureService
+@inject IDialogService Dialogs
+
+<PageTitle>Connections | Event Control Plane</PageTitle>
+
+<div class="control-plane-connections">
+    <ControlPlanePageHeader Title="Connections" Eyebrow="Infrastructure" />
+
+    @if (_connections is null)
+    {
+        <ControlPlanePanel Title="Connections" aria-live="polite">
+            <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+        </ControlPlanePanel>
+    }
+    else if (!_connections.IsSuccess || _connections.Value is null)
+    {
+        <ControlPlanePanel Title="Connections unavailable">
+            <p class="control-plane-connections__message control-plane-connections__message--error" role="alert">
+                @ProblemMessage(_connections)
+            </p>
+        </ControlPlanePanel>
+    }
+    else
+    {
+        @if (CanCreate)
+        {
+            <ControlPlanePanel Title="Add Coolify connection">
+                <div class="control-plane-connections__form">
+                    <MudTextField T="string"
+                                  Label="HTTPS endpoint"
+                                  Variant="Variant.Outlined"
+                                  InputType="InputType.Url"
+                                  MaxLength="2048"
+                                  Immediate="true"
+                                  Disabled="@_busy"
+                                  @bind-Value="_endpoint" />
+                    <MudTextField T="string"
+                                  Label="Team reference"
+                                  Variant="Variant.Outlined"
+                                  MaxLength="200"
+                                  Immediate="true"
+                                  Disabled="@_busy"
+                                  @bind-Value="_teamReference" />
+                    <MudTextField T="string"
+                                  Label="API credential"
+                                  Variant="Variant.Outlined"
+                                  InputType="InputType.Password"
+                                  Immediate="true"
+                                  Disabled="@_busy"
+                                  @bind-Value="_credential" />
+                    <fieldset class="control-plane-connections__permissions">
+                        <legend>Token permissions</legend>
+                        <MudCheckBox T="bool" Value="true" Disabled="true" Label="Read" />
+                        <MudCheckBox T="bool" @bind-Value="_createSensitiveReadPermission" Disabled="@_busy" Label="Sensitive read" />
+                        <MudCheckBox T="bool" @bind-Value="_createWritePermission" Disabled="@_busy" Label="Write" />
+                        <MudCheckBox T="bool" @bind-Value="_createDeployPermission" Disabled="@_busy" Label="Deploy" />
+                    </fieldset>
+                    <div class="control-plane-connections__form-action">
+                        <ControlPlaneActionButton StartIcon="@Icons.Material.Filled.AddLink"
+                                                  Disabled="@(!CanSubmitCreate)"
+                                                  OnClick="CreateAsync">
+                            Add connection
+                        </ControlPlaneActionButton>
+                    </div>
+                </div>
+            </ControlPlanePanel>
+        }
+
+        <ControlPlanePanel Title="Coolify connections" Description="@ConnectionCountLabel">
+            @if (Connections.Items.Count == 0)
+            {
+                <p class="control-plane-connections__message">No connections returned.</p>
+            }
+            else
+            {
+                <div class="control-plane-connections__list" role="list">
+                    @foreach (var connection in Connections.Items)
+                    {
+                        <article class="control-plane-connections__item" role="listitem" @key="connection.Id">
+                            <div class="control-plane-connections__identity">
+                                <div class="control-plane-connections__title-row">
+                                    <h2>@connection.Endpoint.Host</h2>
+                                    <span class="control-plane-connections__status control-plane-connections__status--@StatusClass(connection.Status)">
+                                        @connection.Status
+                                    </span>
+                                </div>
+                                <dl class="control-plane-connections__facts">
+                                    <div>
+                                        <dt>Endpoint</dt>
+                                        <dd>@connection.Endpoint</dd>
+                                    </div>
+                                    <div>
+                                        <dt>Team</dt>
+                                        <dd>@connection.TeamReference</dd>
+                                    </div>
+                                    <div>
+                                        <dt>Validation</dt>
+                                        <dd>@ValidationLabel(connection)</dd>
+                                    </div>
+                                    <div>
+                                        <dt>Last checked</dt>
+                                        <dd>@FormatTimestamp(connection.LastValidatedAt)</dd>
+                                    </div>
+                                    <div>
+                                        <dt>Coolify version</dt>
+                                        <dd>@(connection.ProviderVersion ?? "Not observed")</dd>
+                                    </div>
+                                    <div>
+                                        <dt>Capability snapshot</dt>
+                                        <dd>@SnapshotLabel(connection)</dd>
+                                    </div>
+                                    <div>
+                                        <dt>Token permissions</dt>
+                                        <dd>@FormatPermissions(connection.DeclaredTokenPermissions)</dd>
+                                    </div>
+                                    <div>
+                                        <dt>Capabilities</dt>
+                                        <dd>@FormatCapabilities(connection.Capabilities)</dd>
+                                    </div>
+                                </dl>
+                            </div>
+
+                            @if (HasAnyAction(connection))
+                            {
+                                <div class="control-plane-connections__actions" aria-label="@($"Actions for {connection.Endpoint.Host}")">
+                                    @if (ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Validate))
+                                    {
+                                        <ControlPlaneActionButton Size="Size.Small"
+                                                                  Variant="Variant.Outlined"
+                                                                  StartIcon="@Icons.Material.Filled.Verified"
+                                                                  Disabled="@_busy"
+                                                                  OnClick="@(() => RunLifecycleAsync(connection, ControlPlaneLinkRelations.Validate))">
+                                            Validate
+                                        </ControlPlaneActionButton>
+                                    }
+                                    @if (ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.RotateCredential))
+                                    {
+                                        <ControlPlaneActionButton Size="Size.Small"
+                                                                  Variant="Variant.Outlined"
+                                                                  StartIcon="@Icons.Material.Filled.Key"
+                                                                  Disabled="@_busy"
+                                                                  OnClick="@(() => BeginRotation(connection))">
+                                            Rotate credential
+                                        </ControlPlaneActionButton>
+                                    }
+                                    @if (ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Disable))
+                                    {
+                                        <ControlPlaneActionButton Size="Size.Small"
+                                                                  Variant="Variant.Outlined"
+                                                                  StartIcon="@Icons.Material.Filled.Block"
+                                                                  Disabled="@_busy"
+                                                                  OnClick="@(() => RunLifecycleAsync(connection, ControlPlaneLinkRelations.Disable))">
+                                            Disable
+                                        </ControlPlaneActionButton>
+                                    }
+                                    @if (ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Revoke))
+                                    {
+                                        <ControlPlaneActionButton Size="Size.Small"
+                                                                  Color="Color.Error"
+                                                                  Variant="Variant.Outlined"
+                                                                  StartIcon="@Icons.Material.Filled.LinkOff"
+                                                                  Disabled="@_busy"
+                                                                  OnClick="@(() => RevokeAsync(connection))">
+                                            Revoke
+                                        </ControlPlaneActionButton>
+                                    }
+                                    @if (ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Projects))
+                                    {
+                                        <ControlPlaneActionButton Size="Size.Small"
+                                                                  Variant="Variant.Text"
+                                                                  StartIcon="@Icons.Material.Filled.AccountTree"
+                                                                  Disabled="@_busy"
+                                                                  OnClick="@(() => LoadProjectsAsync(connection))">
+                                            Projects
+                                        </ControlPlaneActionButton>
+                                    }
+                                    @if (ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Services))
+                                    {
+                                        <ControlPlaneActionButton Size="Size.Small"
+                                                                  Variant="Variant.Text"
+                                                                  StartIcon="@Icons.Material.Filled.Widgets"
+                                                                  Disabled="@_busy"
+                                                                  OnClick="@(() => LoadServicesAsync(connection))">
+                                            Services
+                                        </ControlPlaneActionButton>
+                                    }
+                                    @if (ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.RunningDeployments))
+                                    {
+                                        <ControlPlaneActionButton Size="Size.Small"
+                                                                  Variant="Variant.Text"
+                                                                  StartIcon="@Icons.Material.Filled.RocketLaunch"
+                                                                  Disabled="@_busy"
+                                                                  OnClick="@(() => LoadRunningDeploymentsAsync(connection))">
+                                            Running deployments
+                                        </ControlPlaneActionButton>
+                                    }
+                                    @if (ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Servers))
+                                    {
+                                        <ControlPlaneActionButton Size="Size.Small"
+                                                                  Variant="Variant.Text"
+                                                                  StartIcon="@Icons.Material.Filled.Dns"
+                                                                  Disabled="@_busy"
+                                                                  OnClick="@(() => LoadServersAsync(connection))">
+                                            Servers
+                                        </ControlPlaneActionButton>
+                                    }
+                                </div>
+                            }
+
+                            @if (_rotationConnectionId == connection.Id)
+                            {
+                                <div class="control-plane-connections__rotation">
+                                    <MudTextField T="string"
+                                                  Label="New API credential"
+                                                  Variant="Variant.Outlined"
+                                                  InputType="InputType.Password"
+                                                  Immediate="true"
+                                                  Disabled="@_busy"
+                                                  @bind-Value="_rotationCredential" />
+                                    <fieldset class="control-plane-connections__permissions control-plane-connections__permissions--rotation">
+                                        <legend>Token permissions</legend>
+                                        <MudCheckBox T="bool" Value="true" Disabled="true" Label="Read" />
+                                        <MudCheckBox T="bool" @bind-Value="_rotationSensitiveReadPermission" Disabled="@_busy" Label="Sensitive read" />
+                                        <MudCheckBox T="bool" @bind-Value="_rotationWritePermission" Disabled="@_busy" Label="Write" />
+                                        <MudCheckBox T="bool" @bind-Value="_rotationDeployPermission" Disabled="@_busy" Label="Deploy" />
+                                    </fieldset>
+                                    <div class="control-plane-connections__rotation-actions">
+                                        <ControlPlaneActionButton Size="Size.Small"
+                                                                  StartIcon="@Icons.Material.Filled.Key"
+                                                                  Disabled="@(!CanSubmitRotation(connection))"
+                                                                  OnClick="@(() => RotateCredentialAsync(connection))">
+                                            Rotate
+                                        </ControlPlaneActionButton>
+                                        <ControlPlaneActionButton Size="Size.Small"
+                                                                  Variant="Variant.Text"
+                                                                  Disabled="@_busy"
+                                                                  OnClick="CancelRotation">
+                                            Cancel
+                                        </ControlPlaneActionButton>
+                                    </div>
+                                </div>
+                            }
+                        </article>
+                    }
+                </div>
+
+                @if (Connections.TotalPages > 1)
+                {
+                    <nav class="control-plane-connections__pagination" aria-label="Connection pages">
+                        <MudTooltip Text="Previous connection page">
+                            <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft"
+                                           Disabled="@(_busy || _pageNumber <= 1)"
+                                           OnClick="PreviousPageAsync"
+                                           aria-label="Previous page" />
+                        </MudTooltip>
+                        <span>Page @_pageNumber of @Connections.TotalPages</span>
+                        <MudTooltip Text="Next connection page">
+                            <MudIconButton Icon="@Icons.Material.Filled.ChevronRight"
+                                           Disabled="@(_busy || _pageNumber >= Connections.TotalPages)"
+                                           OnClick="NextPageAsync"
+                                           aria-label="Next page" />
+                        </MudTooltip>
+                    </nav>
+                }
+            }
+        </ControlPlanePanel>
+
+        @if (_selectedConnection is not null)
+        {
+            <ControlPlanePanel Title="Provider inventory" Description="@_selectedConnection.Endpoint.Host">
+                @if (!string.IsNullOrWhiteSpace(_inventoryStatusMessage))
+                {
+                    <p class="control-plane-connections__message @(_inventoryStatusFailed ? "control-plane-connections__message--error" : null)"
+                       role="@(_inventoryStatusFailed ? "alert" : "status")"
+                       aria-live="@(_inventoryStatusFailed ? "assertive" : "polite")"
+                       aria-atomic="true">
+                        @_inventoryStatusMessage
+                    </p>
+                }
+
+                <div class="control-plane-connections__discovery">
+                    @if (_projects is not null)
+                    {
+                        <section class="control-plane-connections__dataset" aria-labelledby="coolify-projects-title">
+                            <h3 id="coolify-projects-title">Projects</h3>
+                            @if (_projects.IsSuccess && _projects.Value is { } projects)
+                            {
+                                @if (projects.Count == 0)
+                                {
+                                    <p class="control-plane-connections__message">No projects returned.</p>
+                                }
+                                else
+                                {
+                                    <ul class="control-plane-connections__rows">
+                                        @foreach (var project in projects)
+                                        {
+                                            <li><strong>@DisplayValue(project.Name)</strong><span>@project.Uuid</span></li>
+                                        }
+                                    </ul>
+                                    @if (ControlPlaneHal.HasLink(_selectedConnection, ControlPlaneLinkRelations.ProjectEnvironments))
+                                    {
+                                        <div class="control-plane-connections__environment-query">
+                                            <MudSelect T="string"
+                                                       Label="Project"
+                                                       Variant="Variant.Outlined"
+                                                       Disabled="@_busy"
+                                                       @bind-Value="_selectedProjectUuid">
+                                                @foreach (var project in projects)
+                                                {
+                                                    <MudSelectItem T="string" Value="@project.Uuid">@DisplayValue(project.Name)</MudSelectItem>
+                                                }
+                                            </MudSelect>
+                                            <ControlPlaneActionButton Size="Size.Small"
+                                                                      Variant="Variant.Outlined"
+                                                                      StartIcon="@Icons.Material.Filled.Lan"
+                                                                      Disabled="@(_busy || string.IsNullOrWhiteSpace(_selectedProjectUuid))"
+                                                                      OnClick="LoadEnvironmentsAsync">
+                                                Environments
+                                            </ControlPlaneActionButton>
+                                        </div>
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                <p class="control-plane-connections__message control-plane-connections__message--error">
+                                    @ProblemMessage(_projects)
+                                </p>
+                            }
+                        </section>
+                    }
+
+                    @if (_environments is not null)
+                    {
+                        <section class="control-plane-connections__dataset" aria-labelledby="coolify-environments-title">
+                            <h3 id="coolify-environments-title">Environments</h3>
+                            @DiscoveryRows(_environments, environment => DisplayValue(environment.Name), environment => $"{environment.Uuid} | Project {environment.ProjectUuid} | ID {environment.Id}")
+                        </section>
+                    }
+
+                    @if (_services is not null)
+                    {
+                        <section class="control-plane-connections__dataset" aria-labelledby="coolify-services-title">
+                            <h3 id="coolify-services-title">Services</h3>
+                            @DiscoveryRows(_services, service => DisplayValue(service.Name), service => $"{service.Uuid} | {DisplayValue(service.ServiceType)} | server {service.ServerId}")
+                        </section>
+                    }
+
+                    @if (_runningDeployments is not null)
+                    {
+                        <section class="control-plane-connections__dataset" aria-labelledby="coolify-deployments-title">
+                            <h3 id="coolify-deployments-title">Running deployments</h3>
+                            @DiscoveryRows(_runningDeployments, deployment => deployment.DeploymentUuid, deployment => $"{deployment.Status} | application {deployment.ApplicationId} | server {DisplayValue(deployment.ServerId)}")
+                        </section>
+                    }
+
+                    @if (_servers is not null)
+                    {
+                        <section class="control-plane-connections__dataset" aria-labelledby="coolify-servers-title">
+                            <h3 id="coolify-servers-title">Servers</h3>
+                            @DiscoveryRows(_servers, server => DisplayValue(server.Name), server => $"{server.Uuid} | reachable {DisplayValue(server.IsReachable)} | usable {DisplayValue(server.IsUsable)}")
+                        </section>
+                    }
+
+                    @if (_busy)
+                    {
+                        <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+                    }
+                </div>
+            </ControlPlanePanel>
+        }
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_operationMessage))
+    {
+        <p class="control-plane-connections__operation @(_operationFailed ? "control-plane-connections__operation--error" : null)"
+           role="@(_operationFailed ? "alert" : "status")"
+           aria-live="@(_operationFailed ? "assertive" : "polite")"
+           tabindex="-1"
+           @ref="_operationStatus">
+            @_operationMessage
+        </p>
+    }
+</div>
+
+@code {
+    private const int PageSize = 25;
+    private ControlPlaneResult<ControlPlanePage<ControlPlaneCoolifyConnection>>? _connections;
+    private ControlPlaneCoolifyConnection? _selectedConnection;
+    private ControlPlaneResult<IReadOnlyList<ControlPlaneCoolifyProject>>? _projects;
+    private ControlPlaneResult<IReadOnlyList<ControlPlaneCoolifyEnvironment>>? _environments;
+    private ControlPlaneResult<IReadOnlyList<ControlPlaneCoolifyService>>? _services;
+    private ControlPlaneResult<IReadOnlyList<ControlPlaneCoolifyRunningDeployment>>? _runningDeployments;
+    private ControlPlaneResult<IReadOnlyList<ControlPlaneCoolifyServer>>? _servers;
+    private string? _endpoint;
+    private string? _teamReference;
+    private string? _credential;
+    private string? _rotationCredential;
+    private string? _selectedProjectUuid;
+    private string? _operationMessage;
+    private string? _inventoryStatusMessage;
+    private Guid? _rotationConnectionId;
+    private int _pageNumber = 1;
+    private bool _busy;
+    private bool _operationFailed;
+    private bool _inventoryStatusFailed;
+    private bool _focusOperationStatus;
+    private ElementReference _operationStatus;
+    private bool _createSensitiveReadPermission;
+    private bool _createWritePermission;
+    private bool _createDeployPermission;
+    private bool _rotationSensitiveReadPermission;
+    private bool _rotationWritePermission;
+    private bool _rotationDeployPermission;
+
+    private ControlPlanePage<ControlPlaneCoolifyConnection> Connections => _connections!.Value!;
+
+    private bool CanCreate =>
+        ControlPlaneHal.HasLink(Connections, ControlPlaneLinkRelations.Create);
+
+    private bool CanSubmitCreate =>
+        !_busy
+        && CanCreate
+        && TryGetHttpsEndpoint(out _)
+        && !string.IsNullOrWhiteSpace(_teamReference)
+        && !string.IsNullOrWhiteSpace(_credential);
+
+    private string ConnectionCountLabel => Connections.TotalCount == 1
+        ? "1 connection"
+        : $"{Connections.TotalCount:N0} connections";
+
+    protected override async Task OnInitializedAsync() => await LoadConnectionsAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusOperationStatus)
+        {
+            _focusOperationStatus = false;
+            await _operationStatus.FocusAsync();
+        }
+    }
+
+    private async Task LoadConnectionsAsync()
+    {
+        _connections = await InfrastructureService.ListAsync(_pageNumber, PageSize);
+    }
+
+    private async Task CreateAsync()
+    {
+        if (!CanSubmitCreate || !TryGetHttpsEndpoint(out var endpoint))
+        {
+            SetMessage("Enter a valid HTTPS endpoint, team reference, and credential.", failed: true);
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            ControlPlaneResult<ControlPlaneCoolifyConnection> result;
+            try
+            {
+                result = await InfrastructureService.CreateAsync(
+                    new ControlPlaneCoolifyConnectionCreateRequest(
+                        endpoint,
+                        _teamReference!.Trim(),
+                        PermissionProfile(
+                            _createSensitiveReadPermission,
+                            _createWritePermission,
+                            _createDeployPermission),
+                        _credential!));
+            }
+            finally
+            {
+                _credential = null;
+            }
+
+            SetResultMessage(result, "Connection added.");
+            if (result.IsSuccess)
+            {
+                _endpoint = null;
+                _teamReference = null;
+                _createSensitiveReadPermission = false;
+                _createWritePermission = false;
+                _createDeployPermission = false;
+                await LoadConnectionsAsync();
+            }
+        }
+        catch
+        {
+            SetMessage("Connection request failed.", failed: true);
+        }
+        finally
+        {
+            _credential = null;
+            _busy = false;
+        }
+    }
+
+    private async Task RunLifecycleAsync(ControlPlaneCoolifyConnection connection, string relation)
+    {
+        if (_busy || !ControlPlaneHal.HasLink(connection, relation))
+        {
+            return;
+        }
+
+        if (relation == ControlPlaneLinkRelations.Disable
+            && (!await ControlPlaneConfirmation.ShowAsync(
+                    Dialogs,
+                    "Confirm connection disable",
+                    $"Disable the Coolify connection for {connection.Endpoint.Host}. Managed operations using it will become unavailable.",
+                    $"DISABLE {connection.Endpoint.Host}",
+                    "Disable connection")
+                || !ControlPlaneHal.HasLink(connection, relation)))
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var currentConnection = connection;
+            if (relation is ControlPlaneLinkRelations.Disable or ControlPlaneLinkRelations.Revoke)
+            {
+                var current = await InfrastructureService.GetAsync(connection.Id);
+                if (!current.IsSuccess
+                    || current.Value is null
+                    || current.Value.Id != connection.Id
+                    || !Equals(current.Value.Endpoint, connection.Endpoint)
+                    || current.Value.Status != connection.Status
+                    || !ControlPlaneHal.HasLink(current.Value, relation))
+                {
+                    SetMessage(
+                        "The connection changed after confirmation. Review its current state before trying again.",
+                        failed: true);
+                    await ReloadAndRetainSelectionAsync(connection.Id);
+                    return;
+                }
+
+                currentConnection = current.Value;
+            }
+
+            ControlPlaneResult<ControlPlaneCoolifyConnection> result = relation switch
+            {
+                ControlPlaneLinkRelations.Validate => await InfrastructureService.ValidateAsync(currentConnection.Id),
+                ControlPlaneLinkRelations.Disable => await InfrastructureService.DisableAsync(currentConnection.Id),
+                ControlPlaneLinkRelations.Revoke => await InfrastructureService.RevokeAsync(currentConnection.Id),
+                _ => ControlPlaneResult.Failure<ControlPlaneCoolifyConnection>(
+                    ControlPlaneResultKind.ValidationFailed,
+                    new ControlPlaneProblem("unsupported_action", "Connection action is not supported."))
+            };
+
+            SetResultMessage(result, relation switch
+            {
+                ControlPlaneLinkRelations.Validate => "Connection validated.",
+                ControlPlaneLinkRelations.Disable => "Connection disabled.",
+                ControlPlaneLinkRelations.Revoke => "Connection revoked.",
+                _ => "Connection updated."
+            });
+            if (result.IsSuccess)
+            {
+                await ReloadAndRetainSelectionAsync(currentConnection.Id);
+            }
+        }
+        catch
+        {
+            SetMessage("Connection action failed.", failed: true);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RevokeAsync(ControlPlaneCoolifyConnection connection)
+    {
+        if (_busy || !ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Revoke))
+        {
+            return;
+        }
+
+        if (await ControlPlaneConfirmation.ShowAsync(
+                Dialogs,
+                "Confirm connection revocation",
+                $"Permanently revoke the Coolify connection for {connection.Endpoint.Host}. Stored credentials will no longer be usable.",
+                $"REVOKE {connection.Endpoint.Host}",
+                "Revoke connection")
+            && ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Revoke))
+        {
+            await RunLifecycleAsync(connection, ControlPlaneLinkRelations.Revoke);
+        }
+    }
+
+    private void BeginRotation(ControlPlaneCoolifyConnection connection)
+    {
+        if (!ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.RotateCredential))
+        {
+            return;
+        }
+
+        _rotationCredential = null;
+        _rotationSensitiveReadPermission = connection.DeclaredTokenPermissions.Contains(
+            ControlPlaneCoolifyTokenPermission.ReadSensitive);
+        _rotationWritePermission = connection.DeclaredTokenPermissions.Contains(
+            ControlPlaneCoolifyTokenPermission.Write);
+        _rotationDeployPermission = connection.DeclaredTokenPermissions.Contains(
+            ControlPlaneCoolifyTokenPermission.Deploy);
+        _rotationConnectionId = connection.Id;
+    }
+
+    private void CancelRotation()
+    {
+        _rotationCredential = null;
+        _rotationSensitiveReadPermission = false;
+        _rotationWritePermission = false;
+        _rotationDeployPermission = false;
+        _rotationConnectionId = null;
+    }
+
+    private bool CanSubmitRotation(ControlPlaneCoolifyConnection connection) =>
+        !_busy
+        && _rotationConnectionId == connection.Id
+        && ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.RotateCredential)
+        && !string.IsNullOrWhiteSpace(_rotationCredential);
+
+    private async Task RotateCredentialAsync(ControlPlaneCoolifyConnection connection)
+    {
+        if (!CanSubmitRotation(connection))
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            ControlPlaneResult<ControlPlaneCoolifyConnection> result;
+            try
+            {
+                result = await InfrastructureService.RotateCredentialAsync(
+                    connection.Id,
+                    new ControlPlaneCoolifyCredentialRotationRequest(
+                        PermissionProfile(
+                            _rotationSensitiveReadPermission,
+                            _rotationWritePermission,
+                            _rotationDeployPermission),
+                        _rotationCredential!));
+            }
+            finally
+            {
+                _rotationCredential = null;
+            }
+
+            SetResultMessage(result, "Credential rotated.");
+            if (result.IsSuccess)
+            {
+                _rotationConnectionId = null;
+                _rotationSensitiveReadPermission = false;
+                _rotationWritePermission = false;
+                _rotationDeployPermission = false;
+                await ReloadAndRetainSelectionAsync(connection.Id);
+            }
+        }
+        catch
+        {
+            SetMessage("Credential rotation failed.", failed: true);
+        }
+        finally
+        {
+            _rotationCredential = null;
+            _busy = false;
+        }
+    }
+
+    private Task LoadProjectsAsync(ControlPlaneCoolifyConnection connection) =>
+        LoadDiscoveryAsync(
+            connection,
+            ControlPlaneLinkRelations.Projects,
+            () => InfrastructureService.ListProjectsAsync(connection.Id),
+            result =>
+            {
+                _projects = result;
+                _selectedProjectUuid = null;
+                _environments = null;
+            });
+
+    private Task LoadServicesAsync(ControlPlaneCoolifyConnection connection) =>
+        LoadDiscoveryAsync(
+            connection,
+            ControlPlaneLinkRelations.Services,
+            () => InfrastructureService.ListServicesAsync(connection.Id),
+            result => _services = result);
+
+    private Task LoadRunningDeploymentsAsync(ControlPlaneCoolifyConnection connection) =>
+        LoadDiscoveryAsync(
+            connection,
+            ControlPlaneLinkRelations.RunningDeployments,
+            () => InfrastructureService.ListRunningDeploymentsAsync(connection.Id),
+            result => _runningDeployments = result);
+
+    private Task LoadServersAsync(ControlPlaneCoolifyConnection connection) =>
+        LoadDiscoveryAsync(
+            connection,
+            ControlPlaneLinkRelations.Servers,
+            () => InfrastructureService.ListServersAsync(connection.Id),
+            result => _servers = result);
+
+    private async Task LoadEnvironmentsAsync()
+    {
+        if (_selectedConnection is null
+            || _busy
+            || !ControlPlaneHal.HasLink(_selectedConnection, ControlPlaneLinkRelations.ProjectEnvironments)
+            || string.IsNullOrWhiteSpace(_selectedProjectUuid))
+        {
+            return;
+        }
+
+        await LoadDiscoveryAsync(
+            _selectedConnection,
+            ControlPlaneLinkRelations.ProjectEnvironments,
+            () => InfrastructureService.ListEnvironmentsAsync(_selectedConnection.Id, _selectedProjectUuid),
+            result => _environments = result);
+    }
+
+    private async Task LoadDiscoveryAsync<T>(
+        ControlPlaneCoolifyConnection connection,
+        string relation,
+        Func<Task<ControlPlaneResult<IReadOnlyList<T>>>> request,
+        Action<ControlPlaneResult<IReadOnlyList<T>>> assign)
+    {
+        if (_busy || !ControlPlaneHal.HasLink(connection, relation))
+        {
+            return;
+        }
+
+        SelectConnection(connection);
+        var inventoryLabel = InventoryLabel(relation);
+        SetInventoryStatus($"Loading {inventoryLabel}.", failed: false);
+        _busy = true;
+        StateHasChanged();
+        try
+        {
+            var result = await request();
+            assign(result);
+            SetInventoryStatus(
+                result.IsSuccess && result.Value is not null
+                    ? $"{inventoryLabel} loaded: {ItemCountLabel(result.Value.Count)}."
+                    : $"{inventoryLabel} could not be loaded. {ProblemMessage(result)}",
+                failed: !result.IsSuccess || result.Value is null);
+        }
+        catch
+        {
+            SetInventoryStatus($"{inventoryLabel} could not be loaded.", failed: true);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void SelectConnection(ControlPlaneCoolifyConnection connection)
+    {
+        if (_selectedConnection?.Id == connection.Id)
+        {
+            _selectedConnection = connection;
+            return;
+        }
+
+        _selectedConnection = connection;
+        _projects = null;
+        _environments = null;
+        _services = null;
+        _runningDeployments = null;
+        _servers = null;
+        _selectedProjectUuid = null;
+        _inventoryStatusMessage = null;
+        _inventoryStatusFailed = false;
+    }
+
+    private async Task ReloadAndRetainSelectionAsync(Guid connectionId)
+    {
+        await LoadConnectionsAsync();
+        if (_selectedConnection?.Id == connectionId)
+        {
+            _selectedConnection = _connections?.Value?.Items.FirstOrDefault(item => item.Id == connectionId);
+        }
+    }
+
+    private async Task PreviousPageAsync()
+    {
+        if (_busy || _pageNumber <= 1)
+        {
+            return;
+        }
+
+        _pageNumber--;
+        await ChangePageAsync();
+    }
+
+    private async Task NextPageAsync()
+    {
+        if (_busy || _pageNumber >= Connections.TotalPages)
+        {
+            return;
+        }
+
+        _pageNumber++;
+        await ChangePageAsync();
+    }
+
+    private async Task ChangePageAsync()
+    {
+        _busy = true;
+        try
+        {
+            _selectedConnection = null;
+            await LoadConnectionsAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private bool TryGetHttpsEndpoint(out Uri endpoint)
+    {
+        bool valid = Uri.TryCreate(_endpoint?.Trim(), UriKind.Absolute, out var parsed)
+            && parsed.Scheme == Uri.UriSchemeHttps
+            && !string.IsNullOrWhiteSpace(parsed.Host);
+        endpoint = valid ? parsed! : null!;
+        return valid;
+    }
+
+    private static bool HasAnyAction(ControlPlaneCoolifyConnection connection) =>
+        ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Validate)
+        || ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.RotateCredential)
+        || ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Disable)
+        || ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Revoke)
+        || ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Projects)
+        || ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Services)
+        || ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.RunningDeployments)
+        || ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Servers);
+
+    private void SetResultMessage<T>(ControlPlaneResult<T> result, string successMessage) =>
+        SetMessage(result.IsSuccess ? successMessage : ProblemMessage(result), !result.IsSuccess);
+
+    private void SetMessage(string message, bool failed)
+    {
+        _operationMessage = ControlPlaneUiText.Bounded(
+            message,
+            "The connection action could not be completed.");
+        _operationFailed = failed;
+        _focusOperationStatus = true;
+    }
+
+    private void SetInventoryStatus(string message, bool failed)
+    {
+        _inventoryStatusMessage = ControlPlaneUiText.Bounded(
+            message,
+            "Provider inventory status is unavailable.");
+        _inventoryStatusFailed = failed;
+    }
+
+    private static string InventoryLabel(string relation) => relation switch
+    {
+        ControlPlaneLinkRelations.Projects => "Projects",
+        ControlPlaneLinkRelations.ProjectEnvironments => "Environments",
+        ControlPlaneLinkRelations.Services => "Services",
+        ControlPlaneLinkRelations.RunningDeployments => "Running deployments",
+        ControlPlaneLinkRelations.Servers => "Servers",
+        _ => "Provider inventory"
+    };
+
+    private static string ItemCountLabel(int count) => count == 1 ? "1 item" : $"{count:N0} items";
+
+    private static string ProblemMessage<T>(ControlPlaneResult<T>? result) =>
+        ControlPlaneUiText.Problem(result, "The control-plane API adapter is unavailable.");
+
+    private static string StatusClass(ControlPlaneInfrastructureConnectionStatus status) =>
+        status.ToString().ToLowerInvariant();
+
+    private static string ValidationLabel(ControlPlaneCoolifyConnection connection) =>
+        connection.LastValidationSucceeded switch
+        {
+            true => "Succeeded",
+            false => string.IsNullOrWhiteSpace(connection.LastValidationErrorCode)
+                ? "Failed"
+                : $"Failed ({connection.LastValidationErrorCode})",
+            null => "Not run"
+        };
+
+    private static string FormatTimestamp(DateTimeOffset? timestamp) =>
+        timestamp?.ToLocalTime().ToString("g") ?? "Not run";
+
+    private static string FormatCapabilities(IReadOnlyList<string> capabilities) =>
+        capabilities.Count == 0 ? "None reported" : string.Join(", ", capabilities);
+
+    private static string FormatPermissions(
+        IReadOnlyList<ControlPlaneCoolifyTokenPermission> permissions) =>
+        permissions.Count == 0 ? "Reconfiguration required" : string.Join(", ", permissions);
+
+    private static string SnapshotLabel(ControlPlaneCoolifyConnection connection) =>
+        connection.CapabilitySnapshotVersion is { } version
+            && connection.CapabilitySnapshotObservedAt is { } observedAt
+                ? $"Schema {version} | {observedAt.ToLocalTime():g}"
+                : "Revalidation required";
+
+    private static IReadOnlyList<ControlPlaneCoolifyTokenPermission> PermissionProfile(
+        bool sensitiveRead,
+        bool write,
+        bool deploy)
+    {
+        var permissions = new List<ControlPlaneCoolifyTokenPermission>
+        {
+            ControlPlaneCoolifyTokenPermission.Read
+        };
+        if (sensitiveRead)
+        {
+            permissions.Add(ControlPlaneCoolifyTokenPermission.ReadSensitive);
+        }
+
+        if (write)
+        {
+            permissions.Add(ControlPlaneCoolifyTokenPermission.Write);
+        }
+
+        if (deploy)
+        {
+            permissions.Add(ControlPlaneCoolifyTokenPermission.Deploy);
+        }
+
+        return permissions;
+    }
+
+    private static string DisplayValue(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? "Unnamed" : value;
+
+    private static string DisplayValue(int? value) => value?.ToString() ?? "unknown";
+
+    private static string DisplayValue(bool? value) => value switch
+    {
+        true => "yes",
+        false => "no",
+        null => "unknown"
+    };
+
+    private static RenderFragment DiscoveryRows<T>(
+        ControlPlaneResult<IReadOnlyList<T>> result,
+        Func<T, string> title,
+        Func<T, string> detail) => builder =>
+    {
+        if (!result.IsSuccess || result.Value is null)
+        {
+            builder.OpenElement(0, "p");
+            builder.AddAttribute(1, "class", "control-plane-connections__message control-plane-connections__message--error");
+            builder.AddContent(2, ProblemMessage(result));
+            builder.CloseElement();
+            return;
+        }
+
+        if (result.Value.Count == 0)
+        {
+            builder.OpenElement(4, "p");
+            builder.AddAttribute(5, "class", "control-plane-connections__message");
+            builder.AddContent(6, "No records returned.");
+            builder.CloseElement();
+            return;
+        }
+
+        builder.OpenElement(7, "ul");
+        builder.AddAttribute(8, "class", "control-plane-connections__rows");
+        foreach (var item in result.Value)
+        {
+            builder.OpenElement(9, "li");
+            builder.OpenElement(10, "strong");
+            builder.AddContent(11, title(item));
+            builder.CloseElement();
+            builder.OpenElement(12, "span");
+            builder.AddContent(13, detail(item));
+            builder.CloseElement();
+            builder.CloseElement();
+        }
+        builder.CloseElement();
+    };
+}

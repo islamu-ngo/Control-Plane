@@ -1,31 +1,68 @@
 @* ABOUTME: Routes requests for the separate control-plane host to app and shared client components.
    ABOUTME: Uses authorization-aware routing so anonymous operators are sent through the BFF login flow. *@
 @using Event.ControlPlane.Client
+@implements IDisposable
+@inject NavigationManager Navigation
 
-<Router AppAssembly="@typeof(Program).Assembly"
-        AdditionalAssemblies="@_additionalAssemblies">
-    <Found Context="routeData">
-        <AuthorizeRouteView RouteData="@routeData" DefaultLayout="@typeof(ControlPlaneLayout)">
-            <NotAuthorized>
-                <RedirectToLogin />
-            </NotAuthorized>
-        </AuthorizeRouteView>
-        <FocusOnNavigate RouteData="@routeData" Selector="h1" />
-    </Found>
-    <NotFound>
-        <LayoutView Layout="@typeof(ControlPlaneLayout)">
-            <PageTitle>Not found - Event Control Plane</PageTitle>
-            <main class="cp-page">
-                <h1>Not found</h1>
-                <p>The requested control-plane page was not found.</p>
-            </main>
-        </LayoutView>
-    </NotFound>
-</Router>
+<SafeErrorBoundary @ref="_errorBoundary">
+    <ChildContent>
+        <Router AppAssembly="@typeof(Program).Assembly"
+                AdditionalAssemblies="@_additionalAssemblies">
+            <Found Context="routeData">
+                <AuthorizeRouteView RouteData="@routeData" DefaultLayout="@typeof(ControlPlaneLayout)">
+                    <NotAuthorized>
+                        <RedirectToLogin />
+                    </NotAuthorized>
+                </AuthorizeRouteView>
+                <FocusOnNavigate RouteData="@routeData" Selector="h1" />
+            </Found>
+            <NotFound>
+                <LayoutView Layout="@typeof(ControlPlaneLayout)">
+                    <PageTitle>Not found - Event Control Plane</PageTitle>
+                    <div class="cp-page">
+                        <h1>Not found</h1>
+                        <p>The requested control-plane page was not found.</p>
+                    </div>
+                </LayoutView>
+            </NotFound>
+        </Router>
+    </ChildContent>
+    <ErrorContent>
+        <PageTitle>Unavailable - Event Control Plane</PageTitle>
+        <main class="cp-page cp-fatal-error" aria-labelledby="cp-fatal-error-title">
+            <section class="cp-panel cp-panel--warning">
+                <div role="alert" aria-live="assertive" aria-atomic="true">
+                    <span class="cp-kicker">Unexpected error</span>
+                    <h1 id="cp-fatal-error-title">This control-plane view is unavailable</h1>
+                    <p>No command is automatically retried. Reload the page and verify the affected resource before repeating an operation.</p>
+                    @if (!string.IsNullOrWhiteSpace(_errorBoundary?.CorrelationId))
+                    {
+                        <p>Correlation reference: <code>@_errorBoundary.CorrelationId</code></p>
+                    }
+                </div>
+                <div class="cp-fatal-error__actions">
+                    <button class="cp-button" type="button" @onclick="ReloadCurrentPage">Reload page</button>
+                    <a class="cp-link" href="@ControlPlaneRoutes.Overview">Return to overview</a>
+                </div>
+            </section>
+        </main>
+    </ErrorContent>
+</SafeErrorBoundary>
 
 @code {
     private static readonly System.Reflection.Assembly[] _additionalAssemblies =
     [
         ControlPlaneClientAssembly.Value
     ];
+
+    private SafeErrorBoundary? _errorBoundary;
+
+    protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args) =>
+        _ = InvokeAsync(() => _errorBoundary?.RecoverForNavigation());
+
+    private void ReloadCurrentPage() => Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
 }

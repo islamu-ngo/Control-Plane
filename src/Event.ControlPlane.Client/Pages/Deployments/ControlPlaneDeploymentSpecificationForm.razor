@@ -1,0 +1,508 @@
+@* ABOUTME: Edits the complete closed schema-v2 Event deployment specification for preview operations. *@
+@* ABOUTME: Keeps conditional provider settings typed and accepts only opaque secret references. *@
+
+<MudForm @ref="_form" Class="control-plane-deployment-specification">
+    <fieldset class="control-plane-deployment-specification__group">
+        <legend>Release and target</legend>
+        <div class="control-plane-deployment-specification__grid">
+            <MudNumericField T="int"
+                             Value="@_schemaVersion"
+                             Label="Schema version"
+                             Variant="Variant.Outlined"
+                             Margin="Margin.Dense"
+                             Disabled="true" />
+            <MudSelect T="ControlPlaneEventDeploymentMode"
+                       @bind-Value="_eventDeploymentMode"
+                       Label="Event deployment mode"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Required="true">
+                @foreach (var option in Enum.GetValues<ControlPlaneEventDeploymentMode>())
+                {
+                    <MudSelectItem T="ControlPlaneEventDeploymentMode" Value="@option">@FormatEnum(option)</MudSelectItem>
+                }
+            </MudSelect>
+            <MudSelect T="ControlPlaneInfrastructurePlacement"
+                       @bind-Value="_infrastructurePlacement"
+                       Label="Infrastructure placement"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Required="true">
+                @foreach (var option in Enum.GetValues<ControlPlaneInfrastructurePlacement>())
+                {
+                    <MudSelectItem T="ControlPlaneInfrastructurePlacement" Value="@option">@FormatEnum(option)</MudSelectItem>
+                }
+            </MudSelect>
+            <MudSelect T="ControlPlaneReleaseChannel"
+                       @bind-Value="_releaseChannel"
+                       Label="Release channel"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Required="true">
+                @foreach (var option in Enum.GetValues<ControlPlaneReleaseChannel>())
+                {
+                    <MudSelectItem T="ControlPlaneReleaseChannel" Value="@option">@FormatEnum(option)</MudSelectItem>
+                }
+            </MudSelect>
+            <MudTextField @bind-Value="_eventVersion"
+                          Label="Event version"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Required="true"
+                          MaxLength="100" />
+            <MudTextField @bind-Value="_targetServerUuid"
+                          Label="Target server UUID"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Required="true"
+                          MaxLength="200" />
+            @if (_infrastructurePlacement == ControlPlaneInfrastructurePlacement.ExistingManagedResources)
+            {
+                <MudTextField @bind-Value="_existingProjectUuid"
+                              Label="Existing project UUID"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Required="true"
+                              MaxLength="200" />
+            }
+            <MudSelect T="ControlPlaneResourceProfile"
+                       @bind-Value="_resourceProfile"
+                       Label="Resource profile"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Required="true">
+                @foreach (var option in Enum.GetValues<ControlPlaneResourceProfile>())
+                {
+                    <MudSelectItem T="ControlPlaneResourceProfile" Value="@option">@FormatEnum(option)</MudSelectItem>
+                }
+            </MudSelect>
+            <MudSelect T="ControlPlaneBackupProfile"
+                       @bind-Value="_backupProfile"
+                       Label="Backup profile"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Required="true">
+                @foreach (var option in Enum.GetValues<ControlPlaneBackupProfile>())
+                {
+                    <MudSelectItem T="ControlPlaneBackupProfile" Value="@option">@FormatEnum(option)</MudSelectItem>
+                }
+            </MudSelect>
+        </div>
+    </fieldset>
+
+    <fieldset class="control-plane-deployment-specification__group">
+        <legend>Domains</legend>
+        <div class="control-plane-deployment-specification__grid">
+            <MudTextField @bind-Value="_publicBaseUri"
+                          Label="Public HTTPS origin"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Required="true"
+                          InputType="InputType.Url" />
+            <MudTextField @bind-Value="_tenantHostname"
+                          Label="Tenant hostname"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Required="true"
+                          MaxLength="253" />
+            <MudTextField @bind-Value="_adminHostname"
+                          Label="Admin hostname"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          MaxLength="253" />
+        </div>
+    </fieldset>
+
+    <fieldset class="control-plane-deployment-specification__group">
+        <legend>Identity</legend>
+        <div class="control-plane-deployment-specification__grid">
+            <MudSelect T="ControlPlaneKeycloakMode"
+                       @bind-Value="_keycloakMode"
+                       Label="Keycloak mode"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Required="true">
+                @foreach (var option in Enum.GetValues<ControlPlaneKeycloakMode>())
+                {
+                    <MudSelectItem T="ControlPlaneKeycloakMode" Value="@option">@FormatEnum(option)</MudSelectItem>
+                }
+            </MudSelect>
+            @if (_keycloakMode == ControlPlaneKeycloakMode.External)
+            {
+                <MudTextField @bind-Value="_externalKeycloakEndpoint"
+                              Label="External Keycloak endpoint"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Required="true"
+                              InputType="InputType.Url" />
+                <MudTextField @bind-Value="_externalKeycloakRealm"
+                              Label="External Keycloak realm"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Required="true"
+                              MaxLength="100" />
+            }
+        </div>
+    </fieldset>
+
+    <fieldset class="control-plane-deployment-specification__group">
+        <legend>Storage and email</legend>
+        <div class="control-plane-deployment-specification__grid">
+            <MudSelect T="ControlPlaneStorageMode"
+                       @bind-Value="_storageMode"
+                       Label="Storage mode"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Required="true">
+                @foreach (var option in Enum.GetValues<ControlPlaneStorageMode>())
+                {
+                    <MudSelectItem T="ControlPlaneStorageMode" Value="@option">@FormatEnum(option)</MudSelectItem>
+                }
+            </MudSelect>
+            @if (_storageMode == ControlPlaneStorageMode.S3Compatible)
+            {
+                <MudTextField @bind-Value="_externalStorageEndpoint"
+                              Label="S3-compatible endpoint"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Required="true"
+                              InputType="InputType.Url" />
+            }
+            <MudSelect T="ControlPlaneEmailMode"
+                       @bind-Value="_emailMode"
+                       Label="Email mode"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Required="true">
+                @foreach (var option in Enum.GetValues<ControlPlaneEmailMode>())
+                {
+                    <MudSelectItem T="ControlPlaneEmailMode" Value="@option">@FormatEnum(option)</MudSelectItem>
+                }
+            </MudSelect>
+            @if (_emailMode == ControlPlaneEmailMode.ExternalSmtp)
+            {
+                <MudTextField @bind-Value="_smtpHost"
+                              Label="SMTP host"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Required="true"
+                              MaxLength="253" />
+                <MudNumericField T="int?"
+                                 @bind-Value="_smtpPort"
+                                 Label="SMTP port"
+                                 Variant="Variant.Outlined"
+                                 Margin="Margin.Dense"
+                                 Required="true"
+                                 Min="1"
+                                 Max="65535" />
+            }
+        </div>
+    </fieldset>
+
+    <fieldset class="control-plane-deployment-specification__group">
+        <legend>Secret references</legend>
+        <div class="control-plane-deployment-specification__grid">
+            <MudTextField @bind-Value="_databaseCredentials"
+                          Label="Database credentials reference"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Required="true"
+                          InputType="InputType.Password"
+                          MaxLength="500"
+                          autocomplete="off" />
+            <MudTextField @bind-Value="_setupToken"
+                          Label="Setup token reference"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Required="true"
+                          InputType="InputType.Password"
+                          MaxLength="500"
+                          autocomplete="off" />
+            <MudTextField @bind-Value="_keycloakClientSecret"
+                          Label="Keycloak client secret reference"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Required="true"
+                          InputType="InputType.Password"
+                          MaxLength="500"
+                          autocomplete="off" />
+            @if (_keycloakMode == ControlPlaneKeycloakMode.Managed)
+            {
+                <MudTextField @bind-Value="_keycloakAdmin"
+                              Label="Keycloak admin reference"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Required="true"
+                              InputType="InputType.Password"
+                              MaxLength="500"
+                              autocomplete="off" />
+                <MudTextField @bind-Value="_keycloakDatabase"
+                              Label="Keycloak database reference"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Required="true"
+                              InputType="InputType.Password"
+                              MaxLength="500"
+                              autocomplete="off" />
+            }
+            @if (_storageMode == ControlPlaneStorageMode.S3Compatible)
+            {
+                <MudTextField @bind-Value="_objectStorage"
+                              Label="Object storage reference"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Required="true"
+                              InputType="InputType.Password"
+                              MaxLength="500"
+                              autocomplete="off" />
+            }
+            @if (_emailMode == ControlPlaneEmailMode.ExternalSmtp)
+            {
+                <MudTextField @bind-Value="_smtp"
+                              Label="SMTP reference"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Required="true"
+                              InputType="InputType.Password"
+                              MaxLength="500"
+                              autocomplete="off" />
+            }
+            <MudTextField @bind-Value="_redis"
+                          Label="Redis reference"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          InputType="InputType.Password"
+                          MaxLength="500"
+                          autocomplete="off" />
+        </div>
+    </fieldset>
+
+    @if (_validationMessage is not null)
+    {
+        <p class="control-plane-deployment-specification__message" role="alert">@_validationMessage</p>
+    }
+
+    <div class="control-plane-deployment-specification__actions">
+        <ControlPlaneActionButton Color="Color.Primary"
+                                  Variant="Variant.Filled"
+                                  Disabled="@Disabled"
+                                  StartIcon="@Icons.Material.Filled.Preview"
+                                  AriaLabel="@SubmitLabel"
+                                  OnClick="SubmitAsync">@SubmitLabel</ControlPlaneActionButton>
+        @if (OnCancel.HasDelegate)
+        {
+            <ControlPlaneActionButton Color="Color.Default"
+                                      Variant="Variant.Text"
+                                      Disabled="@Disabled"
+                                      AriaLabel="Cancel deployment preview"
+                                      OnClick="CancelAsync">Cancel</ControlPlaneActionButton>
+        }
+    </div>
+</MudForm>
+
+@code {
+    private MudForm _form = null!;
+    private ControlPlaneDeploymentSpecification? _loadedSpecification;
+    private int _schemaVersion = 2;
+    private ControlPlaneEventDeploymentMode _eventDeploymentMode = ControlPlaneEventDeploymentMode.SingleTenant;
+    private ControlPlaneInfrastructurePlacement _infrastructurePlacement =
+        ControlPlaneInfrastructurePlacement.DedicatedServer;
+    private ControlPlaneReleaseChannel _releaseChannel = ControlPlaneReleaseChannel.Stable;
+    private string? _eventVersion;
+    private string? _publicBaseUri;
+    private string? _tenantHostname;
+    private string? _adminHostname;
+    private string? _targetServerUuid;
+    private string? _existingProjectUuid;
+    private ControlPlaneResourceProfile _resourceProfile = ControlPlaneResourceProfile.Standard;
+    private ControlPlaneKeycloakMode _keycloakMode = ControlPlaneKeycloakMode.Managed;
+    private string? _externalKeycloakEndpoint;
+    private string? _externalKeycloakRealm;
+    private ControlPlaneStorageMode _storageMode = ControlPlaneStorageMode.LocalPersistent;
+    private string? _externalStorageEndpoint;
+    private ControlPlaneEmailMode _emailMode = ControlPlaneEmailMode.Disabled;
+    private string? _smtpHost;
+    private int? _smtpPort = 587;
+    private ControlPlaneBackupProfile _backupProfile = ControlPlaneBackupProfile.Standard7Days;
+    private string? _databaseCredentials;
+    private string? _setupToken;
+    private string? _keycloakClientSecret;
+    private string? _keycloakAdmin;
+    private string? _keycloakDatabase;
+    private string? _objectStorage;
+    private string? _smtp;
+    private string? _redis;
+    private string? _validationMessage;
+
+    [Parameter] public ControlPlaneDeploymentSpecification? Specification { get; set; }
+    [Parameter] public string SubmitLabel { get; set; } = "Create preview";
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback<ControlPlaneDeploymentSpecification> OnSubmit { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (Specification is null || ReferenceEquals(Specification, _loadedSpecification))
+        {
+            return;
+        }
+
+        _loadedSpecification = Specification;
+        _schemaVersion = Specification.SchemaVersion;
+        _eventDeploymentMode = Specification.EventDeploymentMode;
+        _infrastructurePlacement = Specification.InfrastructurePlacement;
+        _releaseChannel = Specification.ReleaseChannel;
+        _eventVersion = Specification.EventVersion;
+        _publicBaseUri = Specification.PublicBaseUri.ToString();
+        _tenantHostname = Specification.TenantHostname;
+        _adminHostname = Specification.AdminHostname;
+        _targetServerUuid = Specification.TargetServerUuid;
+        _existingProjectUuid = Specification.ExistingProjectUuid;
+        _resourceProfile = Specification.ResourceProfile;
+        _keycloakMode = Specification.KeycloakMode;
+        _externalKeycloakEndpoint = Specification.ExternalKeycloakEndpoint?.ToString();
+        _externalKeycloakRealm = Specification.ExternalKeycloakRealm;
+        _storageMode = Specification.StorageMode;
+        _externalStorageEndpoint = Specification.ExternalStorageEndpoint?.ToString();
+        _emailMode = Specification.EmailMode;
+        _smtpHost = Specification.SmtpHost;
+        _smtpPort = Specification.SmtpPort ?? 587;
+        _backupProfile = Specification.BackupProfile;
+        _databaseCredentials = Specification.Secrets.DatabaseCredentials;
+        _setupToken = Specification.Secrets.SetupToken;
+        _keycloakClientSecret = Specification.Secrets.KeycloakClientSecret;
+        _keycloakAdmin = Specification.Secrets.KeycloakAdmin;
+        _keycloakDatabase = Specification.Secrets.KeycloakDatabase;
+        _objectStorage = Specification.Secrets.ObjectStorage;
+        _smtp = Specification.Secrets.Smtp;
+        _redis = Specification.Secrets.Redis;
+        _validationMessage = null;
+    }
+
+    private async Task SubmitAsync()
+    {
+        _validationMessage = null;
+        await _form.ValidateAsync();
+        if (!_form.IsValid || !TryBuildSpecification(out var specification))
+        {
+            _validationMessage ??= "The deployment specification contains invalid or missing values.";
+            return;
+        }
+
+        await OnSubmit.InvokeAsync(specification);
+    }
+
+    private Task CancelAsync() => OnCancel.InvokeAsync();
+
+    private bool TryBuildSpecification(out ControlPlaneDeploymentSpecification specification)
+    {
+        specification = null!;
+        if (!TryHttpsEndpoint(_publicBaseUri, true, out var publicBaseUri)
+            || !TryConditionalHttpsEndpoint(
+                _keycloakMode == ControlPlaneKeycloakMode.External,
+                _externalKeycloakEndpoint,
+                out var externalKeycloakEndpoint)
+            || !TryConditionalHttpsEndpoint(
+                _storageMode == ControlPlaneStorageMode.S3Compatible,
+                _externalStorageEndpoint,
+                out var externalStorageEndpoint)
+            || !RequiredSecret(_databaseCredentials)
+            || !RequiredSecret(_setupToken)
+            || !RequiredSecret(_keycloakClientSecret)
+            || !ConditionalSecret(_keycloakMode == ControlPlaneKeycloakMode.Managed, _keycloakAdmin)
+            || !ConditionalSecret(_keycloakMode == ControlPlaneKeycloakMode.Managed, _keycloakDatabase)
+            || !ConditionalSecret(_storageMode == ControlPlaneStorageMode.S3Compatible, _objectStorage)
+            || !ConditionalSecret(_emailMode == ControlPlaneEmailMode.ExternalSmtp, _smtp)
+            || !OptionalSecret(_redis))
+        {
+            _validationMessage = "Endpoints must use HTTPS and secret references must use the secret:// scheme.";
+            return false;
+        }
+
+        specification = new ControlPlaneDeploymentSpecification(
+            2,
+            _eventDeploymentMode,
+            _infrastructurePlacement,
+            _releaseChannel,
+            Required(_eventVersion),
+            publicBaseUri!,
+            Required(_tenantHostname),
+            Optional(_adminHostname),
+            Required(_targetServerUuid),
+            _infrastructurePlacement == ControlPlaneInfrastructurePlacement.ExistingManagedResources
+                ? Required(_existingProjectUuid)
+                : null,
+            _resourceProfile,
+            _keycloakMode,
+            externalKeycloakEndpoint,
+            _keycloakMode == ControlPlaneKeycloakMode.External
+                ? Required(_externalKeycloakRealm)
+                : null,
+            _storageMode,
+            externalStorageEndpoint,
+            _emailMode,
+            _emailMode == ControlPlaneEmailMode.ExternalSmtp ? Required(_smtpHost) : null,
+            _emailMode == ControlPlaneEmailMode.ExternalSmtp ? _smtpPort : null,
+            _backupProfile,
+            new ControlPlaneSecretReferences(
+                Required(_databaseCredentials),
+                Required(_setupToken),
+                Required(_keycloakClientSecret),
+                _keycloakMode == ControlPlaneKeycloakMode.Managed ? Required(_keycloakAdmin) : null,
+                _keycloakMode == ControlPlaneKeycloakMode.Managed ? Required(_keycloakDatabase) : null,
+                _storageMode == ControlPlaneStorageMode.S3Compatible ? Required(_objectStorage) : null,
+                _emailMode == ControlPlaneEmailMode.ExternalSmtp ? Required(_smtp) : null,
+                Optional(_redis)));
+        return true;
+    }
+
+    private static bool TryConditionalHttpsEndpoint(bool required, string? value, out Uri? uri)
+    {
+        if (!required)
+        {
+            uri = null;
+            return true;
+        }
+
+        return TryHttpsEndpoint(value, false, out uri);
+    }
+
+    private static bool TryHttpsEndpoint(string? value, bool originOnly, out Uri? uri)
+    {
+        if (!Uri.TryCreate(value?.Trim(), UriKind.Absolute, out uri)
+            || !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+            || !string.IsNullOrEmpty(uri.UserInfo)
+            || !string.IsNullOrEmpty(uri.Query)
+            || !string.IsNullOrEmpty(uri.Fragment)
+            || originOnly && uri.AbsolutePath != "/")
+        {
+            uri = null;
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool RequiredSecret(string? value) => IsSecretReference(Required(value));
+
+    private static bool ConditionalSecret(bool required, string? value) =>
+        !required || RequiredSecret(value);
+
+    private static bool OptionalSecret(string? value) =>
+        string.IsNullOrWhiteSpace(value) || IsSecretReference(value.Trim());
+
+    private static bool IsSecretReference(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var reference)
+        && string.Equals(reference.Scheme, "secret", StringComparison.Ordinal)
+        && string.IsNullOrEmpty(reference.UserInfo)
+        && string.IsNullOrEmpty(reference.Query)
+        && string.IsNullOrEmpty(reference.Fragment);
+
+    private static string Required(string? value) => value?.Trim() ?? string.Empty;
+
+    private static string? Optional(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string FormatEnum<T>(T value) where T : Enum =>
+        System.Text.RegularExpressions.Regex.Replace(value.ToString(), "([a-z0-9])([A-Z])", "$1 $2");
+}

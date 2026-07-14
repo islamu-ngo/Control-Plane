@@ -1,0 +1,328 @@
+@* ABOUTME: Renders the active partner's customer inventory through the host-neutral customer service. *@
+@* ABOUTME: Exposes customer creation only when the collection advertises the matching HAL relation. *@
+
+@page "/admin/instance/customers"
+@inject IControlPlaneCustomerService CustomerService
+
+<PageTitle>Customers | Event Control Plane</PageTitle>
+
+<div class="control-plane-customers">
+    <ControlPlanePageHeader Title="Customers" Eyebrow="Managed fleet">
+        <ActionsContent>
+            @if (CanCreate)
+            {
+                <ControlPlaneActionButton Variant="Variant.Outlined"
+                                          StartIcon="@(_showCreate ? Icons.Material.Filled.Close : Icons.Material.Filled.Add)"
+                                          AriaLabel="@(_showCreate ? "Close customer form" : "Create customer")"
+                                          OnClick="ToggleCreateForm">
+                    @(_showCreate ? "Close" : "Create customer")
+                </ControlPlaneActionButton>
+            }
+        </ActionsContent>
+    </ControlPlanePageHeader>
+
+    @if (CanCreate && _showCreate)
+    {
+        <ControlPlanePanel Title="Create customer">
+            <form class="control-plane-customers__form"
+                  @onsubmit="CreateAsync"
+                  @onsubmit:preventDefault>
+                <MudTextField T="string"
+                              Label="Display name"
+                              Variant="Variant.Outlined"
+                              MaxLength="200"
+                              Immediate="true"
+                              Required="true"
+                              RequiredError="Display name is required."
+                              Disabled="@_creating"
+                              @bind-Value="_displayName" />
+                <MudTextField T="string"
+                              Label="External reference"
+                              Variant="Variant.Outlined"
+                              MaxLength="100"
+                              Immediate="true"
+                              Disabled="@_creating"
+                              @bind-Value="_externalReference" />
+                <MudTextField T="string"
+                              Label="Commercial attribution reference"
+                              Variant="Variant.Outlined"
+                              MaxLength="100"
+                              Immediate="true"
+                              Disabled="@_creating"
+                              @bind-Value="_commercialAttributionReference" />
+
+                <div class="control-plane-customers__form-actions">
+                    <ControlPlaneActionButton ButtonType="ButtonType.Submit"
+                                              StartIcon="@Icons.Material.Filled.Add"
+                                              Disabled="@(!CanSubmitCreate)"
+                                              AriaLabel="Create customer">
+                        @(_creating ? "Creating" : "Create customer")
+                    </ControlPlaneActionButton>
+                    <ControlPlaneActionButton Variant="Variant.Outlined"
+                                              Disabled="@_creating"
+                                              AriaLabel="Cancel customer creation"
+                                              OnClick="CloseCreateForm">
+                        Cancel
+                    </ControlPlaneActionButton>
+                </div>
+            </form>
+        </ControlPlanePanel>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_operationMessage))
+    {
+        <p class="@OperationMessageClass"
+           role="@(_operationFailed ? "alert" : "status")"
+           aria-live="@(_operationFailed ? "assertive" : "polite")"
+           tabindex="-1"
+           @ref="_operationStatus">
+            @_operationMessage
+        </p>
+    }
+
+    @if (_loading)
+    {
+        <ControlPlanePanel Title="Customer inventory" aria-live="polite">
+            <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+        </ControlPlanePanel>
+    }
+    else if (_result?.IsSuccess != true || _result.Value is null)
+    {
+        <ControlPlanePanel Title="Customers unavailable">
+            <p class="control-plane-customers__message" role="alert">@ProblemMessage</p>
+        </ControlPlanePanel>
+    }
+    else
+    {
+        <ControlPlanePanel Title="Customer inventory" Description="@CustomerCountLabel">
+            @if (Customers.Items.Count == 0)
+            {
+                <p class="control-plane-customers__message">No customers found.</p>
+            }
+            else
+            {
+                <div class="control-plane-customers__list" role="list">
+                    @foreach (var customer in Customers.Items)
+                    {
+                        <article class="control-plane-customers__item" role="listitem" @key="customer.Id">
+                            <div class="control-plane-customers__identity">
+                                <h2 class="control-plane-customers__name" dir="auto">
+                                    <a href="@ControlPlaneRoutes.Customer(customer.Id)">@customer.DisplayName</a>
+                                </h2>
+                                <span class="@StatusClass(customer.Status)">@customer.Status</span>
+                            </div>
+                            <dl class="control-plane-customers__facts">
+                                <div>
+                                    <dt>Customer ID</dt>
+                                    <dd>@customer.Id</dd>
+                                </div>
+                                <div>
+                                    <dt>External reference</dt>
+                                    <dd dir="auto">@DisplayValue(customer.ExternalReference)</dd>
+                                </div>
+                                <div>
+                                    <dt>Commercial attribution</dt>
+                                    <dd dir="auto">@DisplayValue(customer.CommercialAttributionReference)</dd>
+                                </div>
+                                <div>
+                                    <dt>Updated</dt>
+                                    <dd>@customer.UpdatedAt.ToLocalTime().ToString("g")</dd>
+                                </div>
+                            </dl>
+                        </article>
+                    }
+                </div>
+            }
+
+            @if (Customers.TotalPages > 1)
+            {
+                <nav class="control-plane-customers__pagination" aria-label="Customer pages">
+                    <ControlPlaneActionButton Variant="Variant.Outlined"
+                                              Size="Size.Small"
+                                              StartIcon="@Icons.Material.Filled.ChevronLeft"
+                                              Disabled="@(!CanGoPrevious)"
+                                              AriaLabel="Previous customer page"
+                                              OnClick="PreviousPageAsync">
+                        Previous
+                    </ControlPlaneActionButton>
+                    <span>Page @Customers.PageNumber of @Customers.TotalPages</span>
+                    <ControlPlaneActionButton Variant="Variant.Outlined"
+                                              Size="Size.Small"
+                                              EndIcon="@Icons.Material.Filled.ChevronRight"
+                                              Disabled="@(!CanGoNext)"
+                                              AriaLabel="Next customer page"
+                                              OnClick="NextPageAsync">
+                        Next
+                    </ControlPlaneActionButton>
+                </nav>
+            }
+        </ControlPlanePanel>
+    }
+</div>
+
+@code {
+    private const int PageSize = 50;
+
+    private ControlPlaneResult<ControlPlanePage<ControlPlaneCustomer>>? _result;
+    private string? _displayName;
+    private string? _externalReference;
+    private string? _commercialAttributionReference;
+    private string? _operationMessage;
+    private int _pageNumber = 1;
+    private bool _loading = true;
+    private bool _creating;
+    private bool _showCreate;
+    private bool _operationFailed;
+    private bool _focusOperationStatus;
+    private ElementReference _operationStatus;
+
+    private ControlPlanePage<ControlPlaneCustomer> Customers => _result!.Value!;
+
+    private bool CanCreate =>
+        _result?.IsSuccess == true
+        && ControlPlaneHal.HasLink(_result.Value, ControlPlaneLinkRelations.Create);
+
+    private bool CanSubmitCreate =>
+        CanCreate
+        && !_creating
+        && !string.IsNullOrWhiteSpace(_displayName)
+        && _displayName.Trim().Length <= 200
+        && (_externalReference?.Trim().Length ?? 0) <= 100
+        && (_commercialAttributionReference?.Trim().Length ?? 0) <= 100;
+
+    private bool CanGoPrevious => !_loading && _pageNumber > 1;
+
+    private bool CanGoNext => !_loading && _pageNumber < Customers.TotalPages;
+
+    private string ProblemMessage =>
+        ControlPlaneUiText.Problem(_result, "The control-plane API adapter is unavailable.");
+
+    private string CustomerCountLabel => Customers.TotalCount == 1
+        ? "1 customer"
+        : $"{Customers.TotalCount:N0} customers";
+
+    private string OperationMessageClass => _operationFailed
+        ? "control-plane-customers__operation control-plane-customers__operation--error"
+        : "control-plane-customers__operation";
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusOperationStatus)
+        {
+            _focusOperationStatus = false;
+            await _operationStatus.FocusAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _result = await CustomerService.ListAsync(_pageNumber, PageSize);
+        _loading = false;
+
+        if (!CanCreate)
+        {
+            _showCreate = false;
+        }
+    }
+
+    private void ToggleCreateForm()
+    {
+        if (!CanCreate)
+        {
+            return;
+        }
+
+        _showCreate = !_showCreate;
+        _operationMessage = null;
+        _operationFailed = false;
+
+        if (!_showCreate)
+        {
+            ClearCreateForm();
+        }
+    }
+
+    private void CloseCreateForm()
+    {
+        _showCreate = false;
+        ClearCreateForm();
+    }
+
+    private async Task CreateAsync()
+    {
+        if (!CanSubmitCreate)
+        {
+            return;
+        }
+
+        _creating = true;
+        _operationMessage = null;
+        _operationFailed = false;
+
+        var result = await CustomerService.CreateAsync(new ControlPlaneCustomerCreateRequest(
+            _displayName!.Trim(),
+            NormalizeOptional(_externalReference),
+            NormalizeOptional(_commercialAttributionReference)));
+
+        _creating = false;
+        if (!result.IsSuccess)
+        {
+            _operationFailed = true;
+            _operationMessage = ControlPlaneUiText.Problem(result, "Customer creation failed.");
+            _focusOperationStatus = true;
+            return;
+        }
+
+        _operationMessage = $"Customer {result.Value!.DisplayName} created.";
+        _showCreate = false;
+        _pageNumber = 1;
+        ClearCreateForm();
+        await LoadAsync();
+        _focusOperationStatus = true;
+    }
+
+    private async Task PreviousPageAsync()
+    {
+        if (!CanGoPrevious)
+        {
+            return;
+        }
+
+        _pageNumber--;
+        await LoadAsync();
+    }
+
+    private async Task NextPageAsync()
+    {
+        if (!CanGoNext)
+        {
+            return;
+        }
+
+        _pageNumber++;
+        await LoadAsync();
+    }
+
+    private void ClearCreateForm()
+    {
+        _displayName = null;
+        _externalReference = null;
+        _commercialAttributionReference = null;
+    }
+
+    private static string? NormalizeOptional(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string DisplayValue(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? "Not set" : value;
+
+    private static string StatusClass(ControlPlaneAccountStatus status) => status switch
+    {
+        ControlPlaneAccountStatus.Active =>
+            "control-plane-customers__status control-plane-customers__status--active",
+        _ => "control-plane-customers__status"
+    };
+}

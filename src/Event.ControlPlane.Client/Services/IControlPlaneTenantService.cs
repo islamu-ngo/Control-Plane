@@ -10,6 +10,10 @@ public interface IControlPlaneTenantService
     Task<ControlPlaneResult<ControlPlaneTenantList>> GetTenantsAsync(
         CancellationToken cancellationToken = default);
 
+    Task<ControlPlaneCommandResult> CreateTenantAsync(
+        ControlPlaneTenantCreateRequest request,
+        CancellationToken cancellationToken = default);
+
     Task<ControlPlaneCommandResult> ActivateTenantAsync(
         Guid tenantId,
         string? reason = null,

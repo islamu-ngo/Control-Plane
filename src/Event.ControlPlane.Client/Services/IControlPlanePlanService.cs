@@ -5,15 +5,8 @@ using Event.ControlPlane.Client.Contracts;
 
 namespace Event.ControlPlane.Client.Services;
 
-public interface IControlPlanePlanService
+public interface IControlPlanePlanService : IControlPlanePlanCatalogService
 {
-    Task<ControlPlaneResult<ControlPlaneTenantPlanList>> GetPlansAsync(
-        CancellationToken cancellationToken = default);
-
-    Task<ControlPlaneResult<ControlPlaneTenantPlanDetail>> GetPlanAsync(
-        string key,
-        CancellationToken cancellationToken = default);
-
     Task<ControlPlaneCommandResult> CreatePlanDraftAsync(
         ControlPlaneTenantPlanDraft draft,
         CancellationToken cancellationToken = default);

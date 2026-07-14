@@ -1,0 +1,384 @@
+@* ABOUTME: Renders the active partner and managed fleet totals through host-neutral services. *@
+@* ABOUTME: Exposes partner bootstrap only when the server-mapped HAL context permits it. *@
+
+@page "/admin/instance/fleet"
+@inject IControlPlanePartnerService PartnerService
+@inject IControlPlaneCustomerService CustomerService
+@inject IControlPlaneInfrastructureService InfrastructureService
+@inject IControlPlaneDeploymentService DeploymentService
+@inject IControlPlaneFleetOperationsService FleetService
+@inject IDialogService Dialogs
+
+<PageTitle>Fleet | Event Control Plane</PageTitle>
+
+<div class="control-plane-fleet">
+    <ControlPlanePageHeader Title="Fleet" Eyebrow="Managed hosting" />
+
+    @if (_loading)
+    {
+        <ControlPlanePanel Title="Fleet status" aria-live="polite">
+            <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+        </ControlPlanePanel>
+    }
+    else if (_partnerContext?.IsSuccess != true || _partnerContext.Value is null)
+    {
+        <ControlPlanePanel Title="Fleet unavailable">
+            <p class="control-plane-fleet__message" role="alert">@ProblemMessage</p>
+        </ControlPlanePanel>
+    }
+    else if (_partnerContext.Value.Partner is null)
+    {
+        <ControlPlanePanel Title="Partner account">
+            @if (CanBootstrap)
+            {
+                <div class="control-plane-fleet__form">
+                    <MudTextField T="string"
+                                  Label="Partner display name"
+                                  Variant="Variant.Outlined"
+                                  MaxLength="200"
+                                  Immediate="true"
+                                  @bind-Value="_partnerDisplayName" />
+                    <ControlPlaneActionButton StartIcon="@Icons.Material.Filled.DomainAdd"
+                                              Disabled="@(!CanSubmitBootstrap)"
+                                              OnClick="BootstrapAsync">
+                        Bootstrap partner
+                    </ControlPlaneActionButton>
+                </div>
+            }
+            else
+            {
+                <p class="control-plane-fleet__message">Partner account is not configured.</p>
+            }
+        </ControlPlanePanel>
+    }
+    else
+    {
+        <ControlPlanePanel Title="Partner account">
+            @if (CanUpdateCapacity)
+            {
+                <div class="control-plane-fleet__panel-action">
+                    <ControlPlaneActionButton Variant="Variant.Outlined"
+                                              Size="Size.Small"
+                                              StartIcon="@Icons.Material.Filled.Tune"
+                                              Disabled="@_submitting"
+                                              OnClick="ToggleCapacity">
+                        @(_editingCapacity ? "Close capacity" : "Capacity policy")
+                    </ControlPlaneActionButton>
+                </div>
+            }
+            <dl class="control-plane-fleet__facts">
+                <div>
+                    <dt>Name</dt>
+                    <dd>@_partnerContext.Value.Partner.DisplayName</dd>
+                </div>
+                <div>
+                    <dt>Status</dt>
+                    <dd>@_partnerContext.Value.Partner.Status</dd>
+                </div>
+                <div>
+                    <dt>Partner ID</dt>
+                    <dd>@_partnerContext.Value.Partner.Id</dd>
+                </div>
+                <div>
+                    <dt>Updated</dt>
+                    <dd>@_partnerContext.Value.Partner.UpdatedAt.ToLocalTime().ToString("g")</dd>
+                </div>
+                <div><dt>Customer ceiling</dt><dd>@Partner.CapacityPolicy.MaximumActiveCustomers</dd></div>
+                <div><dt>Instance ceiling / customer</dt><dd>@Partner.CapacityPolicy.MaximumManagedInstancesPerCustomer</dd></div>
+                <div><dt>Active operation ceiling</dt><dd>@Partner.CapacityPolicy.MaximumActiveOperations</dd></div>
+            </dl>
+        </ControlPlanePanel>
+
+        @if (_editingCapacity && CanUpdateCapacity)
+        {
+            <ControlPlanePanel Title="Capacity policy">
+                <form class="control-plane-fleet__capacity-form" @onsubmit="UpdateCapacityAsync" @onsubmit:preventDefault>
+                    <MudNumericField T="int" Label="Active customers" Variant="Variant.Outlined" Min="1" Max="100000" @bind-Value="_maximumActiveCustomers" />
+                    <MudNumericField T="int" Label="Instances per customer" Variant="Variant.Outlined" Min="1" Max="100000" @bind-Value="_maximumManagedInstancesPerCustomer" />
+                    <MudNumericField T="int" Label="Active operations" Variant="Variant.Outlined" Min="1" Max="100000" @bind-Value="_maximumActiveOperations" />
+                    <MudNumericField T="int" Label="Onboarding per customer" Variant="Variant.Outlined" Min="1" Max="100000" @bind-Value="_maximumActiveOnboardingPerCustomer" />
+                    <MudNumericField T="int" Label="Profiles per customer" Variant="Variant.Outlined" Min="1" Max="100000" @bind-Value="_maximumProviderProfilesPerCustomer" />
+                    <MudNumericField T="int" Label="Operations per deployment" Variant="Variant.Outlined" Min="1" Max="100000" @bind-Value="_maximumActiveOperationsPerDeployment" />
+                    <ControlPlaneActionButton ButtonType="ButtonType.Submit" StartIcon="@Icons.Material.Filled.Save" Disabled="@_submitting">Save capacity</ControlPlaneActionButton>
+                </form>
+            </ControlPlanePanel>
+        }
+
+        <section class="control-plane-fleet__inventory" aria-label="Fleet inventory">
+            <a class="control-plane-fleet__metric" href="@ControlPlaneRoutes.Customers">
+                <span>Customers</span>
+                <strong>@DisplayCount(_customers)</strong>
+            </a>
+            <a class="control-plane-fleet__metric" href="@ControlPlaneRoutes.Connections">
+                <span>Connections</span>
+                <strong>@DisplayCount(_connections)</strong>
+            </a>
+            <a class="control-plane-fleet__metric" href="@ControlPlaneRoutes.Deployments">
+                <span>Deployments</span>
+                <strong>@DisplayCount(_deployments)</strong>
+            </a>
+        </section>
+
+        <ControlPlanePanel Title="Fleet operations" Description="Health, provider reconciliation, freshness, and unresolved incidents">
+            <form class="control-plane-fleet__filters" @onsubmit="ApplyFiltersAsync" @onsubmit:preventDefault>
+                <MudSelect T="Guid?" Label="Customer" Variant="Variant.Outlined" Clearable="true" @bind-Value="_customerFilter">
+                    @foreach (var customer in _customers?.Value?.Items ?? [])
+                    {
+                        <MudSelectItem T="Guid?" Value="@customer.Id">@customer.DisplayName</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudSelect T="ControlPlaneInstanceHealthState?" Label="Health" Variant="Variant.Outlined" Clearable="true" @bind-Value="_healthFilter">
+                    @foreach (var state in Enum.GetValues<ControlPlaneInstanceHealthState>())
+                    {
+                        <MudSelectItem T="ControlPlaneInstanceHealthState?" Value="@state">@state</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudSelect T="ControlPlaneFleetProviderState?" Label="Provider" Variant="Variant.Outlined" Clearable="true" @bind-Value="_providerFilter">
+                    @foreach (var state in Enum.GetValues<ControlPlaneFleetProviderState>())
+                    {
+                        <MudSelectItem T="ControlPlaneFleetProviderState?" Value="@state">@state</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudSelect T="ControlPlaneFleetFreshnessState?" Label="Freshness" Variant="Variant.Outlined" Clearable="true" @bind-Value="_freshnessFilter">
+                    @foreach (var state in Enum.GetValues<ControlPlaneFleetFreshnessState>())
+                    {
+                        <MudSelectItem T="ControlPlaneFleetFreshnessState?" Value="@state">@state</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudCheckBox T="bool" Label="Open incidents only" @bind-Value="_onlyOpenIncidents" />
+                <ControlPlaneActionButton ButtonType="ButtonType.Submit" StartIcon="@Icons.Material.Filled.FilterAlt" Disabled="@_loadingFleet">Apply</ControlPlaneActionButton>
+            </form>
+
+            @if (_loadingFleet)
+            {
+                <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+            }
+            else if (_fleet?.IsSuccess != true || _fleet.Value is null)
+            {
+                <p class="control-plane-fleet__message" role="alert">@ControlPlaneUiText.Problem(_fleet, "Fleet evidence is unavailable.")</p>
+            }
+            else
+            {
+                <section class="control-plane-fleet__summary" aria-label="Fleet health totals">
+                    @FleetMetric("Total", Fleet.Summary.Total)
+                    @FleetMetric("Healthy", Fleet.Summary.Healthy)
+                    @FleetMetric("Degraded", Fleet.Summary.Degraded)
+                    @FleetMetric("Unavailable", Fleet.Summary.Unavailable)
+                    @FleetMetric("Provider drift", Fleet.Summary.ProviderDrifted)
+                    @FleetMetric("Stale", Fleet.Summary.Stale)
+                    @FleetMetric("Open incidents", Fleet.Summary.WithOpenIncidents)
+                </section>
+                @if (Fleet.IsTruncated)
+                {
+                    <p class="control-plane-fleet__message" role="status">The bounded fleet projection is truncated. Narrow the filters.</p>
+                }
+                <div class="control-plane-fleet__rows" role="list">
+                    @foreach (var instance in Fleet.Items)
+                    {
+                        <article class="control-plane-fleet__row" role="listitem" @key="instance.Id">
+                            <div><strong>@instance.DisplayName</strong><a href="@ControlPlaneRoutes.Customer(instance.CustomerAccountId)">@instance.CustomerDisplayName</a></div>
+                            <span>@instance.HealthState</span>
+                            <span>@instance.ProviderState</span>
+                            <span>@instance.FreshnessState</span>
+                            <span>@instance.OpenIncidentCount incident@(instance.OpenIncidentCount == 1 ? "" : "s")</span>
+                        </article>
+                    }
+                </div>
+            }
+        </ControlPlanePanel>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_operationMessage))
+    {
+        <p class="control-plane-fleet__operation"
+           role="@(_operationFailed ? "alert" : "status")"
+           aria-live="@(_operationFailed ? "assertive" : "polite")"
+           tabindex="-1"
+           @ref="_operationStatus">@_operationMessage</p>
+    }
+</div>
+
+@code {
+    private ControlPlaneResult<ControlPlanePartnerContext>? _partnerContext;
+    private ControlPlaneResult<ControlPlanePage<ControlPlaneCustomer>>? _customers;
+    private ControlPlaneResult<ControlPlanePage<ControlPlaneCoolifyConnection>>? _connections;
+    private ControlPlaneResult<ControlPlanePage<ControlPlaneDeployment>>? _deployments;
+    private ControlPlaneResult<ControlPlaneFleetOperations>? _fleet;
+    private string? _partnerDisplayName;
+    private string? _operationMessage;
+    private bool _loading = true;
+    private bool _submitting;
+    private bool _operationFailed;
+    private bool _focusOperationStatus;
+    private bool _editingCapacity;
+    private bool _loadingFleet;
+    private Guid? _customerFilter;
+    private ControlPlaneInstanceHealthState? _healthFilter;
+    private ControlPlaneFleetProviderState? _providerFilter;
+    private ControlPlaneFleetFreshnessState? _freshnessFilter;
+    private bool _onlyOpenIncidents;
+    private int _maximumActiveCustomers;
+    private int _maximumManagedInstancesPerCustomer;
+    private int _maximumActiveOperations;
+    private int _maximumActiveOnboardingPerCustomer;
+    private int _maximumProviderProfilesPerCustomer;
+    private int _maximumActiveOperationsPerDeployment;
+    private ElementReference _operationStatus;
+
+    private bool CanBootstrap =>
+        ControlPlaneHal.HasLink(_partnerContext?.Value, ControlPlaneLinkRelations.Bootstrap);
+
+    private bool CanSubmitBootstrap =>
+        CanBootstrap
+        && !_submitting
+        && !string.IsNullOrWhiteSpace(_partnerDisplayName)
+        && _partnerDisplayName.Trim().Length <= 200;
+
+    private ControlPlanePartner Partner => _partnerContext!.Value!.Partner!;
+    private ControlPlaneFleetOperations Fleet => _fleet!.Value!;
+    private bool CanUpdateCapacity => ControlPlaneHal.HasLink(_partnerContext?.Value, ControlPlaneLinkRelations.UpdateCapacity);
+
+    private string ProblemMessage =>
+        ControlPlaneUiText.Problem(_partnerContext, "The control-plane API adapter is unavailable.");
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusOperationStatus)
+        {
+            _focusOperationStatus = false;
+            await _operationStatus.FocusAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _partnerContext = await PartnerService.GetContextAsync();
+        if (_partnerContext.IsSuccess && _partnerContext.Value?.Partner is not null)
+        {
+            Task<ControlPlaneResult<ControlPlanePage<ControlPlaneCustomer>>> customers =
+                CustomerService.ListAsync(pageSize: 100);
+            Task<ControlPlaneResult<ControlPlanePage<ControlPlaneCoolifyConnection>>> connections =
+                InfrastructureService.ListAsync(pageSize: 1);
+            Task<ControlPlaneResult<ControlPlanePage<ControlPlaneDeployment>>> deployments =
+                DeploymentService.ListAsync(pageSize: 1);
+            Task<ControlPlaneResult<ControlPlaneFleetOperations>> fleet = FleetService.GetAsync(new());
+            await Task.WhenAll(customers, connections, deployments, fleet);
+            _customers = await customers;
+            _connections = await connections;
+            _deployments = await deployments;
+            _fleet = await fleet;
+        }
+
+        _loading = false;
+    }
+
+    private async Task BootstrapAsync()
+    {
+        if (!CanSubmitBootstrap)
+        {
+            return;
+        }
+
+        var displayName = _partnerDisplayName!.Trim();
+        if (!await ControlPlaneConfirmation.ShowAsync(
+                Dialogs,
+                "Confirm partner bootstrap",
+                "Create the installation's single partner account. This identity scopes all retained fleet operations.",
+                $"BOOTSTRAP {displayName}",
+                "Bootstrap partner",
+                Color.Primary)
+            || !CanSubmitBootstrap
+            || !string.Equals(_partnerDisplayName?.Trim(), displayName, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _submitting = true;
+        _operationMessage = null;
+        var result = await PartnerService.BootstrapAsync(
+            new ControlPlanePartnerBootstrapRequest(displayName));
+        _operationFailed = !result.IsSuccess;
+        _operationMessage = result.IsSuccess
+            ? "Partner account bootstrapped."
+            : ControlPlaneUiText.Problem(result, "Partner bootstrap failed.");
+        _partnerDisplayName = null;
+        _submitting = false;
+        if (result.IsSuccess)
+        {
+            await LoadAsync();
+        }
+
+        _focusOperationStatus = true;
+    }
+
+    private void ToggleCapacity()
+    {
+        _editingCapacity = !_editingCapacity;
+        if (!_editingCapacity) return;
+        var policy = Partner.CapacityPolicy;
+        _maximumActiveCustomers = policy.MaximumActiveCustomers;
+        _maximumManagedInstancesPerCustomer = policy.MaximumManagedInstancesPerCustomer;
+        _maximumActiveOperations = policy.MaximumActiveOperations;
+        _maximumActiveOnboardingPerCustomer = policy.MaximumActiveOnboardingPerCustomer;
+        _maximumProviderProfilesPerCustomer = policy.MaximumProviderProfilesPerCustomer;
+        _maximumActiveOperationsPerDeployment = policy.MaximumActiveOperationsPerDeployment;
+    }
+
+    private async Task UpdateCapacityAsync()
+    {
+        if (!CanUpdateCapacity || _submitting) return;
+        _submitting = true;
+        var result = await PartnerService.UpdateCapacityPolicyAsync(new(
+            Partner.Revision,
+            new(
+                _maximumActiveCustomers,
+                _maximumManagedInstancesPerCustomer,
+                _maximumActiveOperations,
+                _maximumActiveOnboardingPerCustomer,
+                _maximumProviderProfilesPerCustomer,
+                _maximumActiveOperationsPerDeployment)));
+        _operationFailed = !result.IsSuccess;
+        _operationMessage = result.IsSuccess
+            ? "Capacity policy updated."
+            : ControlPlaneUiText.Problem(result, "Capacity policy update failed.");
+        _submitting = false;
+        if (result.IsSuccess)
+        {
+            _editingCapacity = false;
+            await LoadAsync();
+        }
+    }
+
+    private async Task ApplyFiltersAsync()
+    {
+        _loadingFleet = true;
+        _fleet = await FleetService.GetAsync(new(
+            CustomerAccountId: _customerFilter,
+            HealthState: _healthFilter,
+            ProviderState: _providerFilter,
+            HasOpenIncident: _onlyOpenIncidents ? true : null,
+            FreshnessState: _freshnessFilter));
+        _loadingFleet = false;
+    }
+
+    private static RenderFragment FleetMetric(string label, int value) => builder =>
+    {
+        builder.OpenElement(0, "div");
+        builder.OpenElement(1, "span");
+        builder.AddContent(2, label);
+        builder.CloseElement();
+        builder.OpenElement(3, "strong");
+        builder.AddContent(4, value.ToString("N0"));
+        builder.CloseElement();
+        builder.CloseElement();
+    };
+
+    private static string DisplayCount<T>(ControlPlaneResult<ControlPlanePage<T>>? result) =>
+        result?.IsSuccess == true ? result.Value!.TotalCount.ToString("N0") : "Unavailable";
+}

@@ -29,6 +29,11 @@ internal sealed class UnconfiguredControlPlaneClient :
             ControlPlaneResultKind.NotConfigured,
             Problem));
 
+    public Task<ControlPlaneCommandResult> CreateTenantAsync(
+        ControlPlaneTenantCreateRequest request,
+        CancellationToken cancellationToken = default) =>
+        CommandNotConfiguredAsync();
+
     public Task<ControlPlaneCommandResult> ActivateTenantAsync(
         Guid tenantId,
         string? reason = null,
