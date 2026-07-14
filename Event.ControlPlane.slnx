@@ -1,9 +1,22 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Event.ControlPlane.API/Event.ControlPlane.API.csproj" />
+    <Project Path="src/Event.ControlPlane.AppHost/Event.ControlPlane.AppHost.csproj" />
+    <Project Path="src/Event.ControlPlane.Application/Event.ControlPlane.Application.csproj" />
     <Project Path="src/Event.ControlPlane.Blazor/Event.ControlPlane.Blazor.csproj" />
     <Project Path="src/Event.ControlPlane.Client/Event.ControlPlane.Client.csproj" />
+    <Project Path="src/Event.ControlPlane.Domain/Event.ControlPlane.Domain.csproj" />
+    <Project Path="src/Event.ControlPlane.Infrastructure/Event.ControlPlane.Infrastructure.csproj" />
+    <Project Path="src/Event.ControlPlane.MigrationService/Event.ControlPlane.MigrationService.csproj" />
+    <Project Path="src/Event.ControlPlane.Persistence/Event.ControlPlane.Persistence.csproj" />
+    <Project Path="src/Event.ControlPlane.ServiceDefaults/Event.ControlPlane.ServiceDefaults.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Event.ControlPlane.API.IntegrationTests/Event.ControlPlane.API.IntegrationTests.csproj" />
+    <Project Path="tests/Event.ControlPlane.Application.UnitTests/Event.ControlPlane.Application.UnitTests.csproj" />
+    <Project Path="tests/Event.ControlPlane.Architecture.Tests/Event.ControlPlane.Architecture.Tests.csproj" />
+    <Project Path="tests/Event.ControlPlane.Blazor.IntegrationTests/Event.ControlPlane.Blazor.IntegrationTests.csproj" />
+    <Project Path="tests/Event.ControlPlane.Infrastructure.IntegrationTests/Event.ControlPlane.Infrastructure.IntegrationTests.csproj" />
     <Project Path="tests/Event.ControlPlane.Migration.CharacterizationTests/Event.ControlPlane.Migration.CharacterizationTests.csproj" />
   </Folder>
 </Solution>

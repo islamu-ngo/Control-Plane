@@ -1,0 +1,61 @@
+{
+  "realm": "event-control-plane-wrong-issuer",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "clientScopes": [
+    {
+      "name": "control-plane.operator",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true"
+      }
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "event-control-plane-test",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "defaultClientScopes": [
+        "openid",
+        "profile",
+        "email",
+        "control-plane.operator"
+      ],
+      "protocolMappers": [
+        {
+          "name": "event-control-plane-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "event-control-plane-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "operator",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Wrong",
+      "lastName": "Issuer",
+      "email": "wrong-issuer@localhost.invalid",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "local-development-only",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}
