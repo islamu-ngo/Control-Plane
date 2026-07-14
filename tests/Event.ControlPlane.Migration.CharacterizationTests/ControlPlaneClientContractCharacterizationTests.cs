@@ -14,27 +14,11 @@ public sealed class ControlPlaneClientContractCharacterizationTests
     private static readonly string[] ExpectedRouteDescriptors =
     [
         "overview|/admin/instance",
-        "tenants|/admin/instance/tenants",
-        "tenant-configuration|/admin/instance/tenants/{TenantId}/configuration",
-        "domains|/admin/instance/domains",
-        "operations|/admin/instance/operations",
-        "plans|/admin/instance/plans",
-        "plan-detail|/admin/instance/plans/{Key}",
-        "onboarding|/admin/instance/onboarding",
-        "health|/admin/instance/health",
-        "storage|/admin/instance/storage",
-        "jobs|/admin/instance/jobs",
-        "security|/admin/instance/security",
-        "policies|/admin/instance/policies",
-        "tenant-overview|/tenant/{TenantSlug}",
-        "tenant-settings|/tenant/{TenantSlug}/settings",
-        "tenant-branding|/tenant/{TenantSlug}/branding",
-        "tenant-moderation|/tenant/{TenantSlug}/moderation",
-        "tenant-users|/tenant/{TenantSlug}/users",
-        "tenant-footer-navigation|/tenant/{TenantSlug}/footer-navigation",
-        "tenant-reports|/tenant/{TenantSlug}/reports",
-        "tenant-events|/tenant/{TenantSlug}/events",
-        "tenant-policies|/tenant/{TenantSlug}/policies"
+        "fleet|/admin/instance/fleet",
+        "customers|/admin/instance/customers",
+        "customer-detail|/admin/instance/customers/{CustomerId}",
+        "connections|/admin/instance/connections",
+        "deployments|/admin/instance/deployments"
     ];
 
     [Test]
@@ -52,9 +36,8 @@ public sealed class ControlPlaneClientContractCharacterizationTests
         await Assert.That(actualDescriptors).IsEquivalentTo(ExpectedRouteDescriptors);
         await Assert.That(declaredKeys).IsEquivalentTo(ExpectedRouteDescriptors.Select(route => route.Split('|')[0]));
         await Assert.That(catalog.Navigation.Select(route => route.Key)).IsEquivalentTo(
-            ["overview", "tenants", "domains", "operations", "plans", "onboarding", "health", "storage", "jobs", "security", "policies"]);
-        await Assert.That(catalog.TenantNavigation.Select(route => route.Key)).IsEquivalentTo(
-            ["tenant-overview", "tenant-settings", "tenant-branding", "tenant-moderation", "tenant-users", "tenant-footer-navigation", "tenant-reports", "tenant-events", "tenant-policies"]);
+            ["overview", "fleet", "customers", "connections", "deployments"]);
+        await Assert.That(catalog.TenantNavigation).IsEmpty();
     }
 
     [Test]
@@ -70,12 +53,11 @@ public sealed class ControlPlaneClientContractCharacterizationTests
         await Assert.That(routes).IsEquivalentTo(
         [
             "ControlPlaneOverviewPage|/admin/instance",
-            "ControlPlaneOperationsPage|/admin/instance/operations",
-            "ControlPlanePlansPage|/admin/instance/plans",
-            "ControlPlanePlanDetailPage|/admin/instance/plans/{Key}",
-            "ControlPlaneTenantConfigurationPage|/admin/instance/tenants/{TenantId:guid}/configuration",
-            "ControlPlaneTenantsPage|/admin/instance/tenants",
-            "ControlPlaneDomainsPage|/admin/instance/domains"
+            "ControlPlaneFleetPage|/admin/instance/fleet",
+            "ControlPlaneCustomersPage|/admin/instance/customers",
+            "ControlPlaneCustomerDetailPage|/admin/instance/customers/{CustomerId:guid}",
+            "ControlPlaneConnectionsPage|/admin/instance/connections",
+            "ControlPlaneDeploymentsPage|/admin/instance/deployments"
         ]);
     }
 
@@ -134,17 +116,17 @@ public sealed class ControlPlaneClientContractCharacterizationTests
     }
 
     [Test]
-    public async Task TemporaryObsoleteRoutesAndLabels_RemainExplicitMigrationDebt()
+    public async Task CompletedMigration_RemovesObsoleteRoutesAndLabels()
     {
         var layout = ReadImportedSource("src/Event.ControlPlane.Blazor/Components/Layout/ControlPlaneLayout.razor");
         var instanceRoot = ReadRouteConstant(nameof(ControlPlaneRoutes.Root));
-        var tenantRoot = ReadRouteConstant(nameof(ControlPlaneRoutes.TenantRoot));
 
         await Assert.That(instanceRoot).IsEqualTo("/admin/instance");
-        await Assert.That(tenantRoot).IsEqualTo("/tenant/{TenantSlug}");
-        await Assert.That(layout).Contains("Instance console");
-        await Assert.That(layout).Contains("Tenant console");
-        await Assert.That(layout).Contains("Instance administration");
+        await Assert.That(layout).Contains("Event Control Plane");
+        await Assert.That(layout).Contains("Managed Event operations");
+        await Assert.That(layout).DoesNotContain("Instance console");
+        await Assert.That(layout).DoesNotContain("Tenant console");
+        await Assert.That(layout).DoesNotContain("Instance administration");
     }
 
     private static string ReadRouteConstant(string name) =>

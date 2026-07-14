@@ -1,5 +1,7 @@
-// ABOUTME: Pins the imported Control Plane source structure before dependency decoupling begins.
-// ABOUTME: Characterizes render-mode wiring, Razor RCL shape, public references, and generated-client debt.
+// ABOUTME: Protects the private Control Plane host and generated-client boundary after decoupling.
+// ABOUTME: Characterizes Interactive Server composition, the Razor RCL, and frozen client provenance.
+
+using System.Security.Cryptography;
 
 namespace Event.ControlPlane.Migration.CharacterizationTests;
 
@@ -31,37 +33,42 @@ public sealed class ControlPlaneImportCharacterizationTests
     }
 
     [Test]
-    public async Task BlazorProject_CharacterizesPublicProjectReferencesAsMigrationDebt()
+    public async Task BlazorProject_ReferencesOnlyPrivateClientAndServiceDefaultsProjects()
     {
         var project = ReadImportedSource("src/Event.ControlPlane.Blazor/Event.ControlPlane.Blazor.csproj");
 
-        string[] expectedDebtReferences =
-        [
-            "..\\Event.ControlPlane.Client\\Event.ControlPlane.Client.csproj",
-            "..\\Event.Web.BffHosting\\Event.Web.BffHosting.csproj",
-            "..\\Explore.Secrets\\Explore.Secrets.csproj",
-            "..\\Explore.ServiceDefaults\\Explore.ServiceDefaults.csproj",
-        ];
-
-        foreach (var reference in expectedDebtReferences)
-        {
-            await Assert.That(project).Contains($"<ProjectReference Include=\"{reference}\" />");
-        }
+        await Assert.That(project).Contains(
+            "<ProjectReference Include=\"..\\Event.ControlPlane.Client\\Event.ControlPlane.Client.csproj\" />");
+        await Assert.That(project).Contains(
+            "<ProjectReference Include=\"..\\Event.ControlPlane.ServiceDefaults\\Event.ControlPlane.ServiceDefaults.csproj\" />");
+        await Assert.That(project).DoesNotContain("Event.Web.BffHosting");
+        await Assert.That(project).DoesNotContain("Explore.Secrets");
+        await Assert.That(project).DoesNotContain("Explore.ServiceDefaults");
     }
 
     [Test]
-    public async Task GeneratedEventApiClient_RemainsCheckedInMigrationDebt()
+    public async Task GeneratedControlPlaneApiClient_IsFrozenByApprovedSha256Guard()
     {
         var generatedClientPath = Path.Combine(
             RepositoryRoot,
-            "src/Event.ControlPlane.Blazor/Clients/EventApiClient.g.cs");
+            "src/Event.ControlPlane.Blazor/Clients/ControlPlaneApiClient.g.cs");
         var project = ReadImportedSource("src/Event.ControlPlane.Blazor/Event.ControlPlane.Blazor.csproj");
+        var nswag = ReadImportedSource("src/Event.ControlPlane.Blazor/nswag.json");
+        var contractCheck = ReadImportedSource("scripts/check-generated-contracts.sh");
+        var actualHash = Convert.ToHexString(
+            SHA256.HashData(await File.ReadAllBytesAsync(generatedClientPath))).ToLowerInvariant();
 
         await Assert.That(File.Exists(generatedClientPath)).IsTrue();
-        await Assert.That(new FileInfo(generatedClientPath).Length).IsGreaterThan(5_000_000);
-        await Assert.That(project).Contains("<Compile Update=\"Clients\\EventApiClient.g.cs\">");
+        await Assert.That(new FileInfo(generatedClientPath).Length).IsGreaterThan(500_000);
+        await Assert.That(actualHash).IsEqualTo(
+            "759e318074a1c4bdaacab18105e6ce5c3a93c095954bbdd8b5bf427e471f04dd");
+        await Assert.That(project).Contains("<Compile Update=\"Clients\\ControlPlaneApiClient.g.cs\">");
         await Assert.That(project).Contains("<AutoGen>true</AutoGen>");
         await Assert.That(project).Contains("<DependentUpon>nswag.json</DependentUpon>");
+        await Assert.That(nswag).Contains("\"className\": \"ControlPlaneApiClient\"");
+        await Assert.That(nswag).Contains("\"output\": \"Clients/ControlPlaneApiClient.g.cs\"");
+        await Assert.That(contractCheck).Contains(
+            "src/Event.ControlPlane.Blazor/Clients/ControlPlaneApiClient.g.cs");
     }
 
     private static string ReadImportedSource(string relativePath)

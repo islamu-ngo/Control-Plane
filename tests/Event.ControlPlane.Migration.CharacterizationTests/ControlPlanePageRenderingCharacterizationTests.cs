@@ -34,125 +34,257 @@ public sealed class ControlPlanePageRenderingCharacterizationTests
         await Assert.That(layout.FindAll("nav.cp-nav a.cp-nav__link").Count).IsEqualTo(routeCatalog.Navigation.Count);
         await Assert.That(layout.Find("main#main-content").GetAttribute("tabindex")).IsEqualTo("-1");
         await Assert.That(layout.Find("main#main-content").TextContent).Contains("Rendered layout body");
-        await Assert.That(layout.Find("a.cp-link[href='/auth/signout']").TextContent).IsEqualTo("Sign out");
+        var signout = layout.Find("form[action='/auth/signout'][method='post']");
+        await Assert.That(signout.QuerySelector("button[type='submit']")?.TextContent).IsEqualTo("Sign out");
     }
 
     [Test]
-    public async Task OverviewPage_RendersWithOverviewService()
+    public async Task OverviewPage_RendersFocusedManagedInstanceDashboard()
     {
-        using var context = CreateContext();
-        context.Services.AddSingleton(Fake<IControlPlaneOverviewService>(
-            (nameof(IControlPlaneOverviewService.GetOverviewAsync), ControlPlaneResult.Success(
-                new ControlPlaneOverview(
-                    "multi-tenant",
-                    "1.2.3",
-                    "event.test",
-                    "admin.event.test",
-                    [new ControlPlaneStatusCard("api", "API", "Ready", ControlPlaneSeverity.Success)],
-                    [])))));
+        await using var context = CreateContext();
+        var instanceId = Guid.Parse("01980b25-6400-7000-8000-000000000201");
+        var customerId = Guid.Parse("01980b25-6400-7000-8000-000000000202");
+        var now = new DateTimeOffset(2026, 7, 11, 23, 45, 0, TimeSpan.Zero);
+        var summary = new ControlPlaneManagedEventInstanceSummary(
+            instanceId,
+            customerId,
+            "ISLAMU Event Production",
+            ControlPlaneEventDeploymentMode.SingleTenant,
+            ControlPlaneManagedEventEnvironment.Production,
+            ControlPlaneManagedEventInstanceOrigin.Adopted,
+            new Uri("https://event.islamu.test/"),
+            "1.2.3",
+            ControlPlaneInstanceRegistrationState.Registered,
+            ControlPlaneInstanceTrustState.Trusted,
+            ControlPlaneInstanceCompatibilityState.Compatible,
+            now,
+            ControlPlaneHal.EmptyLinks);
+        var instance = new ControlPlaneManagedEventInstance(
+            instanceId,
+            customerId,
+            null,
+            summary.DisplayName,
+            summary.EventDeploymentMode,
+            summary.Environment,
+            summary.Origin,
+            summary.PublicEndpoint,
+            new Uri("https://event.islamu.test/api/management/"),
+            Guid.Parse("01980b25-6400-7000-8000-000000000203"),
+            summary.EventVersion,
+            "1.0",
+            summary.RegistrationState,
+            summary.TrustState,
+            summary.CompatibilityState,
+            [],
+            new ControlPlaneManagedEventInstanceHealth(
+                ControlPlaneInstanceHealthState.Healthy,
+                ControlPlaneInstanceCompatibilityState.Compatible,
+                "1.2.3",
+                now,
+                now),
+            [],
+            [],
+            [],
+            [],
+            now.AddDays(-1),
+            now,
+            new Dictionary<string, ControlPlaneHalLink>
+            {
+                [ControlPlaneLinkRelations.RefreshStatus] = new(
+                    $"/api/managed-event-instances/{instanceId}/status:refresh",
+                    "POST"),
+                [ControlPlaneLinkRelations.Restart] = new(
+                    $"/api/managed-event-instances/{instanceId}/restart",
+                    "POST"),
+                [ControlPlaneLinkRelations.Redeploy] = new(
+                    $"/api/managed-event-instances/{instanceId}/redeploy",
+                    "POST")
+            });
+        context.Services.AddSingleton(Fake<IControlPlaneManagedInstanceService>(
+            (nameof(IControlPlaneManagedInstanceService.ListAsync), ControlPlaneResult.Success(
+                new ControlPlanePage<ControlPlaneManagedEventInstanceSummary>(
+                    [summary], 1, 20, 1, 1, ControlPlaneHal.EmptyLinks))),
+            (nameof(IControlPlaneManagedInstanceService.GetAsync), ControlPlaneResult.Success(instance))));
+        context.Services.AddSingleton(Fake<IControlPlaneInfrastructureService>());
 
         var page = context.Render(Page("ControlPlaneOverviewPage"));
 
-        await Assert.That(page.Markup).Contains("Event Control Plane");
-        await Assert.That(page.Markup).Contains("multi-tenant");
-        await Assert.That(page.Markup).Contains("Ready");
+        await Assert.That(page.Find("h1").TextContent).IsEqualTo("ISLAMU Event Production");
+        await Assert.That(page.Markup).Contains("Single tenant");
+        await Assert.That(page.Markup).Contains("Healthy");
+        await Assert.That(page.Markup).Contains("Refresh status");
+        await Assert.That(page.Markup).Contains("Restart");
+        await Assert.That(page.Markup).Contains("Redeploy");
     }
 
     [Test]
-    public async Task OperationsPage_RendersWithOperationsService()
+    public async Task FleetPage_RendersWithFleetServices()
     {
-        using var context = CreateContext();
-        var generatedAt = new DateTimeOffset(2026, 7, 10, 20, 0, 0, TimeSpan.Zero);
-        context.Services.AddSingleton(Fake<IControlPlaneOperationsService>(
-            (nameof(IControlPlaneOperationsService.GetOperationsAsync), ControlPlaneResult.Success(
-                new ControlPlaneOperations(generatedAt, [], []))),
-            (nameof(IControlPlaneOperationsService.GetDeploymentModeRunbookAsync), ControlPlaneResult.Success(
-                new ControlPlaneDeploymentModeRunbook("multi-tenant", 2, generatedAt, [], [])))));
+        await using var context = CreateContext();
+        var now = new DateTimeOffset(2026, 7, 10, 20, 0, 0, TimeSpan.Zero);
+        var partner = new ControlPlanePartner(
+            Guid.Parse("01980b25-6400-7000-8000-000000000301"),
+            "ISLAMU Managed Hosting",
+            ControlPlaneAccountStatus.Active,
+            1,
+            new ControlPlaneCapacityPolicy(100, 20, 50, 20, 20, 1),
+            now.AddDays(-1),
+            now);
+        context.Services.AddSingleton(Fake<IControlPlanePartnerService>(
+            (nameof(IControlPlanePartnerService.GetContextAsync), ControlPlaneResult.Success(
+                new ControlPlanePartnerContext(partner, ControlPlaneHal.EmptyLinks)))));
+        context.Services.AddSingleton(Fake<IControlPlaneCustomerService>(
+            (nameof(IControlPlaneCustomerService.ListAsync), EmptyPage<ControlPlaneCustomer>())));
+        context.Services.AddSingleton(Fake<IControlPlaneInfrastructureService>(
+            (nameof(IControlPlaneInfrastructureService.ListAsync), EmptyPage<ControlPlaneCoolifyConnection>())));
+        context.Services.AddSingleton(Fake<IControlPlaneDeploymentService>(
+            (nameof(IControlPlaneDeploymentService.ListAsync), EmptyPage<ControlPlaneDeployment>())));
+        context.Services.AddSingleton(Fake<IControlPlaneFleetOperationsService>(
+            (nameof(IControlPlaneFleetOperationsService.GetAsync), ControlPlaneResult.Success(
+                new ControlPlaneFleetOperations(
+                    [],
+                    new ControlPlaneFleetSummary(0, 0, 0, 0, 0, 0, 0, 0, 0),
+                    1,
+                    50,
+                    0,
+                    0,
+                    false,
+                    ControlPlaneHal.EmptyLinks)))));
+        context.Render<MudBlazor.MudPopoverProvider>();
 
-        var page = context.Render(Page("ControlPlaneOperationsPage"));
+        var page = context.Render(Page("ControlPlaneFleetPage"));
 
-        await Assert.That(page.Markup).Contains("Deployment mode runbook");
-        await Assert.That(page.Markup).Contains("multi-tenant");
-        await Assert.That(page.Markup).Contains("No operations reported");
+        await Assert.That(page.Find("h1").TextContent).IsEqualTo("Fleet");
+        await Assert.That(page.Markup).Contains("ISLAMU Managed Hosting");
+        await Assert.That(page.Markup).Contains("Fleet operations");
     }
 
     [Test]
-    public async Task PlansPage_RendersWithPlanService()
+    public async Task CustomersPage_RendersWithCustomerService()
     {
         using var context = CreateContext();
-        context.Services.AddSingleton(Fake<IControlPlanePlanService>(
-            (nameof(IControlPlanePlanService.GetPlansAsync), ControlPlaneResult.Success(ControlPlaneTenantPlanList.Empty()))));
+        context.Services.AddSingleton(Fake<IControlPlaneCustomerService>(
+            (nameof(IControlPlaneCustomerService.ListAsync), EmptyPage<ControlPlaneCustomer>())));
 
-        var page = context.Render(Page("ControlPlanePlansPage"));
+        var page = context.Render(Page("ControlPlaneCustomersPage"));
 
-        await Assert.That(page.Find("h1").TextContent).IsEqualTo("Plans");
-        await Assert.That(page.Markup).Contains("No plans yet");
+        await Assert.That(page.Find("h1").TextContent).IsEqualTo("Customers");
+        await Assert.That(page.Markup).Contains("No customers found.");
     }
 
     [Test]
-    public async Task TenantConfigurationPage_RendersWithConfigurationService()
+    public async Task CustomerDetailPage_RendersWithOperationsSummary()
     {
         using var context = CreateContext();
-        var tenantId = Guid.Parse("018f5d84-2ae7-7a45-93ae-6b2ce55bd110");
-        context.Services.AddSingleton(Fake<IControlPlaneTenantConfigurationService>(
-            (nameof(IControlPlaneTenantConfigurationService.GetEffectiveConfigurationAsync), ControlPlaneResult.Success(
-                new ControlPlaneTenantEffectiveConfiguration(tenantId, null, [], [])))));
-        context.Services.AddSingleton(Fake<IControlPlanePlanService>());
+        var customer = Customer("Managed Customer", ControlPlaneHal.EmptyLinks);
+        context.Services.AddSingleton(CustomerService(customer));
 
-        var page = context.Render(Page("ControlPlaneTenantConfigurationPage", ("TenantId", tenantId)));
+        var page = context.Render(Page(
+            "ControlPlaneCustomerDetailPage",
+            ("CustomerId", customer.Id)));
 
-        await Assert.That(page.Markup).Contains("Tenant configuration");
-        await Assert.That(page.Markup).Contains(tenantId.ToString());
-        await Assert.That(page.Markup).Contains("No settings");
+        await Assert.That(page.Find("h1").TextContent).IsEqualTo("Managed Customer");
+        await Assert.That(page.Markup).Contains("No managed instances.");
+        await Assert.That(page.Markup).Contains("Recent operations");
     }
 
     [Test]
-    public async Task TenantsPage_RendersWithTenantService()
+    public async Task ConnectionsPage_RendersWithInfrastructureService()
     {
         using var context = CreateContext();
-        context.Services.AddSingleton(Fake<IControlPlaneTenantService>(
-            (nameof(IControlPlaneTenantService.GetTenantsAsync), ControlPlaneResult.Success(ControlPlaneTenantList.Empty()))));
+        context.Services.AddSingleton(Fake<IControlPlaneInfrastructureService>(
+            (nameof(IControlPlaneInfrastructureService.ListAsync), EmptyPage<ControlPlaneCoolifyConnection>())));
 
-        var page = context.Render(Page("ControlPlaneTenantsPage"));
+        var page = context.Render(Page("ControlPlaneConnectionsPage"));
 
-        await Assert.That(page.Find("h1").TextContent).IsEqualTo("Tenants");
-        await Assert.That(page.Markup).Contains("No tenants yet");
+        await Assert.That(page.Find("h1").TextContent).IsEqualTo("Connections");
+        await Assert.That(page.Markup).Contains("No connections returned.");
     }
 
     [Test]
-    public async Task DomainsPage_RendersWithDomainService()
+    public async Task DeploymentsPage_RendersWithDeploymentServices()
     {
-        using var context = CreateContext();
-        context.Services.AddSingleton(Fake<IControlPlaneDomainService>(
-            (nameof(IControlPlaneDomainService.GetDomainsAsync), ControlPlaneResult.Success(ControlPlaneDomainList.Empty()))));
+        await using var context = CreateContext();
+        context.Services.AddSingleton(Fake<IControlPlaneDeploymentService>(
+            (nameof(IControlPlaneDeploymentService.ListAsync), EmptyPage<ControlPlaneDeployment>())));
+        context.Services.AddSingleton(Fake<IControlPlaneCustomerService>(
+            (nameof(IControlPlaneCustomerService.ListAsync), EmptyPage<ControlPlaneCustomer>())));
+        context.Services.AddSingleton(Fake<IControlPlaneInfrastructureService>(
+            (nameof(IControlPlaneInfrastructureService.ListAsync), EmptyPage<ControlPlaneCoolifyConnection>())));
+        context.Render<MudBlazor.MudPopoverProvider>();
 
-        var page = context.Render(Page("ControlPlaneDomainsPage"));
+        var page = context.Render(Page("ControlPlaneDeploymentsPage"));
 
-        await Assert.That(page.Find("h1").TextContent).IsEqualTo("Domains");
-        await Assert.That(page.Markup).Contains("No domains reported");
+        await Assert.That(page.Find("h1").TextContent).IsEqualTo("Deployments");
+        await Assert.That(page.Markup).Contains("No deployments.");
     }
 
     [Test]
-    public async Task TenantLifecycleActions_RenderOnlyForAdvertisedHalLinks()
+    public async Task CustomerLifecycleActions_RenderOnlyForAdvertisedHalLinks()
     {
-        using var context = CreateContext();
-        var suspendLink = new Dictionary<string, ControlPlaneHalLink>
+        using var advertisedContext = CreateContext();
+        var archiveLink = new Dictionary<string, ControlPlaneHalLink>
         {
-            [ControlPlaneLinkRelations.Suspend] = new("/api/tenants/north/suspend", "POST")
+            [ControlPlaneLinkRelations.Archive] = new("/api/customers/managed/archive", "POST")
         };
-        var tenants = new ControlPlaneTenantList(
-        [
-            new ControlPlaneTenantSummary(Guid.NewGuid(), "North", "north", "active", Links: suspendLink),
-            new ControlPlaneTenantSummary(Guid.NewGuid(), "South", "south", "active")
-        ], 2);
-        context.Services.AddSingleton(Fake<IControlPlaneTenantService>(
-            (nameof(IControlPlaneTenantService.GetTenantsAsync), ControlPlaneResult.Success(tenants))));
+        var advertisedCustomer = Customer("Managed Customer", archiveLink);
+        advertisedContext.Services.AddSingleton(CustomerService(advertisedCustomer));
+        var advertised = advertisedContext.Render(Page(
+            "ControlPlaneCustomerDetailPage",
+            ("CustomerId", advertisedCustomer.Id)));
 
-        var page = context.Render(Page("ControlPlaneTenantsPage"));
+        using var hiddenContext = CreateContext();
+        var hiddenCustomer = Customer("Restricted Customer", ControlPlaneHal.EmptyLinks);
+        hiddenContext.Services.AddSingleton(CustomerService(hiddenCustomer));
+        var hidden = hiddenContext.Render(Page(
+            "ControlPlaneCustomerDetailPage",
+            ("CustomerId", hiddenCustomer.Id)));
 
-        await Assert.That(page.FindAll("button[aria-label='Suspend North']").Count).IsEqualTo(1);
-        await Assert.That(page.FindAll("button[aria-label='Suspend South']").Count).IsEqualTo(0);
+        await Assert.That(advertised.FindAll("button").Count(button =>
+            button.TextContent.Trim() == "Archive")).IsEqualTo(1);
+        await Assert.That(hidden.FindAll("button").Count(button =>
+            button.TextContent.Trim() == "Archive")).IsEqualTo(0);
     }
+
+    private static object EmptyPage<T>() =>
+        ControlPlaneResult.Success(new ControlPlanePage<T>(
+            [], 1, 50, 0, 0, ControlPlaneHal.EmptyLinks));
+
+    private static ControlPlaneCustomer Customer(
+        string displayName,
+        IReadOnlyDictionary<string, ControlPlaneHalLink> links)
+    {
+        var now = new DateTimeOffset(2026, 7, 12, 12, 0, 0, TimeSpan.Zero);
+        return new(
+            Guid.CreateVersion7(),
+            Guid.Parse("01980b25-6400-7000-8000-000000000302"),
+            displayName,
+            "customer-001",
+            "partner-reference",
+            ControlPlaneAccountStatus.Active,
+            1,
+            now.AddDays(-1),
+            now,
+            links);
+    }
+
+    private static IControlPlaneCustomerService CustomerService(ControlPlaneCustomer customer) =>
+        Fake<IControlPlaneCustomerService>(
+            (nameof(IControlPlaneCustomerService.GetAsync), ControlPlaneResult.Success(customer)),
+            (nameof(IControlPlaneCustomerService.GetOperationsSummaryAsync), ControlPlaneResult.Success(
+                new ControlPlaneCustomerOperationsSummary(
+                    customer,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    [],
+                    [],
+                    [],
+                    [],
+                    [],
+                    ControlPlaneHal.EmptyLinks))));
 
     private static BunitContext CreateContext()
     {

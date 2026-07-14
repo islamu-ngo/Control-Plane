@@ -1,5 +1,5 @@
-// ABOUTME: Characterizes adapter and BFF behavior at the intact imported host source boundary.
-// ABOUTME: Locks migration-critical mappings and auth composition without importing missing public helper projects.
+// ABOUTME: Characterizes adapter and private BFF behavior at the migrated host source boundary.
+// ABOUTME: Locks safe cancellation, direct server transport, and POST-only logout composition.
 
 namespace Event.ControlPlane.Migration.CharacterizationTests;
 
@@ -8,20 +8,17 @@ public sealed class ImportedHostSourceBoundaryCharacterizationTests
     [Test]
     public async Task ApiAdapter_SuccessPathsPreserveTypedResultsAndHalLinks()
     {
-        var adapter = ReadImportedSource("src/Event.ControlPlane.Blazor/Services/ControlPlaneApiAdapter.cs");
+        var adapter = ReadImportedSource("src/Event.ControlPlane.Blazor/Services/FleetControlPlaneApiAdapter.cs");
         string[] expectedSuccessContracts =
         [
-            "return ControlPlaneResult.Success(new ControlPlaneOverview(",
-            "return ControlPlaneResult.Success(new ControlPlaneTenantList(",
-            "return ControlPlaneResult.Success(new ControlPlaneDomainList(",
-            "return ControlPlaneResult.Success(new ControlPlaneOperations(",
-            "return ControlPlaneResult.Success(new ControlPlaneDeploymentModeRunbook(",
-            "return ControlPlaneResult.Success(map(response));",
-            "? ControlPlaneCommandResult.Succeeded(response.Message ?? successMessage)",
-            "MapLinks(overview._links)",
-            "MapLinks(tenants._links)",
-            "MapLinks(domains._links)",
-            "MapLinks(operations._links)"
+            "return ControlPlaneResult.Success(map(await send(cancellationToken)));",
+            "MapLinks(context._links)",
+            "MapLinks(page._links)",
+            "MapCustomerSummary",
+            "MapFleet",
+            "MapConnection",
+            "MapDeployment",
+            "MapManagedInstance"
         ];
 
         foreach (var contract in expectedSuccessContracts)
@@ -33,8 +30,10 @@ public sealed class ImportedHostSourceBoundaryCharacterizationTests
     [Test]
     public async Task ApiAdapter_QueryFailuresPreserveEveryImportedStatusMapping()
     {
-        var adapter = ReadImportedSource("src/Event.ControlPlane.Blazor/Services/ControlPlaneApiAdapter.cs");
-        var apiFailure = ReadMember(adapter, "private ControlPlaneResult<T> ApiFailure<T>(ApiException ex)");
+        var adapter = ReadImportedSource("src/Event.ControlPlane.Blazor/Services/FleetControlPlaneApiAdapter.cs");
+        var failureMap = CompactWhitespace(ReadMember(
+            adapter,
+            "private static (ControlPlaneResultKind Kind, string Code, string Message) DescribeFailure(int statusCode)"));
         (string Statuses, string Kind, string Code)[] expectedMappings =
         [
             ("400 or 422", "ValidationFailed", "control_plane_api_validation_failed"),
@@ -48,50 +47,48 @@ public sealed class ImportedHostSourceBoundaryCharacterizationTests
 
         foreach (var (statuses, kind, code) in expectedMappings)
         {
-            await Assert.That(apiFailure).Contains(
-                $"{statuses} => (ControlPlaneResultKind.{kind}, \"{code}\"");
+            await Assert.That(failureMap).Contains(
+                $"{CompactWhitespace(statuses)}=>(ControlPlaneResultKind.{kind},\"{code}\"");
         }
 
-        await Assert.That(apiFailure).Contains(
-            "_ => (ControlPlaneResultKind.Failed, \"control_plane_api_failed\"");
-        await Assert.That(apiFailure).Contains("new ControlPlaneProblem(code, message, ex.StatusCode)");
+        await Assert.That(failureMap).Contains(
+            "_=>(ControlPlaneResultKind.Failed,\"control_plane_api_failed\"");
+        await Assert.That(adapter).Contains("new ControlPlaneProblem(");
+        await Assert.That(adapter).Contains("ReadValidationErrors(problem)");
     }
 
     [Test]
     public async Task ApiAdapter_CommandFailuresPreserveEveryImportedStatusMapping()
     {
-        var adapter = ReadImportedSource("src/Event.ControlPlane.Blazor/Services/ControlPlaneApiAdapter.cs");
-        var commandFailure = ReadMember(adapter, "private ControlPlaneCommandResult CommandFailure(ApiException ex)");
-        (string Statuses, string Code)[] expectedMappings =
-        [
-            ("400 or 422", "control_plane_api_validation_failed"),
-            ("401", "control_plane_api_unauthenticated"),
-            ("403", "control_plane_api_forbidden"),
-            ("404", "control_plane_api_not_found"),
-            ("409", "control_plane_api_conflict"),
-            ("429", "control_plane_api_rate_limited"),
-            ("502 or 503 or 504", "control_plane_api_unavailable")
-        ];
+        var adapter = ReadImportedSource("src/Event.ControlPlane.Blazor/Services/FleetControlPlaneApiAdapter.cs");
+        var send = ReadMember(
+            adapter,
+            "private async Task<ControlPlaneResult<TModel>> SendAsync<TResponse, TModel>(");
 
-        foreach (var (statuses, code) in expectedMappings)
-        {
-            await Assert.That(commandFailure).Contains($"{statuses} => (\"{code}\"");
-        }
-
-        await Assert.That(commandFailure).Contains("_ => (\"control_plane_api_failed\"");
-        await Assert.That(commandFailure).Contains("ControlPlaneCommandResult.Failed(message, code, ex.StatusCode)");
+        await Assert.That(send).Contains("catch (Api.ControlPlaneApiException<Api.ProblemDetails> exception)");
+        await Assert.That(send).Contains("ApiFailure<TModel>(exception.StatusCode, exception.Result)");
+        await Assert.That(send).Contains("catch (Api.ControlPlaneApiException exception)");
+        await Assert.That(send).Contains("ApiFailure<TModel>(exception.StatusCode)");
+        await Assert.That(adapter.Split("SendAsync(").Length - 1).IsGreaterThan(30);
     }
 
     [Test]
-    public async Task ApiAdapter_UnexpectedFailuresRemainUnavailableAndCancellationStillEscapes()
+    public async Task ApiAdapter_MapsNonCallerTimeoutsAndOnlyPropagatesCallerCancellation()
     {
-        var adapter = ReadImportedSource("src/Event.ControlPlane.Blazor/Services/ControlPlaneApiAdapter.cs");
-        var unexpectedFailure = ReadMember(adapter, "private ControlPlaneResult<T> UnexpectedFailure<T>(Exception ex)");
+        var adapter = ReadImportedSource("src/Event.ControlPlane.Blazor/Services/FleetControlPlaneApiAdapter.cs");
+        var send = ReadMember(
+            adapter,
+            "private async Task<ControlPlaneResult<TModel>> SendAsync<TResponse, TModel>(");
 
-        await Assert.That(unexpectedFailure).Contains("ControlPlaneResultKind.Unavailable");
-        await Assert.That(unexpectedFailure).Contains("\"control_plane_api_unavailable\"");
-        await Assert.That(adapter).Contains("catch (OperationCanceledException)");
-        await Assert.That(adapter).Contains("throw;");
+        await Assert.That(send).Contains("ControlPlaneResultKind.Unavailable");
+        await Assert.That(send).Contains("\"control_plane_api_unavailable\"");
+        await Assert.That(send).Contains(
+            "catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)");
+        await Assert.That(send.Split(
+            "catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)").Length - 1)
+            .IsEqualTo(1);
+        await Assert.That(send).Contains("throw;");
+        await Assert.That(send).Contains("catch (Exception exception)");
     }
 
     [Test]
@@ -109,31 +106,28 @@ public sealed class ImportedHostSourceBoundaryCharacterizationTests
     }
 
     [Test]
-    public async Task BffComposition_PreservesCookieSessionBearerForwardingAndLogoutBoundary()
+    public async Task BffComposition_UsesPrivateDirectTransportAndPostOnlyLogoutBoundary()
     {
         var program = ReadImportedSource("src/Event.ControlPlane.Blazor/Program.cs");
         var layout = ReadImportedSource(
             "src/Event.ControlPlane.Blazor/Components/Layout/ControlPlaneLayout.razor");
-        var sessionHandler = ReadImportedSource(
-            "src/Event.ControlPlane.Blazor/Services/ControlPlaneBffCookieSessionHandler.cs");
+        var enrichment = ReadImportedSource(
+            "src/Event.ControlPlane.Blazor/Authentication/AdminAuthorityClaimsEnricher.cs");
 
-        await Assert.That(program).Contains("AddEventBffHosting(");
-        await Assert.That(program).Contains("AddEventBffKeycloakAuthentication(");
-        await Assert.That(program).Contains("EventBffHostProfile.ControlPlane");
-        await Assert.That(program).Contains("AddScoped<IEventBffCookieSessionHandler, ControlPlaneBffCookieSessionHandler>()");
-        await Assert.That(program).Contains("AddTransient<EventBffBearerForwardingHandler>()");
-        await Assert.That(program).Contains(".AddHttpMessageHandler<EventBffBearerForwardingHandler>()");
+        await Assert.That(program).Contains("AddControlPlaneAuthentication(");
+        await Assert.That(program).Contains("AddTransient<UserAccessTokenHandler>()");
+        await Assert.That(program).Contains(".AddHttpMessageHandler<UserAccessTokenHandler>()");
         await Assert.That(program.Split("UseCookies = false").Length - 1).IsEqualTo(2);
         await Assert.That(program).Contains("app.UseAuthentication();");
         await Assert.That(program).Contains("app.UseAuthorization();");
-        await Assert.That(program).Contains("app.MapEventBffAuthEndpoints();");
-        await Assert.That(layout).Contains("href=\"/auth/signout\"");
-        await Assert.That(sessionHandler).Contains("IEventBffCookieSessionHandler");
-        await Assert.That(sessionHandler).Contains("OnSigningInAsync(CookieSigningInContext context)");
-        await Assert.That(sessionHandler).Contains("OnTokenRefreshSucceededAsync(");
-        await Assert.That(sessionHandler).Contains("properties?.GetTokenValue(\"access_token\")");
-        await Assert.That(sessionHandler).Contains("new AuthenticationHeaderValue(\"Bearer\", bearerValue)");
-        await Assert.That(sessionHandler).Contains("ReplaceAdminClaims(principal, authority)");
+        await Assert.That(program).Contains("app.MapControlPlaneAuthEndpoints();");
+        await Assert.That(program).DoesNotContain("MapReverseProxy");
+        await Assert.That(layout).Contains("<form method=\"post\" action=\"/auth/signout\"");
+        await Assert.That(layout).Contains("<AntiforgeryToken />");
+        await Assert.That(layout).DoesNotContain("href=\"/auth/signout\"");
+        await Assert.That(enrichment).Contains("properties.GetTokenValue(\"access_token\")");
+        await Assert.That(enrichment).Contains("claim.Type.StartsWith(AdminClaimPrefix");
+        await Assert.That(enrichment).Contains("ReplaceAdminClaims(principal, authority)");
     }
 
     private static string ReadMember(string source, string signature)
@@ -163,6 +157,9 @@ public sealed class ImportedHostSourceBoundaryCharacterizationTests
 
         throw new InvalidOperationException($"Could not read imported member body: {signature}");
     }
+
+    private static string CompactWhitespace(string value) =>
+        string.Concat(value.Where(character => !char.IsWhiteSpace(character)));
 
     private static string ReadImportedSource(string relativePath)
     {
