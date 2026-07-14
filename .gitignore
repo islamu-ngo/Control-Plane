@@ -55,3 +55,8 @@ CodeCoverage/
 *.VisualState.xml
 TestResult.xml
 nunit-*.xml
+
+# oh my openagent
+.omo/
+
+dev/archive/control-plane-blazor-v1/
