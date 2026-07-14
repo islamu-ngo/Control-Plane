@@ -1,0 +1,523 @@
+// ABOUTME: Verifies the closed Event specification, deterministic preview hash, blockers, and approval binding.
+// ABOUTME: Proves provider observation order and secret reference values cannot destabilize or leak through preview JSON.
+
+using Event.ControlPlane.Application.Features.Deployments;
+using Event.ControlPlane.Application.Infrastructure;
+using Event.ControlPlane.Domain.Deployments;
+using Event.ControlPlane.Domain.Infrastructure;
+using Event.ControlPlane.Domain.Onboarding;
+
+namespace Event.ControlPlane.Application.UnitTests;
+
+public sealed class EventDeploymentPreviewTests
+{
+    private static readonly Guid DeploymentId =
+        Guid.Parse("01980b1f-cc00-7000-8000-000000000001");
+    private static readonly DateTimeOffset Now =
+        new(2026, 7, 11, 20, 30, 0, TimeSpan.Zero);
+
+    [Test]
+    public async Task SameSpecificationAndObservation_ProduceSameCanonicalHashes()
+    {
+        var specification = CreateSpecification();
+        var canonicalizer = new DeploymentSpecificationCanonicalizer();
+        var builder = new EventDeploymentPreviewBuilder();
+        var (specificationJson, specificationHash) =
+            canonicalizer.CanonicalizeSpecification(specification);
+        var first = builder.Build(
+            DeploymentId,
+            specification,
+            specificationHash,
+            Observation(reverse: false));
+        var second = builder.Build(
+            DeploymentId,
+            specification,
+            specificationHash,
+            Observation(reverse: true));
+        var firstCanonical = canonicalizer.CanonicalizePreview(first);
+        var secondCanonical = canonicalizer.CanonicalizePreview(second);
+
+        await Assert.That(firstCanonical.Hash).IsEqualTo(secondCanonical.Hash);
+        await Assert.That(firstCanonical.Json).IsEqualTo(secondCanonical.Json);
+        await Assert.That(specificationJson).Contains("secret://database/primary");
+        await Assert.That(firstCanonical.Json).DoesNotContain("secret://database/primary");
+        await Assert.That(first.Steps.Select(step => step.Action))
+            .Contains(DeploymentPreviewAction.Update);
+        await Assert.That(first.Steps.Select(step => step.Action))
+            .Contains(DeploymentPreviewAction.NoOp);
+    }
+
+    [Test]
+    public async Task MissingTargetServer_ProducesBlockedHighRiskPreview()
+    {
+        var specification = CreateSpecification();
+        var canonicalizer = new DeploymentSpecificationCanonicalizer();
+        var (_, specificationHash) = canonicalizer.CanonicalizeSpecification(specification);
+        var preview = new EventDeploymentPreviewBuilder().Build(
+            DeploymentId,
+            specification,
+            specificationHash,
+            new CoolifyDeploymentObservation([], [], [], []));
+
+        await Assert.That(preview.HasBlockedSteps).IsTrue();
+        await Assert.That(preview.OverallRisk).IsEqualTo(DeploymentPreviewRisk.High);
+        await Assert.That(preview.Steps.Any(step =>
+            step.ResourceKind == "server"
+            && step.Action == DeploymentPreviewAction.Blocked)).IsTrue();
+        await Assert.That(preview.Steps.Select(step => step.Action))
+            .Contains(DeploymentPreviewAction.Create);
+    }
+
+    [Test]
+    public async Task ExistingEnvironmentWithoutOwnedStack_CanCreateService()
+    {
+        var specification = CreateSpecification();
+        var canonicalizer = new DeploymentSpecificationCanonicalizer();
+        var (_, specificationHash) = canonicalizer.CanonicalizeSpecification(specification);
+        var preview = new EventDeploymentPreviewBuilder().Build(
+            DeploymentId,
+            specification,
+            specificationHash,
+            new CoolifyDeploymentObservation(
+                [new CoolifyServerSummary(1, "server-uuid", null, true, true)],
+                [new CoolifyProjectSummary(10, "shared-project", null)],
+                [new CoolifyEnvironmentSummary(20, "environment-uuid", "shared-project", "production")],
+                []));
+
+        await Assert.That(preview.Steps.Any(step =>
+            step.ResourceKind == "coolify-service"
+            && step.Action == DeploymentPreviewAction.Create)).IsTrue();
+        await Assert.That(preview.HasBlockedSteps).IsFalse();
+    }
+
+    [Test]
+    public async Task InvalidPlacementAndRawSecret_AreRejectedByDomain()
+    {
+        await Assert.That(() => EventDeploymentSpecification.Create(
+                EventDeploymentMode.SingleTenant,
+                InfrastructurePlacement.DedicatedServer,
+                EventReleaseChannel.Stable,
+                "1.2.3",
+                EventDomainSettings.Create(
+                    new Uri("https://events.example.test"),
+                    "*.events.example.test",
+                    "admin.events.example.test"),
+                "server-uuid",
+                "caller-selected-project",
+                EventResourceProfile.Standard,
+                EventIdentitySettings.Create(
+                    EventKeycloakMode.External,
+                    new Uri("https://identity.example.test"),
+                    "ISLAMU"),
+                EventStorageSettings.Create(EventStorageMode.LocalPersistent, null),
+                EventEmailSettings.Create(EventEmailMode.Disabled, null, null),
+                EventBackupProfile.Standard7Days,
+                CreateSecretReferences()))
+            .Throws<ArgumentException>();
+        await Assert.That(() => EventSecretReferences.Create(
+                "plaintext-password",
+                "secret://setup/token",
+                "secret://keycloak/client",
+                null,
+                null,
+                null,
+                null,
+                null))
+            .Throws<ArgumentException>();
+    }
+
+    [Test]
+    public async Task DedicatedInstance_DefaultsToSingleTenant()
+    {
+        var selection = ClientFulfillmentSelection.ForDedicatedInstance(
+            InfrastructurePlacement.DedicatedServer);
+
+        await Assert.That(selection.FulfillmentMode)
+            .IsEqualTo(ClientFulfillmentMode.DedicatedInstance);
+        await Assert.That(selection.EventDeploymentMode)
+            .IsEqualTo(EventDeploymentMode.SingleTenant);
+        await Assert.That(selection.InfrastructurePlacement)
+            .IsEqualTo(InfrastructurePlacement.DedicatedServer);
+        await Assert.That(selection.TargetManagedInstanceId).IsNull();
+    }
+
+    [Test]
+    public async Task TenantInExistingMultiTenantInstance_IsAllowed()
+    {
+        var targetInstanceId = Guid.Parse("01980b1f-cc00-7000-8000-000000000004");
+        var selection = ClientFulfillmentSelection.ForTenantInExistingInstance(
+            targetInstanceId,
+            EventDeploymentMode.MultiTenant);
+
+        await Assert.That(selection.FulfillmentMode)
+            .IsEqualTo(ClientFulfillmentMode.TenantInExistingInstance);
+        await Assert.That(selection.InfrastructurePlacement).IsNull();
+        await Assert.That(selection.TargetManagedInstanceId).IsEqualTo(targetInstanceId);
+    }
+
+    [Test]
+    public async Task TenantInExistingSingleTenantInstance_IsRejected()
+    {
+        await Assert.That(() => ClientFulfillmentSelection.ForTenantInExistingInstance(
+                Guid.Parse("01980b1f-cc00-7000-8000-000000000005"),
+                EventDeploymentMode.SingleTenant))
+            .Throws<ArgumentException>();
+    }
+
+    [Test]
+    public async Task TenantInExistingInstance_WithInfrastructurePlacement_IsRejected()
+    {
+        await Assert.That(() => ClientFulfillmentSelection.Create(
+                ClientFulfillmentMode.TenantInExistingInstance,
+                EventDeploymentMode.MultiTenant,
+                InfrastructurePlacement.ExistingManagedResources,
+                Guid.Parse("01980b1f-cc00-7000-8000-000000000006")))
+            .Throws<ArgumentException>();
+    }
+
+    [Test]
+    public async Task DedicatedOnboardingOrder_CompletesWithManagedInstance()
+    {
+        var order = CreateOnboardingOrder(ClientFulfillmentSelection.ForDedicatedInstance(
+            InfrastructurePlacement.DedicatedServer));
+        order.MarkPreviewed(Now.AddMinutes(1));
+        order.AwaitApproval(Now.AddMinutes(2));
+        order.Approve(Now.AddMinutes(3));
+        order.StartExecution(
+            Guid.Parse("01980b1f-cc00-7000-8000-000000000010"),
+            Now.AddMinutes(4));
+        order.WaitForProvider(Now.AddMinutes(5));
+        order.WaitForEventRegistration(Now.AddMinutes(6));
+        var instanceId = Guid.Parse("01980b1f-cc00-7000-8000-000000000011");
+        order.CompleteWithManagedInstance(instanceId, Now.AddMinutes(7));
+
+        await Assert.That(order.State).IsEqualTo(ClientOnboardingOrderState.Completed);
+        await Assert.That(order.ResultManagedInstanceId).IsEqualTo(instanceId);
+        await Assert.That(order.ResultManagedTenantBindingId).IsNull();
+        await Assert.That(order.CompletedAt).IsEqualTo(Now.AddMinutes(7));
+    }
+
+    [Test]
+    public async Task TenantOnboardingOrder_CompletesOnlyWithTenantBinding()
+    {
+        var order = CreateOnboardingOrder(ClientFulfillmentSelection.ForTenantInExistingInstance(
+            Guid.Parse("01980b1f-cc00-7000-8000-000000000012"),
+            EventDeploymentMode.MultiTenant));
+        order.MarkPreviewed(Now.AddMinutes(1));
+        order.AwaitApproval(Now.AddMinutes(2));
+        order.Approve(Now.AddMinutes(3));
+        order.StartExecution(
+            Guid.Parse("01980b1f-cc00-7000-8000-000000000013"),
+            Now.AddMinutes(4));
+        order.WaitForTenantProvisioning(Now.AddMinutes(5));
+
+        await Assert.That(() => order.CompleteWithManagedInstance(
+                Guid.Parse("01980b1f-cc00-7000-8000-000000000014"),
+                Now.AddMinutes(6)))
+            .Throws<InvalidOperationException>();
+
+        var bindingId = Guid.Parse("01980b1f-cc00-7000-8000-000000000015");
+        order.CompleteWithTenantBinding(bindingId, Now.AddMinutes(6));
+        await Assert.That(order.ResultManagedTenantBindingId).IsEqualTo(bindingId);
+        await Assert.That(order.ResultManagedInstanceId).IsNull();
+    }
+
+    [Test]
+    public async Task ManagedTenantBinding_TracksFreshnessAndTerminalRevocation()
+    {
+        var binding = ManagedTenantBinding.Create(
+            Guid.Parse("01980b1f-cc00-7000-8000-000000000016"),
+            Guid.Parse("01980b1f-cc00-7000-8000-000000000017"),
+            Guid.Parse("01980b1f-cc00-7000-8000-000000000018"),
+            Guid.Parse("01980b1f-cc00-7000-8000-000000000019"),
+            Guid.Parse("01980b1f-cc00-7000-8000-000000000020"),
+            "customer-community",
+            Guid.Parse("01980b1f-cc00-7000-8000-000000000021"),
+            Now);
+        binding.RecordObservation(ManagedTenantBindingStatus.Unavailable, Now.AddMinutes(1));
+        binding.RecordObservation(ManagedTenantBindingStatus.Active, Now.AddMinutes(2));
+        binding.Revoke(Now.AddMinutes(3));
+
+        await Assert.That(binding.Status).IsEqualTo(ManagedTenantBindingStatus.Revoked);
+        await Assert.That(binding.LastObservedAt).IsEqualTo(Now.AddMinutes(3));
+        await Assert.That(() => binding.RecordObservation(
+                ManagedTenantBindingStatus.Active,
+                Now.AddMinutes(4)))
+            .Throws<InvalidOperationException>();
+    }
+
+    [Test]
+    public async Task DedicatedCustomerProfile_DefaultsToSingleTenantAndUsesClosedChoices()
+    {
+        var profile = CustomerProvisioningProfile.ForDedicatedInstance(
+            InfrastructurePlacement.DedicatedServer,
+            EventReleaseChannel.Stable,
+            "1.2.3",
+            EventResourceProfile.Standard,
+            EventKeycloakMode.External,
+            EventAuthorizationMode.Local,
+            CustomerProvisioningStorageMode.LocalPersistent,
+            EventEmailMode.Disabled,
+            EventBackupProfile.Standard7Days,
+            CreateProfileSecretReferences(),
+            EventDomainSettings.Create(
+                new Uri("https://customer.example"),
+                "customer.example",
+                "admin.customer.example"),
+            [EventModulePolicy.Create("events.core")]);
+
+        await Assert.That(profile.FulfillmentMode)
+            .IsEqualTo(ClientFulfillmentMode.DedicatedInstance);
+        await Assert.That(profile.EventDeploymentMode).IsEqualTo(EventDeploymentMode.SingleTenant);
+        await Assert.That(profile.InfrastructurePlacement)
+            .IsEqualTo(InfrastructurePlacement.DedicatedServer);
+        await Assert.That(profile.Secrets!.DatabaseCredentials)
+            .IsEqualTo("secret://database/primary");
+    }
+
+    [Test]
+    public async Task TenantCustomerProfile_InheritsTargetDeploymentSettings()
+    {
+        var profile = CustomerProvisioningProfile.ForTenantInExistingInstance(
+            100,
+            CreateTenantDefaults(),
+            [EventModulePolicy.Create("events.core")]);
+
+        await Assert.That(profile.FulfillmentMode)
+            .IsEqualTo(ClientFulfillmentMode.TenantInExistingInstance);
+        await Assert.That(profile.EventDeploymentMode).IsEqualTo(EventDeploymentMode.MultiTenant);
+        await Assert.That(profile.InfrastructurePlacement).IsNull();
+        await Assert.That(profile.EventVersion).IsNull();
+        await Assert.That(profile.Secrets).IsNull();
+    }
+
+    [Test]
+    public async Task CustomerProfileRevision_ApprovalIsHashBound()
+    {
+        var revision = CustomerProvisioningProfileRevision.CreateDraft(
+            Guid.Parse("01980b1f-cc00-7000-8000-000000000022"),
+            Guid.Parse("01980b1f-cc00-7000-8000-000000000023"),
+            Guid.Parse("01980b1f-cc00-7000-8000-000000000024"),
+            1,
+            CustomerProvisioningProfile.ForTenantInExistingInstance(
+                100,
+                CreateTenantDefaults(),
+                [EventModulePolicy.Create("events.core")]),
+            "operator-123",
+            Now);
+        var profileHash = revision.ProfileHash;
+
+        await Assert.That(() => revision.Approve(
+                "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "approver-123",
+                Now.AddMinutes(1)))
+            .Throws<InvalidOperationException>();
+        revision.Approve(profileHash, "approver-123", Now.AddMinutes(1));
+        revision.Approve(profileHash, "approver-123", Now.AddMinutes(2));
+
+        await Assert.That(revision.Status)
+            .IsEqualTo(CustomerProvisioningProfileRevisionStatus.Approved);
+        await Assert.That(revision.ApprovedAt).IsEqualTo(Now.AddMinutes(1));
+        await Assert.That(revision.ApprovedByActorId).IsEqualTo("approver-123");
+    }
+
+    [Test]
+    public async Task ManagedInstanceProviderBinding_HasTypedRoleAndImmutableIdentity()
+    {
+        var connectionId = Guid.Parse("01980b1f-cc00-7000-8000-000000000026");
+        var binding = ManagedInstanceProviderResourceBinding.Create(
+            Guid.Parse("01980b1f-cc00-7000-8000-000000000025"),
+            Guid.Parse("01980b1f-cc00-7000-8000-000000000027"),
+            connectionId,
+            ManagedInstanceProviderResourceKind.Server,
+            ManagedInstanceProviderResourceRole.Placement,
+            "coolify-server-uuid",
+            ProviderResourceOwnership.PreExisting,
+            null,
+            Now);
+        binding.ConfirmObservation(connectionId, "coolify-server-uuid", Now.AddMinutes(1));
+
+        await Assert.That(binding.CanMutate).IsFalse();
+        await Assert.That(binding.LastObservedAt).IsEqualTo(Now.AddMinutes(1));
+        await Assert.That(() => binding.ConfirmObservation(
+                connectionId,
+                "different-server",
+                Now.AddMinutes(2)))
+            .Throws<InvalidOperationException>();
+        await Assert.That(() => ManagedInstanceProviderResourceBinding.Create(
+                Guid.Parse("01980b1f-cc00-7000-8000-000000000028"),
+                Guid.Parse("01980b1f-cc00-7000-8000-000000000029"),
+                connectionId,
+                ManagedInstanceProviderResourceKind.Service,
+                ManagedInstanceProviderResourceRole.Placement,
+                "coolify-service-uuid",
+                ProviderResourceOwnership.PreExisting,
+                null,
+                Now))
+            .Throws<ArgumentException>();
+    }
+
+    [Test]
+    public async Task RevisionApproval_IsHashBoundAndBlockedPreviewsCannotApprove()
+    {
+        const string specificationHash =
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        const string previewHash =
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        var allowed = EventDeploymentRevision.CreateDraft(
+            Guid.Parse("01980b1f-cc00-7000-8000-000000000002"),
+            DeploymentId,
+            1,
+            "{}",
+            specificationHash,
+            "{}",
+            previewHash,
+            false,
+            Now);
+        allowed.Approve(specificationHash, previewHash, Now.AddMinutes(1));
+        allowed.Approve(specificationHash, previewHash, Now.AddMinutes(2));
+        var blocked = EventDeploymentRevision.CreateDraft(
+            Guid.Parse("01980b1f-cc00-7000-8000-000000000003"),
+            DeploymentId,
+            2,
+            "{}",
+            specificationHash,
+            "{}",
+            previewHash,
+            true,
+            Now);
+
+        await Assert.That(allowed.Status).IsEqualTo(EventDeploymentRevisionStatus.Approved);
+        await Assert.That(allowed.ApprovedAt).IsEqualTo(Now.AddMinutes(1));
+        await Assert.That(() => blocked.Approve(specificationHash, previewHash, Now.AddMinutes(1)))
+            .Throws<InvalidOperationException>();
+        await Assert.That(() => allowed.Approve(
+                specificationHash,
+                "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                Now.AddMinutes(3)))
+            .Throws<InvalidOperationException>();
+    }
+
+    private static EventDeploymentSpecification CreateSpecification() =>
+        EventDeploymentSpecification.Create(
+            EventDeploymentMode.SingleTenant,
+            InfrastructurePlacement.ExistingManagedResources,
+            EventReleaseChannel.Stable,
+            "1.2.3",
+            EventDomainSettings.Create(
+                new Uri("https://events.example.test"),
+                "*.events.example.test",
+                "admin.events.example.test"),
+            "server-uuid",
+            "shared-project",
+            EventResourceProfile.Standard,
+            EventIdentitySettings.Create(
+                EventKeycloakMode.External,
+                new Uri("https://identity.example.test"),
+                "ISLAMU"),
+            EventStorageSettings.Create(EventStorageMode.LocalPersistent, null),
+            EventEmailSettings.Create(EventEmailMode.Disabled, null, null),
+            EventBackupProfile.Standard7Days,
+            CreateSecretReferences());
+
+    private static EventSecretReferences CreateSecretReferences() =>
+        EventSecretReferences.Create(
+            "secret://database/primary",
+            "secret://setup/token",
+            "secret://keycloak/client",
+            null,
+            null,
+            null,
+            null,
+            null);
+
+    private static CustomerProvisioningSecretReferences CreateProfileSecretReferences() =>
+        CustomerProvisioningSecretReferences.Create(
+            "secret://database/primary",
+            "secret://setup/token",
+            "secret://keycloak/client",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
+
+    private static EventTenantProvisioningDefaults CreateTenantDefaults() =>
+        EventTenantProvisioningDefaults.Create(
+            "community",
+            Guid.Parse("01980b1f-cc00-7000-8000-000000000030"),
+            [EventTenantQuotaPolicy.Create("events.maximum", 10, 20)],
+            "customer",
+            "customer.example.test",
+            "Customer",
+            new Uri("https://assets.example.test/logo.png"),
+            null,
+            null,
+            [Domain.Onboarding.EventTenantInitialSetting.Create(
+                "appearance.language",
+                EventTenantSettingValueKind.String,
+                "en")]);
+
+    private static ClientOnboardingOrder CreateOnboardingOrder(
+        ClientFulfillmentSelection fulfillment) =>
+        ClientOnboardingOrder.Create(
+            Guid.Parse("01980b1f-cc00-7000-8000-000000000007"),
+            Guid.Parse("01980b1f-cc00-7000-8000-000000000008"),
+            Guid.Parse("01980b1f-cc00-7000-8000-000000000009"),
+            "partner-portal",
+            "order-123",
+            fulfillment,
+            Guid.Parse("01980b1f-cc00-7000-8000-00000000000a"),
+            fulfillment.FulfillmentMode == ClientFulfillmentMode.TenantInExistingInstance
+                ? new ClientOnboardingExecutionBinding(
+                    Guid.Parse("01980b1f-cc00-7000-8000-00000000000b"),
+                    new string('a', 64),
+                    new string('b', 64),
+                    new string('c', 64))
+                : new ClientOnboardingExecutionBinding(
+                    Guid.Parse("01980b1f-cc00-7000-8000-00000000000b"),
+                    new string('a', 64),
+                    new string('b', 64),
+                    new string('c', 64),
+                    Guid.Parse("01980b1f-cc00-7000-8000-00000000000c"),
+                    Guid.Parse("01980b1f-cc00-7000-8000-00000000000d"),
+                    1,
+                    new string('d', 64),
+                    new string('e', 64)),
+            null,
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "operator-123",
+            Now);
+
+    private static CoolifyDeploymentObservation Observation(bool reverse)
+    {
+        CoolifyServerSummary[] servers =
+        [
+            new(1, "server-uuid", "ignored-display-name", true, true),
+            new(2, "other-server", "other", true, true)
+        ];
+        CoolifyServiceSummary[] services =
+        [
+            new(
+                30,
+                "service-ui",
+                "event-01980b1fcc0070008000000000000001-stack",
+                20,
+                1,
+                "docker-compose"),
+            new(31, "unrelated", "unrelated", 20, 1, "docker-compose")
+        ];
+        if (reverse)
+        {
+            Array.Reverse(servers);
+            Array.Reverse(services);
+        }
+
+        return new CoolifyDeploymentObservation(
+            servers,
+            [new CoolifyProjectSummary(10, "shared-project", "Shared")],
+            [new CoolifyEnvironmentSummary(20, "environment-uuid", "shared-project", "production")],
+            services);
+    }
+}
