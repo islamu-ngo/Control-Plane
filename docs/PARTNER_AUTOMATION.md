@@ -1,9 +1,9 @@
-<!-- ABOUTME: Documents the private partner-machine customer onboarding and signed callback contract. -->
-<!-- ABOUTME: Gives redacted client-credentials, idempotency, polling, signature, replay, and recovery examples. -->
+<!-- ABOUTME: Documents private partner-machine onboarding and Svix webhook management. -->
+<!-- ABOUTME: Gives redacted client-credentials, portal, idempotency, polling, replay, and recovery examples. -->
 
 # Partner Automation
 
-This API is for a partner's server-side marketing, ERP, or provisioning service. It is not a browser API. Keep the Keycloak client secret and callback signing secret in the partner application's secret manager.
+This API is for a partner's server-side marketing, ERP, or provisioning service. It is not a browser API. Keep the Keycloak client secret in the partner application's secret manager. The Control Plane never returns its Svix API token or stores partner webhook endpoints and signing secrets.
 
 ## Client credentials
 
@@ -21,23 +21,17 @@ TOKEN="$(curl --fail --silent --show-error \
 
 The API validates issuer, audience, allowlisted `azp`, machine actor kind, exact scope, and partner binding. A human token, Event directional credential, or Coolify token cannot substitute for this token.
 
-## Callback subscription
+## Webhook management
 
-Create one customer-scoped HTTPS callback subscription. Private, loopback, link-local, local-name, redirected, or oversized endpoints are rejected. The response returns `signingSecret` exactly once; an idempotent replay returns `signingSecret: null` and `secretReturned: false`.
+Request short-lived, owner-scoped Svix App Portal access from the partner service. The Control Plane creates or reuses one opaque Svix application mapping for the authenticated partner and returns only an HTTPS portal URL plus its expiry. The response is `no-store`, expires after 15 minutes, and grants only base viewing plus endpoint and endpoint-secret management. It contains no Svix API token.
 
 ```bash
 curl --fail-with-body \
-  --request POST "${CONTROL_PLANE_URL}/api/callback-subscriptions" \
-  --header "Authorization: Bearer ${TOKEN}" \
-  --header 'Content-Type: application/json' \
-  --header 'Idempotency-Key: erp-callback-customer-42-v1' \
-  --data '{
-    "customerAccountId": "01980000-0000-7000-8000-000000000042",
-    "endpoint": "https://erp.partner.example/integrations/islamu-event"
-  }'
+  --request POST "${CONTROL_PLANE_URL}/api/webhooks/portal-access" \
+  --header "Authorization: Bearer ${TOKEN}"
 ```
 
-Persist `subscription.id`, `subscription.signingKeyId`, `subscription.signingKeyVersion`, and the one-time secret. Do not log the response body. Rotate with `POST /api/callback-subscriptions/{id}/rotate`; the new secret is also returned once. Revoke with `POST /api/callback-subscriptions/{id}/revoke`. Both writes require a new `Idempotency-Key`. Rotation and revocation are audited and invalidate the prior protected secret reference.
+Open the returned URL only in the intended partner administrator's browser, complete endpoint and signing-secret management in Svix, and discard the URL at expiry. Do not persist or proxy it. There is no Control Plane endpoint, secret-rotation, or secret-revocation API; Svix owns those lifecycle operations.
 
 ## Customer and order
 
@@ -71,8 +65,7 @@ The exact approved profile revision and hash come from the operator-managed cust
   "eventDeploymentMode": "singleTenant",
   "infrastructurePlacement": "dedicatedServer",
   "targetManagedInstanceId": null,
-  "dedicatedDeploymentId": "01980000-0000-7000-8000-000000000072",
-  "callbackSubscriptionId": "01980000-0000-7000-8000-000000000052"
+  "dedicatedDeploymentId": "01980000-0000-7000-8000-000000000072"
 }
 ```
 
@@ -89,7 +82,6 @@ The exact approved profile revision and hash come from the operator-managed cust
   "eventDeploymentMode": "multiTenant",
   "infrastructurePlacement": null,
   "targetManagedInstanceId": "01980000-0000-7000-8000-000000000062",
-  "callbackSubscriptionId": "01980000-0000-7000-8000-000000000052",
   "tenant": {
     "tenantName": "Redacted Customer Community",
     "tenantSlug": "redacted-customer",
@@ -110,54 +102,20 @@ First send the body to `POST /api/client-onboarding/preview`; use a stable `Idem
 
 Dedicated partner onboarding is limited to `DedicatedInstance` plus `SingleTenant`. The preview receipt binds the exact profile and request hashes, deployment and revision IDs, specification and deployment-preview hashes, infrastructure connection capability snapshot hash, and target server evidence. Approval and execution revalidate that entire binding before any provider effect. A changed profile, desired state, approved revision, target, capability snapshot, or request returns `409 Conflict`; the machine caller cannot amend provider intent through onboarding.
 
-Create returns `202 Accepted` with order, event, operation, callback-delivery, and state-derived HAL links. Dedicated execution first creates a pending managed-instance identity, then schedules the existing typed Coolify deployment runner. Status progresses through `WaitingForProvider` and `WaitingForEventRegistration`; completion occurs only after exact Event registration, healthy status, compatible version/API postflight, and durable server/project/environment/service bindings. The completed resource exposes `managed-instance` and `event-instance-admin-entry` links. Follow `_links`; do not infer an action from local roles or state guesses.
+Create returns `202 Accepted` with order, event, operation, and state-derived HAL links. Dedicated execution first creates a pending managed-instance identity, then schedules the existing typed Coolify deployment runner. Status progresses through `WaitingForProvider` and `WaitingForEventRegistration`; completion occurs only after exact Event registration, healthy status, compatible version/API postflight, and durable server/project/environment/service bindings. The completed resource exposes `managed-instance` and `event-instance-admin-entry` links. Follow `_links`; do not infer an action from local roles or state guesses.
 
-Poll `GET /api/client-onboarding/{id}`, `/events`, `/operation`, and `/callback-deliveries` when needed. A dead-letter link appears on the order only after a delivery is dead-lettered.
+Poll `GET /api/client-onboarding/{id}`, `/events`, and `/operation` when needed. Custom subscription and delivery-read resources are absent; delivery status and endpoint management belong to Svix.
 
-## Callback envelope
+## Webhook envelope and verification
 
-Each attempt is one HTTPS `POST` with `Content-Type: application/json` and these headers:
+The exact ten event types, minimal versioned JSON envelope, additive compatibility rule, and forbidden fields are defined in [`WEBHOOK_EVENTS.md`](WEBHOOK_EVENTS.md). Svix signs each delivery using the endpoint secret managed through App Portal. Verify deliveries with the current Svix verification library and the endpoint secret; do not implement or infer a Control Plane signing format.
 
-```text
-X-Control-Plane-Schema-Version: 1
-X-Control-Plane-Key-Id: <uuidv7>
-X-Control-Plane-Key-Version: <positive integer>
-X-Control-Plane-Event-Id: <stable uuidv7>
-X-Control-Plane-Timestamp: <Unix seconds for this attempt>
-X-Control-Plane-Signature: v1=<lowercase HMAC-SHA256 hex>
-```
-
-The bounded body contains only schema/event/delivery/subscription/order/customer IDs, lifecycle state, relative Control Plane status URLs, correlation ID, and occurrence time. It contains no raw onboarding request/profile, provider or Event credentials, customer name/contact data, or signing secret.
-
-Construct the signed bytes exactly as UTF-8:
-
-```text
-schemaVersion + "\n" +
-keyId-as-lowercase-D-guid + "\n" +
-keyVersion + "\n" +
-eventId-as-lowercase-D-guid + "\n" +
-timestamp + "\n" +
-exact-request-body-bytes
-```
-
-Minimal C# verification:
-
-```csharp
-using System.Security.Cryptography;
-using System.Text;
-
-string canonical = $"{schemaVersion}\n{keyId:D}\n{keyVersion}\n{eventId:D}\n{timestamp}\n{body}";
-byte[] expected = HMACSHA256.HashData(
-    Encoding.UTF8.GetBytes(signingSecret),
-    Encoding.UTF8.GetBytes(canonical));
-byte[] supplied = Convert.FromHexString(signatureHeader[3..]); // remove "v1="
-bool valid = CryptographicOperations.FixedTimeEquals(expected, supplied);
-```
-
-Before accepting the event, require the expected schema/key version, compare the signature in fixed time, reject timestamps outside the partner's bounded clock-skew window, and atomically insert `X-Control-Plane-Event-Id` into a durable replay store. If the event ID already exists, return `2xx` without repeating the business effect. Keep replay IDs for at least the integration's maximum recovery window; 24 hours is the minimum recommended retention.
+Atomically insert the envelope `eventId` into a durable replay store before applying the business effect. If the event ID already exists, return `2xx` without repeating the effect. The same UUID and canonical bytes are reused across retries and ambiguous-acceptance reconciliation.
 
 ## Retry and dead letter
 
 Delivery is at least once. A crash after the partner accepted a callback but before the Control Plane committed success can cause a duplicate with the same event ID. That is why recipient replay protection is mandatory.
 
-Any `2xx` response with at most 4 KiB of body completes delivery. HTTP `408`, `429`, `5xx`, timeout, and transport failures retry with bounded exponential delay. Redirects, other `4xx`, private-address resolution, inactive subscriptions, and oversized responses are terminal. After five attempts a transient failure becomes `DeadLettered` and remains visible through the delivery status endpoints; it is never silently deleted.
+Svix owns endpoint delivery attempts and signing. The Control Plane owns only durable publication intent and provider acceptance evidence: transient provider outage schedules bounded publication retry, ambiguous acceptance reconciles the same event identity before an identical retry, and unresolved ambiguity reaches a durable operator-visible dead letter. See [`SVIX_RECONCILIATION.md`](SVIX_RECONCILIATION.md).
+
+Operators follow [`SVIX_WEBHOOK_OPERATIONS.md`](SVIX_WEBHOOK_OPERATIONS.md) for activation, protected-token rotation, monitoring, outage recovery, and evidence-preserving rollback.

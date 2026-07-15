@@ -23,24 +23,57 @@ The private API schema and both checked NSwag clients are generated only from re
 ## Keycloak bootstrap boundary
 
 - The public Event realm export must remain free of private Control Plane clients, roles, scopes, mappers, and secrets.
+- The API, BFF, and partner client IDs are fixed protocol identifiers rather than operator-configurable deployment values. API and Blazor reject missing, noncanonical, mixed-realm, or incomplete identity configuration during startup before discovery or any other network request, including in Development.
 - `docker/keycloak/provision-control-plane-client.sh` runs as an ephemeral pre-deploy job against an existing realm. Optional standalone use may no-op when `KEYCLOAK_CONTROL_PLANE_CLIENT_SECRET` is absent; production sets `KEYCLOAK_CONTROL_PLANE_PROVISIONING_REQUIRED=true` and rejects empty or known sample credentials before authentication.
 - Bootstrap admin credentials are job-scoped only. The provisioner stores the short-lived Admin CLI session in a mode-`0700` temporary directory and removes it on exit; API and Blazor containers never receive those credentials.
 - The BFF client secret is written through a mode-`0600` temporary JSON patch, never printed or read back, and remains deployment-owned. `.env` files are excluded from Docker build contexts.
-- Partner automation uses a different confidential Keycloak service-account client and secret. Reconciliation removes every inherited default/optional scope association from this client and attaches only the four private onboarding/customer scopes. Its access tokens require the Control Plane API audience, an allowlisted `azp`, one explicit endpoint scope, and a provisioned UUIDv7 `partner_account_id` claim; human/public clients are not normalized by this step.
+- The human client is confidential Authorization Code with S256 PKCE, has direct grants disabled, and receives only `openid`, `profile`, `email`, `control-plane.roles`, and `control-plane.operator` after inherited scope removal. Partner automation uses a different confidential service-account client and secret; its inherited scopes are likewise removed before attaching only the four private onboarding/customer scopes. Partner access tokens require the Control Plane API audience, the exact partner `azp`, one explicit endpoint scope, and a provisioned UUIDv7 `partner_account_id` claim.
+- The BFF client has one explicit Keycloak `oidc-sub-mapper` so identity and access tokens carry the same stable human subject. Human identity accepts only `sub` or its framework-mapped NameIdentifier; `sid` is session state and is never an operator identity fallback.
 - Human and partner-machine JWT handlers and policies are disjoint. A machine token cannot satisfy human operator authority, and a human token cannot satisfy partner automation authority even if claims are mistakenly over-granted.
 - Registration challenge authentication is a separate `X-Registration-Challenge` header accepted only by the exact dedicated registration endpoint. It is not a bearer-token substitute.
 - Event directional credentials and Coolify tokens remain separate outbound connector credentials; neither is accepted as partner automation authentication.
 - The provisioner creates or merges only named private resources. It never imports, deletes, or recreates a realm and never grants `control-plane-operator` to a user.
 - Production callback and logout URLs are derived from one exact HTTPS `KEYCLOAK_CONTROL_PLANE_PUBLIC_URL`; HTTP requires an explicit local-development override, while wildcard origins, embedded credentials, query strings, and fragments are rejected.
 
-## Partner callback boundary
+## Private operator authority boundary
 
-- Callback subscriptions are bound to one exact partner and customer. Onboarding creation rejects foreign, revoked, or missing subscriptions before persistence.
-- Signing secrets are generated server-side, returned only on the acquired create/rotate response, and stored only through a callback-purpose ASP.NET Core Data Protection reference. Idempotency records, audit, logs, database rows, status reads, OpenAPI, and callback payloads contain no plaintext secret.
-- Endpoints must be bounded clean HTTPS URLs. Creation resolves DNS and rejects any private address; delivery resolves again inside a no-proxy `SocketsHttpHandler` connection callback to resist DNS rebinding. Redirects and cookies are disabled.
-- Each canonical payload is HMAC-SHA256 signed with schema, key ID/version, stable event ID, and attempt timestamp headers. Recipients must use fixed-time comparison, timestamp bounds, and a durable event-ID replay store because delivery is at least once.
-- Payloads contain only UUIDs, lifecycle state, relative Control Plane status URLs, correlation ID, and occurrence time. Provider/Event credentials, raw profiles/requests, PII, and secret references are forbidden.
-- Callback delivery is claimed by an exact bounded worker owner using PostgreSQL `xmin` concurrency and an expiring lease. HTTP runs outside database transactions; terminal dead letters remain queryable and auditable.
+- Keycloak provides identity, MFA, tokens, and coarse `control-plane-operator` admission only. First observation creates a subject-bound private `Pending` account; Pending callers can read only their own enrollment and have no product authority.
+- Private account status and typed role rows are authoritative. Owner and Administrator have ordinary product administration, OperationsEngineer is limited to deployment/instance/operation/reconciliation work and cannot issue credentials or administer operators, Auditor is query-only, and SupportEngineer additionally requires an active subject-bound scoped support grant for the exact supported action.
+- Operator enrollment reads use a dedicated Pending-or-Active policy. All ordinary human routes remain Active-only, while operator administration additionally requires an active private Owner in the Application authorization layer; Administrator cannot mutate Owner or break-glass authority.
+- Every status or role mutation validates the caller and target again inside one transaction, locks the closed initialization singleton, checks the expected monotonic revision, and relies on PostgreSQL `xmin` for the final write. Disabling or removing Owner from the last active Owner fails closed.
+- HAL operator actions are materialized only from Application-approved actions. Missing links are authoritative; browser or other clients must not infer operator mutations from token claims, local role checks, or lifecycle state.
+
+## First-owner initialization boundary
+
+- Initialization begins only after the normal Keycloak login and coarse `control-plane-operator` admission create a private Pending operator. The deployment secret is proof of deployment control, not identity, MFA, a password, or an alternate login.
+- The API encrypts the configured deployment secret into the existing protected credential volume on first use. PostgreSQL contains only a random proof's SHA-256 hash, exact Keycloak subject, ten-minute expiry, and optional consumption time; plaintext proof exists only in bounded server memory and the subject-bound encrypted BFF ticket.
+- The authenticated, antiforgery-protected BFF accepts the deployment secret, obtains the proof server-to-server, and later submits that proof server-to-server. The browser receives neither the proof nor API access/refresh tokens.
+- Proof consumption, Pending-to-Active Owner activation, and initialization closure commit in one transaction while holding the singleton initialization row lock. Same-Owner replay is idempotent; every other replay, expired/consumed proof, or subject mismatch fails closed.
+- The deployment secret may rotate only while initialization is open, only after constant-time verification of the current value, and only for the exact Pending subject. Closure permanently removes all setup HAL actions and no runtime API can reopen initialization.
+- MFA enrollment, challenge policy, credential recovery, and session revocation remain Keycloak responsibilities. Initialization cannot satisfy or bypass those controls.
+
+## Offline final-Owner recovery boundary
+
+- Recovery of the final Owner is intentionally absent from HTTP, BFF, setup, and ordinary runtime paths. Only the `Event.ControlPlane.Maintenance recover-last-owner` executable can request it.
+- Every API replica holds a shared PostgreSQL advisory lease for its process lifetime; recovery requires the matching exclusive lease and therefore fails before mutation while any API replica is running. API startup likewise fails while recovery owns exclusivity.
+- Recovery accepts only an existing operator UUIDv7 and expected positive revision, locks the permanently closed initialization singleton, refuses while any active Owner exists, and mutates the operator plus immutable evidence in one transaction. Evidence contains the locally derived OS actor, target, revisions, status, outcome, and correlation only; it excludes Keycloak subjects, credentials, and arbitrary operator text.
+
+## Cerbos authorization boundary
+
+- The closed Application catalog owns resource/action/classification names; typed owner-scoped contributors supply only persisted facts. Domain invariants, transaction locks, revisions, and not-found owner checks execute independently of policy and cannot be weakened by an allow decision.
+- Private account roles and projected support grants become bounded Cerbos principal attributes. Keycloak roles provide coarse admission only and are never fine-grained policy input or a provider-outage fallback.
+- The immutable repository policy bundle is the only fine-grained decision source. Every request and HAL mutation uses the same catalog action through the sole official SDK adapter; no local engine, policy editor, mutable watcher, alternate store, or allow cache exists.
+- Missing or wrong-owner resources return `404` before policy, policy denial returns `403`, and unavailable, incomplete, or wrong-version decisions return stable `503 authorization_service_unavailable`. Provider failure removes mutation links and never permits a request.
+- Bundle changes follow [`CERBOS_POLICY_CONTRIBUTING.md`](CERBOS_POLICY_CONTRIBUTING.md). Compile/tests, catalog coverage, typed fact coverage, and real-provider parity are required before activation; readiness verifies the exact expected/loaded version without exposing policy bodies, endpoints, attributes, or exceptions.
+
+## Svix webhook boundary
+
+- The Control Plane owns the approved event catalog, exact canonical bytes, stable UUIDv7 event identity, durable publication state, and bounded evidence. Svix exclusively owns endpoint URLs, endpoint signing secrets, delivery attempts, and recipient delivery.
+- The Svix API token is initialized once into purpose-isolated Data Protection ciphertext and used only by the sole hardened Infrastructure adapter. It is absent from PostgreSQL, generated contracts, portal responses, browser storage, health output, logs, and support artifacts.
+- Partners receive only a 15-minute owner-scoped `no-store` App Portal URL with explicit endpoint-management capabilities. Endpoint secrets are created and rotated inside Svix and never pass through Control Plane application state.
+- Exact canonical bytes, event UUID, and deterministic idempotency key are preserved through retry and ambiguous-acceptance reconciliation. Recipients use the Svix verification library and a durable event-ID replay store because delivery is at least once.
+- Payloads contain only the bounded schema in [`WEBHOOK_EVENTS.md`](WEBHOOK_EVENTS.md). Provider/Event credentials, raw profiles/requests, arbitrary PII, endpoints, secrets, tokens, and provider response bodies are forbidden.
+- Publication claims use PostgreSQL `xmin` and an expiring lease; provider I/O runs outside transactions. Outage never rolls back core state or permits a cached success. Follow [`SVIX_WEBHOOK_OPERATIONS.md`](SVIX_WEBHOOK_OPERATIONS.md) and [`SVIX_RECONCILIATION.md`](SVIX_RECONCILIATION.md).
 
 ## Private BFF session boundary
 
@@ -49,6 +82,7 @@ The private API schema and both checked NSwag clients are generated only from re
 - Refresh begins with a fixed two-minute skew. Discovery, token, and supported revocation requests are same-authority only, disable redirects/cookies/decompression, cap headers and bodies, enforce five-second end-to-end timeouts, and parse bounded JSON. Provider bodies and tokens are never logged.
 - Invalid grants, missing refresh state, corrupt tickets, expired tickets, and malformed/incomplete successful refresh responses fail closed and remove ticket plus lease. Transient identity-provider failure sends no bearer token but retains otherwise valid server state for a later bounded attempt.
 - Logout captures the protected ticket, best-effort revokes its refresh token when metadata advertises revocation, and initiates Keycloak end-session. Local cookie, ticket, and refresh lease removal runs even when discovery, revocation, or provider logout fails; diagnostics contain only a correlation identifier.
+- The real-provider contract test proves signed-token issuer/audience/`azp`/scope/subject denials, Pending and Disabled authority denial, first-Owner bootstrap and final-Owner protection, refresh revocation, provider-outage failure, and opaque browser/session artifacts without a test authentication scheme.
 - Fleet mutations remain authorized solely by HAL links. Exact-phrase dialogs are an operator safety check, not authorization, and revalidate the current HAL resource after the dialog closes.
 
 ## Dedicated registration boundary
@@ -71,6 +105,7 @@ The private API schema and both checked NSwag clients are generated only from re
 
 - Production containers run as the .NET image's non-root application UID with read-only-compatible root filesystems, dropped capabilities, and explicit writable volumes only.
 - PostgreSQL, API Data Protection keys, protected credential files, BFF Data Protection keys, and BFF sessions are separate backup assets. PostgreSQL plus API keys/credentials must be restored from one recovery point; BFF keys/sessions must be restored together or discarded together.
+- The versioned recovery-set manifest and SHA-256 validator must pass before quarantine, volume replacement, or database restore. The set includes the exact Cerbos bundle/version and topology contract plus secret-free provider recovery references; it explicitly excludes plaintext credentials, external provider logs, and externally owned provider databases.
 - Populated deployment environment files live outside the repository with restrictive permissions. Compose and Coolify receive secret references at deployment time; no secret is a Docker build argument or image layer.
 - The API health endpoint is readiness, not an authorization bypass. OIDC, database, migration, credential, or provider recovery must not add a local login, weaken JWT checks, expose PostgreSQL, or repair durable rows with direct SQL.
 - Prometheus is available only on the dedicated internal port `9090`; `/metrics` returns `404` on the public application listener. Monitoring-network access is a deployment boundary and must not be routed publicly.

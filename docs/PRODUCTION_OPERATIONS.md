@@ -28,28 +28,32 @@ Create `CONTROL_PLANE_ENV_FILE` outside the repository with mode `0600`, using `
 
 | Artifact | Responsibility |
 |---|---|
-| `compose.production.yaml` | PostgreSQL, additive Keycloak job, one-shot migrator, API/workers, Blazor, volumes, health, and dependency ordering |
+| `compose.production.yaml` | PostgreSQL, additive Keycloak job, immutable Cerbos validation/PDP, one-shot migrator, API/workers, Blazor, volumes, health, and dependency ordering |
+| `deploy/coolify/control-plane-topologies.json` | Managed/external provider ownership blueprint bound to the single `mandatory-v1` runtime contract |
 | `src/Event.ControlPlane.API/Dockerfile` | API plus operation, callback, and registration-cleanup workers |
 | `src/Event.ControlPlane.Blazor/Dockerfile` | Interactive Server BFF with opaque persisted sessions |
 | `src/Event.ControlPlane.MigrationService/Dockerfile` | One-shot EF Core migrator with PostgreSQL advisory lock |
+| `src/Event.ControlPlane.Maintenance/Event.ControlPlane.Maintenance.csproj` | Offline-only audited final-Owner recovery executable |
 | `docker/keycloak/Dockerfile.provisioner` | One-shot private Keycloak realm extension |
+| `policies/cerbos/` and `docker/cerbos/cerbos.yaml` | Versioned private policy bundle and immutable disk-store configuration |
 | `docker/production-validation/Dockerfile` | Networkless fail-fast validation of production URLs, secrets, and partner binding |
 | `docker/healthcheck.sh` | Container-local `/alive` or `/health` probe |
 
-API and Blazor images use pinned .NET 10 SDK/runtime digests, locked restore, non-root `$APP_UID`, public application port `8080`, a read-only-compatible root filesystem, and explicit writable mounts. The API also binds internal management port `9090`; `/metrics` returns `404` on `8080`. The migration image is also non-root and read-only-compatible. PostgreSQL is the only bundled stateful infrastructure service.
+API and Blazor images use pinned .NET 10 SDK/runtime digests, locked restore, non-root `$APP_UID`, public application port `8080`, a read-only-compatible root filesystem, and explicit writable mounts. The API also binds internal management port `9090`; `/metrics` returns `404` on `8080`. The migration image is also non-root and read-only-compatible. Cerbos is stateless, digest-pinned, and reads the release policy directory/configuration from read-only mounts. PostgreSQL is the only bundled stateful infrastructure service.
 
 The required startup graph is:
 
 ```text
-production input validation -> existing core realm -> additive private provisioner --+
-production input validation -> PostgreSQL healthy -> one-shot migrator ---------------+-> API ready -> Blazor ready
+production input validation -> existing core realm -> additive private provisioner ----+
+production input validation -> policy compile/tests -> Cerbos exact bundle healthy -----+-> API ready -> Blazor ready
+production input validation -> PostgreSQL healthy -> one-shot migrator -----------------+
 ```
 
-`/alive` is process liveness. `/health` is dependency readiness and returns `503` when PostgreSQL/schema, protected storage, required Coolify connectivity, worker heartbeat, or OIDC metadata is unavailable. API-hosted workers start with the API but do not claim durable work until their dependency readiness gate passes.
+`/alive` is process liveness. `/health` is dependency readiness and returns `503` when PostgreSQL/schema, protected storage, worker heartbeat, OIDC metadata, or the exact Cerbos bundle is unavailable. A missing external Coolify connection and a Svix outage are `200 Degraded`: core reads remain available while provider-specific durable work is not claimed. An enabled invalid Coolify connection is unhealthy. Healthy output correlates `expectedPolicyBundleVersion` and `loadedPolicyBundleVersion`; a mismatch or deny from the expected-allow sentinel is unhealthy. API-hosted workers start with the API but claim only when every worker-specific dependency is individually healthy: operations require Coolify, webhook publications require Svix, and cleanup requires database plus protected storage.
 
 On `SIGTERM`, the host has a two-minute shutdown timeout and an in-flight provider attempt receives at most 115 seconds of drain time. Compose allows two minutes and thirty seconds before forced termination. This bounds shutdown and preserves the operation checkpoint for ambiguity-safe reconciliation; it does not guarantee that a remote provider call completes.
 
-The one-shot migrator exits nonzero on failure, timeout, or cancellation. API startup therefore remains blocked unless schema migration and partner-account reconciliation finish successfully.
+The one-shot migrator exits nonzero on failure, timeout, cancellation, or Svix application mismatch/unavailability. It applies schema and partner-account reconciliation first, releases the PostgreSQL migration lock, then converges the stable partner Svix application through the protected credential path and persists only the opaque application reference. API startup therefore remains blocked unless all three steps finish successfully. Rerunning the job reuses the same partner UUID, Svix UID, idempotency key, and stored reference; never delete/reimport the Keycloak realm, edit mounted Cerbos policy, or replace a mismatched Svix mapping in place.
 
 ## Coolify bootstrap
 
@@ -96,17 +100,39 @@ test "$(curl --silent --output /dev/null --write-out '%{http_code}' \
 
 The Compose deployment does not include a Keycloak server, Docker engine, Event stack, telemetry database, backup engine, or reverse proxy. Those remain external systems owned by the operator/Coolify.
 
+### Managed and external provider ownership
+
+Review `deploy/coolify/control-plane-topologies.json` before creating the Coolify resources. The `managed` definition permits the deployment owner to operate PostgreSQL, Keycloak, Cerbos, and Svix beside the Control Plane. The `external` definition connects those dependencies from separately operated infrastructure. Coolify remains external in both definitions.
+
+Both definitions use runtime contract `mandatory-v1`. Do not alter API/Blazor configuration keys, fixed Keycloak clients/scopes, Cerbos bundle `20260715_1`, Svix application/event identity, migration ordering, or worker semantics to express ownership. There is no provider-mode environment variable or alternate implementation. A topology change updates endpoints, credentials, routing, TLS, backup, and recovery ownership, then reruns the same validation and readiness gates.
+
+Expose only API `8080` and Blazor `8080` through Coolify. Keep API management `9090`, PostgreSQL `5432`, Keycloak `8080`, Cerbos `3592/3593`, and Svix `8071` private. Managed services must retain non-root execution where supported, read-only roots, dropped capabilities, and `no-new-privileges`; external services must provide equivalent isolation. Never add a public management route to make an external dependency easier to reach.
+
 ## Persistent state inventory
 
 | State | Compose volume | Restore coupling |
 |---|---|---|
 | Control Plane PostgreSQL | `control-plane-postgres` | Authoritative database; restore before application state |
 | API Data Protection keys | `control-plane-data-protection-keys` | Must match protected credential files |
-| Connector, machine, callback, registration ciphertext | `control-plane-credentials` | Must match API keys and database references |
+| Initialization, connector, machine, callback, registration ciphertext | `control-plane-credentials` | Must match API keys and database references |
 | BFF Data Protection keys | `control-plane-bff-data-protection-keys` | Must match any restored BFF sessions |
 | Opaque BFF sessions | `control-plane-bff-sessions` | May be discarded intentionally to force reauthentication |
 
 Back up the API key and credential volumes at the same recovery point as PostgreSQL. Back up BFF keys and sessions together. Encrypt backups outside the container host and preserve numeric ownership/mode metadata.
+
+## First-owner initialization ceremony
+
+This ceremony runs once for a new Control Plane. It requires normal Keycloak authentication and creates no local identity.
+
+1. In the deployment secret manager, set a distinct `CONTROL_PLANE_INITIALIZATION_SECRET` of at least 16 characters. Keep it out of shell history, images, logs, tickets, and committed files. Production validation rejects empty, sampled, or reused database/identity values before network access.
+2. Provision the dedicated Keycloak contract, assign the intended first operator only the coarse `control-plane-operator` realm role, and enforce the deployment's required MFA policy in Keycloak. The provisioner never assigns users or MFA.
+3. Start the validated Compose graph. Require the Keycloak provisioner and migrator to exit `0`, then require API and Blazor `/health` to return `200`. Do not continue while OIDC discovery, PostgreSQL/schema, Data Protection, or credential storage is unhealthy.
+4. Sign in through the normal Blazor `/auth/login` Keycloak challenge. First observation creates a subject-bound Pending private operator. Confirm `GET /api/operators/me` reports Pending and `GET /api/initialization` reports open with `issue-bootstrap-proof`, `claim-first-owner`, and `rotate-bootstrap-secret` relations.
+5. Use the authenticated Control Plane bootstrap workflow. Its antiforgery-protected BFF posts the deployment secret to `/auth/bootstrap/proof`, stores the returned ten-minute subject-bound proof only in the encrypted server ticket, and posts `/auth/bootstrap/owner` without exposing the proof to the browser.
+6. Confirm the operator is Active with Owner, initialization reports closed with only `self`, and repeated same-Owner claim reports already claimed. All proof/rotation actions must be absent after closure.
+7. Retain the protected API key and credential volumes in the coordinated recovery set. Remove the initialization secret from operator work notes; it is no longer a runtime authority and cannot reopen initialization.
+
+While initialization remains open, a Pending operator may rotate the deployment secret through `POST /api/initialization/secret` using the current and replacement values. After `204`, update `CONTROL_PLANE_INITIALIZATION_SECRET` in the deployment secret manager to the replacement. The encrypted store is authoritative across ordinary restarts; the deployment input is used only to initialize an absent protected file. Rotation after closure returns `bootstrap_closed` and must not be worked around.
 
 ## Coordinated recovery-set backup and restore
 
@@ -120,6 +146,7 @@ umask 077
 compose=(docker compose --env-file "$CONTROL_PLANE_ENV_FILE" --file compose.production.yaml)
 backup_dir="/secure-backups/control-plane-$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir "$backup_dir"
+: "${CONTROL_PLANE_PROVIDER_RECOVERY_EVIDENCE:?set a secret-free provider recovery evidence file}"
 
 "${compose[@]}" stop control-plane-blazor control-plane-api
 running="$("${compose[@]}" ps --status running --services)"
@@ -135,6 +162,11 @@ fi
 "${compose[@]}" exec --no-TTY postgres sh -ec \
   'psql --tuples-only --no-align --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" --command="SELECT \"MigrationId\" FROM \"__EFMigrationsHistory\" ORDER BY \"MigrationId\";"' \
   > "$backup_dir/migrations.txt"
+cp deploy/backup/control-plane-recovery-set.json "$backup_dir/recovery-contract.json"
+cp deploy/coolify/control-plane-topologies.json "$backup_dir/topology-contract.json"
+cp policies/cerbos/BUNDLE_VERSION "$backup_dir/cerbos-bundle-version.txt"
+tar -C policies/cerbos -czpf "$backup_dir/cerbos-policy-bundle.tgz" .
+cp "$CONTROL_PLANE_PROVIDER_RECOVERY_EVIDENCE" "$backup_dir/provider-recovery-evidence.txt"
 
 while IFS=: read -r volume archive; do
   docker run --rm --read-only \
@@ -148,7 +180,8 @@ event-control-plane_control-plane-bff-data-protection-keys:bff-data-protection-k
 event-control-plane_control-plane-bff-sessions:bff-sessions.tgz
 VOLUMES
 
-(cd "$backup_dir" && sha256sum ./* > SHA256SUMS)
+(cd "$backup_dir" && rm -f SHA256SUMS && sha256sum -- * > SHA256SUMS)
+scripts/validate-control-plane-recovery-set.sh "$backup_dir"
 "${compose[@]}" up --detach --wait --no-deps control-plane-api
 "${compose[@]}" up --detach --wait --no-deps control-plane-blazor
 ```
@@ -167,7 +200,7 @@ compose=(docker compose --env-file "$CONTROL_PLANE_ENV_FILE" --file compose.prod
 backup_dir="$CONTROL_PLANE_RECOVERY_SET"
 quarantine_dir="/secure-backups/control-plane-quarantine-$(date -u +%Y%m%dT%H%M%SZ)"
 
-(cd "$backup_dir" && sha256sum --check SHA256SUMS)
+scripts/validate-control-plane-recovery-set.sh "$backup_dir"
 mkdir "$quarantine_dir"
 "${compose[@]}" stop control-plane-blazor control-plane-api
 running="$("${compose[@]}" ps --status running --services)"
@@ -224,11 +257,38 @@ cat "$backup_dir/control-plane.dump" | \
 
 Do not restore into a live API, extract over a non-empty volume, bypass migration refusal guards, or delete the quarantine set until post-restore validation succeeds.
 
+Run `scripts/run-control-plane-recovery-drill.sh "$CONTROL_PLANE_RECOVERY_SET"` against a disposable host using the matching release before accepting the recovery. The drill validates the recovery set again, then proves real Keycloak login/bootstrap, exact Cerbos policy decisions, durable Svix publication/idempotency/reconciliation, migrations, API/Blazor health, and provider outage recovery. Keep the production services stopped if any assertion fails.
+
+`provider-recovery-evidence.txt` contains only secret-free provider backup identifiers, timestamps, ownership topology, and verification outcomes. Managed Keycloak or Svix databases follow their provider backup procedures; externally owned provider databases and logs are not copied into this Control Plane recovery set. Never add plaintext secrets, provider logs, or external provider database dumps to the set.
+
 ## Data Protection, credentials, and BFF session recovery
 
 Use only the coordinated procedure above. Restore API keys, API credentials, and PostgreSQL from the same recovery point. Restore BFF keys and sessions together, or intentionally restore neither BFF archive and require every operator to sign in again. Never restore session ciphertext without its key ring, copy credential files between Control Plane installations, extract into a non-empty volume, or rotate Data Protection application names.
 
 After restore, confirm files remain owned and writable only by the container application UID. A missing API key ring makes connector, machine, callback, and registration ciphertext unrecoverable; do not delete the referenced database metadata or invent replacement plaintext.
+
+## Offline final-Owner recovery
+
+Offline final-Owner recovery is not first-owner setup. It is a post-closure emergency repair for an existing operator and cannot create identity, consume the deployment secret, or reopen initialization.
+
+Use this only when no active private Owner remains. It restores Owner to one existing operator; it does not create an identity, change Keycloak, reopen initialization, or bypass the normal operator lifecycle through HTTP.
+
+1. Record the target operator UUIDv7 and current private aggregate revision from approved evidence. Do not use a Keycloak subject as command input.
+2. Stop every Control Plane API replica and keep it stopped. Stop Blazor as part of the same maintenance window so no operator workflow is presented while the API is offline.
+3. Run the maintenance executable from the same trusted release with the normal Control Plane database connection supplied through `ConnectionStrings__ControlPlaneDb`:
+
+```bash
+dotnet Event.ControlPlane.Maintenance.dll recover-last-owner \
+  --operator-id "$CONTROL_PLANE_RECOVERY_OPERATOR_ID" \
+  --expected-revision "$CONTROL_PLANE_RECOVERY_EXPECTED_REVISION"
+```
+
+Exit `0` means recovery committed. Exit `2` means invalid command input, `3` means an API runtime lease is still held, `4` means the closed-state/last-Owner/operator/revision precondition denied recovery, and `1` means an unexpected failure. Do not retry with guessed revisions or edit operator rows directly.
+
+4. Confirm the output reports `Recovered`, the target UUID, resulting revision, and correlation ID. Correlate that ID with the immutable `operator.last-owner-recovery` audit entry; neither output nor evidence contains the Keycloak subject or credentials.
+5. Restart API replicas and require readiness before restarting Blazor. Verify normal Keycloak login and use the private operator administration surface for every later role or lifecycle change.
+
+The executable first obtains an exclusive PostgreSQL advisory lease, then locks the closed initialization singleton and commits the operator mutation and audit entry atomically. A running API replica holds the corresponding shared lease, so an incomplete shutdown refuses recovery before the transaction starts. Any transaction failure preserves the previous Owner set and closed initialization state.
 
 ## Keycloak outage and additive provisioner recovery
 
@@ -247,7 +307,30 @@ docker compose --env-file "$CONTROL_PLANE_ENV_FILE" \
 
 5. Confirm the job exits `0`, API `/health` returns `200`, operator login works, and a partner client-credentials token has only its expected scopes.
 
-The provisioner is convergent. It removes every inherited default/optional scope association from the partner machine client before attaching exactly the four private onboarding/customer scopes; it does not alter human/public clients. It must never create/delete a realm, import `realm-export.json`, assign users, grant the operator role automatically, or expose bootstrap credentials to API/Blazor.
+The provisioner is convergent. It normalizes the confidential BFF to exactly the five human scopes and the partner service account to exactly the four private onboarding/customer scopes. The three client IDs are fixed protocol constants, direct grants remain disabled, and API/Blazor reject identity mismatch before discovery. The provisioner must never create/delete a realm, import the AppHost development fixture, assign users, grant the operator role automatically, or expose bootstrap credentials to API/Blazor.
+
+## Identity and bootstrap troubleshooting
+
+| Symptom | Check | Supported action |
+|---|---|---|
+| API or Blazor readiness is `503` before login | OIDC discovery/JWKS, exact realm/client configuration, PostgreSQL/schema, Data Protection and credential volumes | Restore the failing dependency and rerun the additive provisioner if its exact resources drifted; never enable a local or password fallback |
+| Keycloak login succeeds but `/api/operators/me` is Pending | Private account lifecycle, not Keycloak roles | Ask an active Owner to activate the operator and assign fixed application roles; do not add Keycloak roles to simulate product authority |
+| Initialization proof is rejected | Initialization must be open, caller must be the exact Pending subject, and the current deployment secret must match | Use the current secret from the deployment secret manager; rotate only through the advertised open-state action |
+| Proof expires or is consumed | Proofs are subject-bound, one-time, and valid for ten minutes | Reissue through the authenticated BFF while initialization is open; never copy a proof between users or expose it to browser storage |
+| Initialization reports closed | Closure is permanent and setup HAL actions are intentionally absent | Use normal Owner administration; if no active Owner remains, schedule the offline maintenance procedure rather than attempting setup again |
+| Operator loses MFA device or Keycloak credential | Identity and MFA are provider-owned | Recover or revoke the account in Keycloak, then retain/disable the matching private operator as policy requires; the deployment secret cannot recover identity |
+| Keycloak topology changes | Managed and external deployments share the exact dedicated realm/client contract | Update routing/TLS and rerun the additive provisioner; do not change client IDs, scopes, subject mapper, or private operator semantics |
+
+## Cerbos authorization troubleshooting
+
+| Symptom | Check | Supported action |
+|---|---|---|
+| Policy validation container exits non-zero | `bash scripts/check-cerbos-policies.sh`, catalog/policy action coverage, bundle version consistency, positive and negative decisions | Fix the repository source and create a new bundle version; do not start the PDP or bypass the validation job |
+| `/health` is `503` with unequal or empty bundle versions | `expectedPolicyBundleVersion`, `loadedPolicyBundleVersion`, PDP health, read-only mounts, configured image digest | Restore the exact approved policy/config/image/API release set; never edit the mounted directory or change only the API expectation |
+| API returns `503 authorization_service_unavailable` and mutation links are absent | PDP reachability, exact bundle readiness, bounded client timeout, validation/PDP container logs | Restore the PDP and retry through the same API process; there is no cached allow, local decision, or Keycloak-role fallback |
+| Existing resource returns `403` after a policy release | Catalog resource/action, typed persisted facts, principal role/status/grant/scope, matching policy decision | Reproduce with policy tests and correct the catalog/fact/policy release together; do not grant a broader Keycloak role |
+| Resource returns `404` for one owner but exists for another | Typed owner-scoped repository lookup and actor partner/customer binding | Correct the private ownership data through supported product workflows; policy cannot reveal or authorize a wrong-owner resource |
+| PDP recovered but readiness remains unhealthy | Expected-allow sentinel against the exact configured bundle version | Verify the approved version is loaded, then retry; no API process restart is required for ordinary PDP recovery |
 
 ## Coolify token rotation, revocation, and IP allowlist
 
@@ -319,16 +402,27 @@ Downgrade guards protect evidence that an older model cannot represent. Prefer r
 
 ## Version compatibility, upgrade, and rollback
 
+`deploy/versions/mandatory-dependencies.json` is the release pin inventory and [`VERSION_COMPATIBILITY.md`](VERSION_COMPATIBILITY.md) owns review cadence, pre-rollout evidence, one-component-at-a-time upgrades, and rollback boundaries. Run `scripts/check-mandatory-dependency-versions.sh` before the steps below. A release is not eligible when its package, provider image, OpenAPI tool/schema, Cerbos SDK, or policy-bundle pins disagree.
+
+### Cerbos policy bundle activation and rollback
+
+`policies/cerbos/BUNDLE_VERSION`, every resource-policy `version`, `docker/cerbos/cerbos.yaml`, AppHost, Compose, and API `Cerbos:PolicyBundleVersion` form one release contract. The current bundle is `20260715_1`, and the Cerbos image is pinned to digest `sha256:c3fe64202e3793b7e9c41c5cbfcf390a51fb28ebce0a7d70754155e70db839c4`. Do not override either value at runtime.
+
+Before activation, run `scripts/check-cerbos-policies.sh`. Compose and AppHost repeat the same compile/tests in a networkless one-shot container; Cerbos cannot start unless it exits `0`. The running PDP mounts the approved directory and configuration read-only, disables disk watching and the Admin API, and the API selects the expected version on every decision. Managed or externally operated Cerbos must package the exact same release directory, configuration, digest, and version rather than translating policies into another store.
+
+After activation, require `/health` to return `200` with identical non-empty `expectedPolicyBundleVersion` and `loadedPolicyBundleVersion`. Rollback means selecting a previously approved repository release that preserves its complete policy directory, `BUNDLE_VERSION`, Cerbos configuration/digest, and compatible API binaries; rerun compile/tests, then deploy that set together. Never edit a mounted policy, switch only the API expectation, retain a newer PDP bundle with older binaries, or use the Admin API as a rollback mechanism.
+
 ### Control Plane upgrade
 
 1. Verify the release supports the deployed PostgreSQL, Keycloak, Coolify, and Event management API versions.
-2. Record current API/Blazor/migrator/provisioner image digests and migration list.
+2. Record current API/Blazor/migrator/provisioner/Cerbos image digests, `BUNDLE_VERSION`, and migration list.
 3. Back up PostgreSQL and protected volumes.
 4. Build/pull the new images without changing mutable `latest` references in the deployment record.
 5. Run the additive Keycloak provisioner.
 6. Run the one-shot migrator and stop on any guard refusal.
-7. Start API and wait for `/health`; then start Blazor and verify login/status.
-8. The operation, callback, and cleanup workers start with API but their claim gates remain closed until required readiness checks pass; there is no manual enable step.
+7. Compile the release policy bundle, start Cerbos, and require its exact expected/loaded version before starting API.
+8. Start API and wait for `/health`; then start Blazor and verify login/status.
+9. The operation, webhook-publication, and cleanup workers start with API but their claim gates remain closed until every worker-specific dependency check is healthy; there is no manual enable step.
 
 For a Compose-managed upgrade, make that order explicit instead of relying on an already-exited one-shot container:
 
@@ -344,6 +438,10 @@ docker compose --env-file "$CONTROL_PLANE_ENV_FILE" \
   --file compose.production.yaml run --rm keycloak-control-plane-provisioner
 docker compose --env-file "$CONTROL_PLANE_ENV_FILE" \
   --file compose.production.yaml run --rm control-plane-migrationservice
+docker compose --env-file "$CONTROL_PLANE_ENV_FILE" \
+  --file compose.production.yaml run --rm cerbos-policy-validation
+docker compose --env-file "$CONTROL_PLANE_ENV_FILE" \
+  --file compose.production.yaml up --detach --wait --no-deps cerbos-authorization
 docker compose --env-file "$CONTROL_PLANE_ENV_FILE" \
   --file compose.production.yaml up --detach --wait --no-deps control-plane-api
 docker compose --env-file "$CONTROL_PLANE_ENV_FILE" \
@@ -377,10 +475,11 @@ Create one operations dashboard and route alerts using this catalog:
 |---|---|---|---|
 | API/Blazor | `/alive`, HTTP rate/error/duration | liveness fails or sustained 5xx/latency | inspect container exit/restart and correlated logs |
 | OIDC | `/health`, OIDC health-check logs, outbound spans | readiness fails on discovery/JWKS | follow Keycloak outage procedure; no bypass login |
+| Cerbos authorization | `/health`, validation/PDP container status, bounded outbound decision spans | exact bundle mismatch, unreachable PDP, or repeated authorization `503` | restore the approved bundle/PDP release set; never enable local or Keycloak-role fallback |
+| Svix publication | `/health`, publication-worker heartbeat, due/Ambiguous/DeadLettered counts, bounded provider outcomes | stale worker, growing due backlog, any dead letter, or sustained provider unavailability | follow `SVIX_WEBHOOK_OPERATIONS.md`; preserve event identity and never start an alternate sender |
 | PostgreSQL/schema | `/health`, Npgsql spans/errors | connection or pending migration makes readiness fail | stop workers; inspect PostgreSQL and migrator exit |
 | Migration | one-shot container exit/log | non-zero exit or timeout | keep API/Blazor stopped; review guard and corrective migration |
 | Operation worker | structured iteration errors, operation age/state | repeated iteration error, oldest due operation beyond SLO, terminal failure surge | inspect exact operation/attempt and provider state; never replay ambiguity |
-| Callback worker | delivery status and dead-letter HAL | dead-letter count/age above zero or repeated endpoint rejection | inspect subscription/delivery and contact partner with event ID only |
 | Registration cleanup | cleanup incidents/backlog/age | pending/failed cleanup past challenge lifetime | keep affected order blocked; restore credential store if inaccessible |
 | Provider | outbound Coolify spans/status/latency | 401/403, rate limit, timeout, latency SLO breach | validate token/capability/IP allowlist; do not retry mutations blindly |
 | Event management | outbound Event spans and snapshots | stale/unhealthy/incompatible observation | use Event admin/deep link; do not mutate Event database |
