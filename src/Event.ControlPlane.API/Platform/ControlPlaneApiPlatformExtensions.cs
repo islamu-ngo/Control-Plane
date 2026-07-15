@@ -37,6 +37,7 @@ public static class ControlPlaneApiPlatformExtensions
         IConfiguration configuration)
     {
         services.AddControllers();
+        services.AddControlPlaneApiVersioning();
         services.Configure<HostOptions>(options =>
             options.ShutdownTimeout = TimeSpan.FromMinutes(2));
         services.ConfigureHttpJsonOptions(options =>

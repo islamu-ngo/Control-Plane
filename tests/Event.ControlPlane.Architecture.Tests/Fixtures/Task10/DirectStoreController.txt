@@ -1,0 +1,20 @@
+// ABOUTME: Supplies an invalid MVC controller that calls a repository instead of MediatR.
+// ABOUTME: Proves Task 10 rejects transport actions that own application or persistence behavior.
+
+namespace Event.ControlPlane.API.Fixtures;
+
+[ApiController]
+[ApiVersionNeutral]
+[Route("api/widgets")]
+public sealed class DirectStoreController(IWidgetRepository repository) : ControllerBase
+{
+    [HttpGet("{widgetId:guid}", Name = "GetStoredWidget")]
+    [EndpointSummary("Get a widget")]
+    [EndpointDescription("Returns the requested widget by calling persistence directly.")]
+    [ProducesResponseType(typeof(WidgetDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetWidget(Guid widgetId, CancellationToken cancellationToken)
+    {
+        var result = await repository.GetAsync(widgetId, cancellationToken);
+        return Ok(result);
+    }
+}
