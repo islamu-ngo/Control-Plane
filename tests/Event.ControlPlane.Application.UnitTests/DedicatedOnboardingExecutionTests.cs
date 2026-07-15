@@ -270,7 +270,6 @@ public sealed class DedicatedOnboardingExecutionTests
                 revision.Revision,
                 revision.SpecificationHash,
                 revision.PreviewHash),
-            null,
             requestHash,
             "partner-machine",
             Now);
@@ -309,11 +308,6 @@ public sealed class DedicatedOnboardingExecutionTests
             clock);
         var eventClient = DispatchProxy.Create<IEventManagementClient, EventManagementProxy>();
         var eventProxy = (EventManagementProxy)(object)eventClient;
-        var callbacks = new ClientOnboardingCallbackEnqueuer(
-            Throwing<ICallbackSubscriptionRepository>(),
-            Throwing<IClientOnboardingCallbackDeliveryRepository>(),
-            Throwing<IOutboxRepository>(),
-            uuidGenerator);
         var orderRepository = new OrderRepository(order, operation);
         var profileRepository = new ProfileRepository(profileRevision);
         var deploymentRepository = new DeploymentRepository(deployment);
@@ -343,7 +337,7 @@ public sealed class DedicatedOnboardingExecutionTests
             uuidGenerator,
             clock,
             orderRepository,
-            callbacks,
+            WebhookPublicationTestFactory.CreateEnqueuer(),
             null,
             profileRepository,
             null,

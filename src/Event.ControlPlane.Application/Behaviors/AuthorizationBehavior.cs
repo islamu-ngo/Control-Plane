@@ -1,5 +1,5 @@
-// ABOUTME: Enforces authentication and exactly one typed authorizer for protected MediatR requests.
-// ABOUTME: Fails closed on missing actors, missing or duplicate authorizers, and explicit authorization denial.
+// ABOUTME: Enforces the closed authorization catalog through one centralized Cerbos decision boundary.
+// ABOUTME: Fails closed on missing context, not-found resources, denial, and provider unavailability.
 
 using Event.ControlPlane.Application.Abstractions;
 using Event.ControlPlane.Application.Authorization;
@@ -10,7 +10,8 @@ namespace Event.ControlPlane.Application.Behaviors;
 
 public sealed class AuthorizationBehavior<TRequest, TResponse>(
     ICurrentActor currentActor,
-    IEnumerable<IRequestAuthorizer<TRequest>> authorizers)
+    ICerbosDecisionClient decisionClient,
+    IEnumerable<IAuthorizationResourceFactsContributor<TRequest>> resourceContributors)
     : IPipelineBehavior<TRequest, TResponse>
     where TRequest : notnull
 {
@@ -19,9 +20,23 @@ public sealed class AuthorizationBehavior<TRequest, TResponse>(
         RequestHandlerDelegate<TResponse> next,
         CancellationToken cancellationToken)
     {
-        if (request is not IAuthorizedRequest)
+        ControlPlaneAuthorizationCatalogEntry[] entries = ControlPlaneAuthorizationCatalog.Entries
+            .Where(entry => entry.RequestType == typeof(TRequest))
+            .Take(2)
+            .ToArray();
+        if (entries.Length == 0 && request is not IAuthorizedRequest)
         {
             return await next(cancellationToken);
+        }
+
+        if (entries.Length != 1)
+        {
+            throw Denied(
+                entries.Length == 0
+                    ? "authorization_classification_missing"
+                    : "authorization_classification_ambiguous",
+                ApplicationErrorCategory.Authorization,
+                "The request is not authorized.");
         }
 
         if (!currentActor.IsAuthenticated || string.IsNullOrWhiteSpace(currentActor.Subject))
@@ -32,32 +47,60 @@ public sealed class AuthorizationBehavior<TRequest, TResponse>(
                 "Authentication is required.");
         }
 
-        var requestAuthorizers = authorizers.Take(2).ToArray();
-        if (requestAuthorizers.Length == 0)
+        ControlPlaneAuthorizationCatalogEntry entry = entries[0];
+        CerbosResource resource;
+        if (entry.ResourceAttributes == ControlPlaneResourceAttributes.None)
         {
-            throw Denied(
-                "authorization_handler_missing",
-                ApplicationErrorCategory.Authorization,
-                "The request is not authorized.");
+            resource = CerbosAuthorizationContextMapper.MapResource(entry, new CerbosResourceFacts());
+        }
+        else
+        {
+            IAuthorizationResourceFactsContributor<TRequest>[] contributors = resourceContributors
+                .Take(2)
+                .ToArray();
+            if (contributors.Length != 1)
+            {
+                throw Denied(
+                    contributors.Length == 0
+                        ? "authorization_context_missing"
+                        : "authorization_context_ambiguous",
+                    ApplicationErrorCategory.Authorization,
+                    "The request is not authorized.");
+            }
+
+            CerbosResourceContextResult context = await CerbosAuthorizationContextMapper.LoadResourceAsync(
+                entry,
+                request,
+                contributors[0],
+                cancellationToken);
+            if (!context.IsFound)
+            {
+                throw Denied(
+                    "authorization_resource_not_found",
+                    ApplicationErrorCategory.NotFound,
+                    "The resource was not found.");
+            }
+
+            resource = context.Resource!;
         }
 
-        if (requestAuthorizers.Length > 1)
+        CerbosDecisionResult decision = await decisionClient.CheckAsync(
+            new CerbosCheck(
+                CerbosAuthorizationContextMapper.MapPrincipal(entry, currentActor),
+                resource,
+                new CerbosAction(entry.Action)),
+            cancellationToken);
+        if (decision.Outcome != CerbosDecisionOutcome.Allow)
         {
-            throw Denied(
-                "authorization_handler_ambiguous",
-                ApplicationErrorCategory.Authorization,
-                "The request is not authorized.");
-        }
-
-        var decision = await requestAuthorizers[0].AuthorizeAsync(request, currentActor, cancellationToken);
-        if (!decision.IsAllowed)
-        {
-            throw new RequestAuthorizationException(
-                decision.Error
-                ?? new ApplicationError(
+            throw decision.Outcome == CerbosDecisionOutcome.Unavailable
+                ? Denied(
+                    "authorization_service_unavailable",
+                    ApplicationErrorCategory.Dependency,
+                    "Authorization is temporarily unavailable.")
+                : Denied(
                     "authorization_denied",
                     ApplicationErrorCategory.Authorization,
-                    "The request is not authorized."));
+                    "The request is not authorized.");
         }
 
         return await next(cancellationToken);

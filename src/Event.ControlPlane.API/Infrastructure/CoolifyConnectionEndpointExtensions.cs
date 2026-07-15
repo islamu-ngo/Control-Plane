@@ -15,6 +15,7 @@ public static class CoolifyConnectionEndpointExtensions
     public static WebApplication MapCoolifyConnectionEndpoints(this WebApplication app)
     {
         var group = app.MapGroup("/api/infrastructure-connections/coolify")
+            .AddEndpointFilter<ControlPlaneHalAuthorizationFilter>()
             .RequireAuthorization(ControlPlaneJwtAuthenticationExtensions.HumanOperatorPolicy)
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
             .WithTags("Infrastructure Connections");
@@ -35,7 +36,7 @@ public static class CoolifyConnectionEndpointExtensions
                     $"/api/infrastructure-connections/coolify/{value.Id}",
                     CoolifyConnectionResource.From(value)));
             })
-            .WithMutationRelation(ControlPlaneMutationRelations.Create)
+            .WithMutationRelation(ControlPlaneMutationRelations.Create, HttpMethods.Post)
             .WithName("CreateCoolifyConnection")
             .WithSummary("Creates and validates a Coolify connection")
             .Produces<CoolifyConnectionResource>(StatusCodes.Status201Created)
@@ -58,7 +59,7 @@ public static class CoolifyConnectionEndpointExtensions
                 return result.ToHttpResult(value => TypedResults.Ok(
                     CoolifyConnectionResource.From(value)));
             })
-            .WithMutationRelation(ControlPlaneMutationRelations.Validate)
+            .WithMutationRelation(ControlPlaneMutationRelations.Validate, HttpMethods.Post)
             .WithName("ValidateCoolifyConnection")
             .WithSummary("Validates a Coolify connection")
             .Produces<CoolifyConnectionResource>(StatusCodes.Status200OK)
@@ -83,7 +84,7 @@ public static class CoolifyConnectionEndpointExtensions
                 return result.ToHttpResult(value => TypedResults.Ok(
                     CoolifyConnectionResource.From(value)));
             })
-            .WithMutationRelation(ControlPlaneMutationRelations.RotateCredential)
+            .WithMutationRelation(ControlPlaneMutationRelations.RotateCredential, HttpMethods.Post)
             .WithName("RotateCoolifyCredential")
             .WithSummary("Validates and rotates a Coolify credential")
             .Produces<CoolifyConnectionResource>(StatusCodes.Status200OK)
@@ -105,7 +106,7 @@ public static class CoolifyConnectionEndpointExtensions
                 return result.ToHttpResult(value => TypedResults.Ok(
                     CoolifyConnectionResource.From(value)));
             })
-            .WithMutationRelation(ControlPlaneMutationRelations.Disable)
+            .WithMutationRelation(ControlPlaneMutationRelations.Disable, HttpMethods.Post)
             .WithName("DisableCoolifyConnection")
             .WithSummary("Disables a Coolify connection")
             .Produces<CoolifyConnectionResource>(StatusCodes.Status200OK)
@@ -124,7 +125,7 @@ public static class CoolifyConnectionEndpointExtensions
                 return result.ToHttpResult(value => TypedResults.Ok(
                     CoolifyConnectionResource.From(value)));
             })
-            .WithMutationRelation(ControlPlaneMutationRelations.Revoke)
+            .WithMutationRelation(ControlPlaneMutationRelations.Revoke, HttpMethods.Post)
             .WithName("RevokeCoolifyConnection")
             .WithSummary("Revokes a Coolify connection and deletes its stored credential")
             .Produces<CoolifyConnectionResource>(StatusCodes.Status200OK)

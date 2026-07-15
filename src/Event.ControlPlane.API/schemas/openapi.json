@@ -53,6 +53,62 @@
         ]
       }
     },
+    "/api/operators/me": {
+      "get": {
+        "tags": [
+          "Operators"
+        ],
+        "summary": "Gets the authenticated subject's operator enrollment",
+        "operationId": "GetCurrentOperatorEnrollment",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorResource"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "humanBearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/fleet": {
       "get": {
         "tags": [
@@ -580,187 +636,6 @@
         ]
       }
     },
-    "/api/client-onboarding/{onboardingOrderId}/callback-deliveries": {
-      "get": {
-        "tags": [
-          "Client Onboarding Callbacks"
-        ],
-        "summary": "Lists callback delivery and dead-letter status for one onboarding order",
-        "operationId": "ListClientOnboardingCallbackDeliveries",
-        "parameters": [
-          {
-            "name": "onboardingOrderId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "schema": {
-              "$ref": "#/components/schemas/ClientOnboardingCallbackDeliveryStatus"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ClientOnboardingCallbackDeliveryCollectionResource"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "partnerMachineBearer": [ ]
-          }
-        ]
-      }
-    },
-    "/api/callback-deliveries/{deliveryId}": {
-      "get": {
-        "tags": [
-          "Client Onboarding Callbacks"
-        ],
-        "summary": "Gets one partner-owned callback delivery status resource",
-        "operationId": "GetClientOnboardingCallbackDelivery",
-        "parameters": [
-          {
-            "name": "deliveryId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ClientOnboardingCallbackDeliveryResource"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "partnerMachineBearer": [ ]
-          }
-        ]
-      }
-    },
     "/api/managed-event-instances/{managedEventInstanceId}/registration": {
       "post": {
         "tags": [
@@ -872,6 +747,993 @@
         "security": [
           {
             "registrationChallenge": [ ]
+          }
+        ]
+      }
+    },
+    "/api/operators": {
+      "get": {
+        "tags": [
+          "Operators"
+        ],
+        "summary": "Lists bounded operator enrollments for Owner administration",
+        "operationId": "ListOperatorAccounts",
+        "parameters": [
+          {
+            "name": "pageNumber",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlPlanePagedResourceOfOperatorResource"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "humanBearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/operators/{operatorAccountId}": {
+      "get": {
+        "tags": [
+          "Operators"
+        ],
+        "summary": "Gets one operator enrollment for Owner administration",
+        "operationId": "GetOperatorAccount",
+        "parameters": [
+          {
+            "name": "operatorAccountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorResource"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "humanBearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/operators/{operatorAccountId}/activate": {
+      "post": {
+        "tags": [
+          "Operators"
+        ],
+        "summary": "Activates one Pending operator with fixed application roles",
+        "operationId": "ActivateOperator",
+        "parameters": [
+          {
+            "name": "operatorAccountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivateOperatorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorResource"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "humanBearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/operators/{operatorAccountId}/enable": {
+      "post": {
+        "tags": [
+          "Operators"
+        ],
+        "summary": "Enables one Disabled operator",
+        "operationId": "EnableOperator",
+        "parameters": [
+          {
+            "name": "operatorAccountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperatorRevisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorResource"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "humanBearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/operators/{operatorAccountId}/disable": {
+      "post": {
+        "tags": [
+          "Operators"
+        ],
+        "summary": "Disables one Active operator while preserving the last Owner",
+        "operationId": "DisableOperator",
+        "parameters": [
+          {
+            "name": "operatorAccountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperatorRevisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorResource"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "humanBearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/operators/{operatorAccountId}/roles/{role}/grant": {
+      "post": {
+        "tags": [
+          "Operators"
+        ],
+        "summary": "Grants one fixed role to an Active operator",
+        "operationId": "GrantOperatorRole",
+        "parameters": [
+          {
+            "name": "operatorAccountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "role",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/OperatorRole"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperatorRevisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorResource"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "humanBearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/operators/{operatorAccountId}/roles/{role}/revoke": {
+      "post": {
+        "tags": [
+          "Operators"
+        ],
+        "summary": "Revokes one fixed role while preserving active and Owner invariants",
+        "operationId": "RevokeOperatorRole",
+        "parameters": [
+          {
+            "name": "operatorAccountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "role",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/OperatorRole"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperatorRevisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorResource"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "humanBearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/initialization": {
+      "get": {
+        "tags": [
+          "Initialization"
+        ],
+        "summary": "Gets the authenticated Control Plane initialization state",
+        "operationId": "GetControlPlaneInitialization",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlPlaneInitializationResource"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "humanBearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/initialization/proof": {
+      "post": {
+        "tags": [
+          "Initialization"
+        ],
+        "summary": "Issues a short-lived subject-bound bootstrap proof",
+        "operationId": "IssueBootstrapProof",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueBootstrapProofRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BootstrapProofResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "humanBearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/initialization/owner": {
+      "post": {
+        "tags": [
+          "Initialization"
+        ],
+        "summary": "Consumes a bootstrap proof and claims the first Owner",
+        "operationId": "ClaimFirstOwner",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimFirstOwnerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BootstrapClaimResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Gone",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "humanBearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/initialization/secret": {
+      "post": {
+        "tags": [
+          "Initialization"
+        ],
+        "summary": "Rotates the deployment bootstrap secret while initialization is open",
+        "operationId": "RotateBootstrapSecret",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RotateBootstrapSecretRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "humanBearer": [ ]
           }
         ]
       }
@@ -3170,135 +4032,20 @@
         ]
       }
     },
-    "/api/callback-subscriptions": {
+    "/api/webhooks/portal-access": {
       "post": {
         "tags": [
-          "Client Onboarding Callbacks"
+          "Outbound Webhooks"
         ],
-        "summary": "Creates a customer-scoped signed onboarding callback subscription",
-        "operationId": "CreateCallbackSubscription",
-        "parameters": [
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateCallbackSubscriptionRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CallbackSubscriptionWriteResource"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "partnerMachineBearer": [ ]
-          }
-        ]
-      },
-      "get": {
-        "tags": [
-          "Client Onboarding Callbacks"
-        ],
-        "summary": "Lists bounded callback subscriptions for one partner-owned customer",
-        "operationId": "ListCallbackSubscriptions",
-        "parameters": [
-          {
-            "name": "customerAccountId",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
+        "summary": "Creates short-lived owner-scoped Svix App Portal access",
+        "operationId": "CreateWebhookPortalAccess",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CallbackSubscriptionCollectionResource"
+                  "$ref": "#/components/schemas/WebhookPortalAccessResource"
                 }
               }
             }
@@ -3343,295 +4090,8 @@
               }
             }
           },
-          "429": {
-            "description": "Too Many Requests",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "partnerMachineBearer": [ ]
-          }
-        ]
-      }
-    },
-    "/api/callback-subscriptions/{subscriptionId}": {
-      "get": {
-        "tags": [
-          "Client Onboarding Callbacks"
-        ],
-        "summary": "Gets one partner-owned callback subscription without signing secret material",
-        "operationId": "GetCallbackSubscription",
-        "parameters": [
-          {
-            "name": "subscriptionId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CallbackSubscriptionResource"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "partnerMachineBearer": [ ]
-          }
-        ]
-      }
-    },
-    "/api/callback-subscriptions/{subscriptionId}/rotate": {
-      "post": {
-        "tags": [
-          "Client Onboarding Callbacks"
-        ],
-        "summary": "Rotates a callback signing key and returns its secret once",
-        "operationId": "RotateCallbackSubscription",
-        "parameters": [
-          {
-            "name": "subscriptionId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CallbackSubscriptionWriteResource"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "partnerMachineBearer": [ ]
-          }
-        ]
-      }
-    },
-    "/api/callback-subscriptions/{subscriptionId}/revoke": {
-      "post": {
-        "tags": [
-          "Client Onboarding Callbacks"
-        ],
-        "summary": "Revokes a callback subscription and its protected signing secret",
-        "operationId": "RevokeCallbackSubscription",
-        "parameters": [
-          {
-            "name": "subscriptionId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CallbackSubscriptionResource"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
+          "503": {
+            "description": "Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6872,6 +7332,30 @@
           "inactive"
         ]
       },
+      "ActivateOperatorRequest": {
+        "required": [
+          "expectedRevision",
+          "roles"
+        ],
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorRole"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "AdoptExistingEventInstanceRequest": {
         "required": [
           "customerAccountId",
@@ -6959,6 +7443,22 @@
         },
         "additionalProperties": false
       },
+      "BootstrapClaimResponse": {
+        "required": [
+          "operatorAccountId",
+          "alreadyClaimed"
+        ],
+        "type": "object",
+        "properties": {
+          "operatorAccountId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "alreadyClaimed": {
+            "type": "boolean"
+          }
+        }
+      },
       "BootstrapPartnerAccountRequest": {
         "required": [
           "displayName"
@@ -6970,130 +7470,37 @@
           }
         }
       },
-      "CallbackSubscriptionCollectionResource": {
+      "BootstrapProofResponse": {
         "required": [
-          "customerAccountId",
-          "subscriptions",
-          "_links"
+          "proof",
+          "expiresAt"
         ],
         "type": "object",
         "properties": {
-          "customerAccountId": {
+          "proof": {
+            "type": "string"
+          },
+          "expiresAt": {
             "type": "string",
-            "format": "uuid"
-          },
-          "subscriptions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CallbackSubscriptionResource"
-            }
-          },
-          "_links": {
-            "type": "object",
-            "additionalProperties": {
-              "$ref": "#/components/schemas/ControlPlaneHalLink"
-            }
+            "format": "date-time"
           }
         }
       },
-      "CallbackSubscriptionResource": {
+      "ClaimFirstOwnerRequest": {
         "required": [
-          "id",
-          "customerAccountId",
-          "endpoint",
-          "status",
-          "signingKeyId",
-          "signingKeyVersion",
-          "createdAt",
-          "updatedAt",
-          "rotatedAt",
-          "revokedAt",
-          "_links"
+          "proof"
         ],
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "customerAccountId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "endpoint": {
-            "type": "string",
-            "format": "uri"
-          },
-          "status": {
-            "$ref": "#/components/schemas/CallbackSubscriptionStatus"
-          },
-          "signingKeyId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "signingKeyVersion": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "rotatedAt": {
+          "proof": {
+            "maxLength": 64,
+            "minLength": 64,
             "type": [
               "null",
               "string"
             ],
-            "format": "date-time"
-          },
-          "revokedAt": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
-          },
-          "_links": {
-            "type": "object",
-            "additionalProperties": {
-              "$ref": "#/components/schemas/ControlPlaneHalLink"
-            }
-          }
-        }
-      },
-      "CallbackSubscriptionStatus": {
-        "enum": [
-          "active",
-          "revoked"
-        ]
-      },
-      "CallbackSubscriptionWriteResource": {
-        "required": [
-          "subscription",
-          "signingSecret",
-          "secretReturned"
-        ],
-        "type": "object",
-        "properties": {
-          "subscription": {
-            "$ref": "#/components/schemas/CallbackSubscriptionResource"
-          },
-          "signingSecret": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "secretReturned": {
-            "type": "boolean"
+            "format": "password",
+            "writeOnly": true
           }
         }
       },
@@ -7101,180 +7508,6 @@
         "enum": [
           "dedicatedInstance",
           "tenantInExistingInstance"
-        ]
-      },
-      "ClientOnboardingCallbackDeliveryCollectionResource": {
-        "required": [
-          "onboardingOrderId",
-          "deliveries",
-          "_links"
-        ],
-        "type": "object",
-        "properties": {
-          "onboardingOrderId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "deliveries": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ClientOnboardingCallbackDeliveryResource"
-            }
-          },
-          "_links": {
-            "type": "object",
-            "additionalProperties": {
-              "$ref": "#/components/schemas/ControlPlaneHalLink"
-            }
-          }
-        }
-      },
-      "ClientOnboardingCallbackDeliveryResource": {
-        "required": [
-          "id",
-          "subscriptionId",
-          "onboardingOrderId",
-          "eventId",
-          "eventType",
-          "state",
-          "schemaVersion",
-          "payloadHash",
-          "status",
-          "attemptCount",
-          "maxAttempts",
-          "failureCode",
-          "occurredAt",
-          "lastAttemptAt",
-          "nextAttemptAt",
-          "deliveredAt",
-          "deadLetteredAt",
-          "lastSigningKeyId",
-          "lastSigningKeyVersion",
-          "_links"
-        ],
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "subscriptionId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "onboardingOrderId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "eventId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "eventType": {
-            "type": "string"
-          },
-          "state": {
-            "$ref": "#/components/schemas/ClientOnboardingOrderState"
-          },
-          "schemaVersion": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "payloadHash": {
-            "type": "string"
-          },
-          "status": {
-            "$ref": "#/components/schemas/ClientOnboardingCallbackDeliveryStatus"
-          },
-          "attemptCount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "maxAttempts": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "failureCode": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "occurredAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "lastAttemptAt": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
-          },
-          "nextAttemptAt": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
-          },
-          "deliveredAt": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
-          },
-          "deadLetteredAt": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
-          },
-          "lastSigningKeyId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          },
-          "lastSigningKeyVersion": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "null",
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "_links": {
-            "type": "object",
-            "additionalProperties": {
-              "$ref": "#/components/schemas/ControlPlaneHalLink"
-            }
-          }
-        }
-      },
-      "ClientOnboardingCallbackDeliveryStatus": {
-        "enum": [
-          "pending",
-          "processing",
-          "failed",
-          "delivered",
-          "deadLettered"
         ]
       },
       "ClientOnboardingEventCollectionResource": {
@@ -7518,7 +7751,6 @@
           "executionPreflightHash",
           "fulfillmentMode",
           "targetManagedInstanceId",
-          "callbackSubscriptionId",
           "state",
           "currentOperationId",
           "resultManagedInstanceId",
@@ -7536,7 +7768,6 @@
           "statusUrl",
           "eventsUrl",
           "operationStatusUrl",
-          "callbackDeliveriesUrl",
           "safeNextActions",
           "correlationId",
           "createdAt",
@@ -7607,13 +7838,6 @@
             "$ref": "#/components/schemas/ClientFulfillmentMode"
           },
           "targetManagedInstanceId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          },
-          "callbackSubscriptionId": {
             "type": [
               "null",
               "string"
@@ -7722,12 +7946,6 @@
               "string"
             ]
           },
-          "callbackDeliveriesUrl": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
           "safeNextActions": {
             "type": "array",
             "items": {
@@ -7807,7 +8025,6 @@
           "eventDeploymentMode",
           "infrastructurePlacement",
           "targetManagedInstanceId",
-          "callbackSubscriptionId",
           "requestHash",
           "eventNormalizedRequestHash",
           "preflightHash",
@@ -7876,13 +8093,6 @@
             ]
           },
           "targetManagedInstanceId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          },
-          "callbackSubscriptionId": {
             "type": [
               "null",
               "string"
@@ -8078,13 +8288,6 @@
             ]
           },
           "targetManagedInstanceId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          },
-          "callbackSubscriptionId": {
             "type": [
               "null",
               "string"
@@ -8381,6 +8584,24 @@
           }
         }
       },
+      "ControlPlaneInitializationResource": {
+        "required": [
+          "isOpen",
+          "_links"
+        ],
+        "type": "object",
+        "properties": {
+          "isOpen": {
+            "type": "boolean"
+          },
+          "_links": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ControlPlaneHalLink"
+            }
+          }
+        }
+      },
       "ControlPlanePagedResourceOfCoolifyConnectionResource": {
         "required": [
           "items",
@@ -8567,6 +8788,63 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ManagedEventInstanceSummaryResource"
+            }
+          },
+          "pageNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "totalCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "totalPages": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "_links": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ControlPlaneHalLink"
+            }
+          }
+        }
+      },
+      "ControlPlanePagedResourceOfOperatorResource": {
+        "required": [
+          "items",
+          "pageNumber",
+          "pageSize",
+          "totalCount",
+          "totalPages",
+          "_links"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorResource"
             }
           },
           "pageNumber": {
@@ -8969,24 +9247,6 @@
           "deploy"
         ]
       },
-      "CreateCallbackSubscriptionRequest": {
-        "required": [
-          "customerAccountId",
-          "endpoint"
-        ],
-        "type": "object",
-        "properties": {
-          "customerAccountId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "endpoint": {
-            "type": "string",
-            "format": "uri"
-          }
-        },
-        "additionalProperties": false
-      },
       "CreateCoolifyConnectionRequest": {
         "required": [
           "endpoint",
@@ -9010,7 +9270,7 @@
             }
           },
           "credential": {
-            "maxLength": 16384,
+            "maxLength": 512,
             "minLength": 1,
             "type": "string",
             "format": "password",
@@ -11702,6 +11962,24 @@
           "revoked"
         ]
       },
+      "IssueBootstrapProofRequest": {
+        "required": [
+          "deploymentSecret"
+        ],
+        "type": "object",
+        "properties": {
+          "deploymentSecret": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "password",
+            "writeOnly": true
+          }
+        }
+      },
       "ManagedEventEnvironment": {
         "enum": [
           "production",
@@ -12499,6 +12777,13 @@
           "unobservable"
         ]
       },
+      "OperatorAccountStatus": {
+        "enum": [
+          "pending",
+          "active",
+          "disabled"
+        ]
+      },
       "OperatorAuthorityResponse": {
         "required": [
           "isInstanceAdmin",
@@ -12525,6 +12810,85 @@
             }
           }
         }
+      },
+      "OperatorResource": {
+        "required": [
+          "id",
+          "keycloakSubject",
+          "status",
+          "roles",
+          "revision",
+          "createdAt",
+          "updatedAt",
+          "_links"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "keycloakSubject": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OperatorAccountStatus"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorRole"
+            }
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "_links": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ControlPlaneHalLink"
+            }
+          }
+        }
+      },
+      "OperatorRevisionRequest": {
+        "required": [
+          "expectedRevision"
+        ],
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OperatorRole": {
+        "enum": [
+          "owner",
+          "administrator",
+          "operationsEngineer",
+          "supportEngineer",
+          "auditor"
+        ]
       },
       "PartnerAccountContextResource": {
         "required": [
@@ -13025,6 +13389,35 @@
         },
         "additionalProperties": false
       },
+      "RotateBootstrapSecretRequest": {
+        "required": [
+          "currentSecret",
+          "replacementSecret"
+        ],
+        "type": "object",
+        "properties": {
+          "currentSecret": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "password",
+            "writeOnly": true
+          },
+          "replacementSecret": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "password",
+            "writeOnly": true
+          }
+        }
+      },
       "RotateCoolifyCredentialRequest": {
         "required": [
           "tokenPermissions",
@@ -13039,7 +13432,7 @@
             }
           },
           "credential": {
-            "maxLength": 16384,
+            "maxLength": 512,
             "minLength": 1,
             "type": "string",
             "format": "password",
@@ -13298,6 +13691,23 @@
           }
         },
         "additionalProperties": false
+      },
+      "WebhookPortalAccessResource": {
+        "required": [
+          "url",
+          "expiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
       }
     },
     "securitySchemes": {
@@ -13338,10 +13748,10 @@
       "name": "Managed Tenant Bindings"
     },
     {
-      "name": "Client Onboarding Callbacks"
+      "name": "Managed Event Instances"
     },
     {
-      "name": "Managed Event Instances"
+      "name": "Initialization"
     },
     {
       "name": "Partners"
@@ -13354,6 +13764,9 @@
     },
     {
       "name": "Client Onboarding"
+    },
+    {
+      "name": "Outbound Webhooks"
     },
     {
       "name": "Event Deployments"

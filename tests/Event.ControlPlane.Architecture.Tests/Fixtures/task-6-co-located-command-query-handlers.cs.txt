@@ -1,0 +1,8 @@
+// ABOUTME: Supplies an isolated Task 6 command-query handler aggregate for adversarial verification.
+// ABOUTME: Contains two distinct handler classes so the structure guard must reject the file.
+
+public sealed class ExampleCommandHandler
+    : IRequestHandler<ExampleCommand, Unit>;
+
+public sealed class ExampleQueryHandler
+    : IRequestHandler<ExampleQuery, Unit>;

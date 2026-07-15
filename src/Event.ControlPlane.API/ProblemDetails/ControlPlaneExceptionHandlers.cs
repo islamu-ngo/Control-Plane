@@ -1,5 +1,5 @@
-// ABOUTME: Maps validation and unexpected API exceptions to stable secret-safe RFC7807 responses.
-// ABOUTME: Keeps handled-exception diagnostics enabled while logging payload-free correlation context.
+// ABOUTME: Maps authorization, validation, and unexpected API exceptions to stable secret-safe RFC7807 responses.
+// ABOUTME: Preserves distinct authentication, not-found, forbidden, and dependency-unavailable semantics.
 
 using Event.ControlPlane.API.Platform;
 using Event.ControlPlane.Application.Authorization;
@@ -25,9 +25,16 @@ internal sealed class RequestAuthorizationExceptionHandler(
             return false;
         }
 
-        var status = authorizationException.Error.Category == ApplicationErrorCategory.Authentication
-            ? StatusCodes.Status401Unauthorized
-            : StatusCodes.Status403Forbidden;
+        (int status, string title) = authorizationException.Error.Category switch
+        {
+            ApplicationErrorCategory.Authentication =>
+                (StatusCodes.Status401Unauthorized, "Authentication Required"),
+            ApplicationErrorCategory.NotFound =>
+                (StatusCodes.Status404NotFound, "Not Found"),
+            ApplicationErrorCategory.Dependency =>
+                (StatusCodes.Status503ServiceUnavailable, "Authorization Service Unavailable"),
+            _ => (StatusCodes.Status403Forbidden, "Forbidden")
+        };
         logger.LogWarning(
             "Application authorization rejected request with code {AuthorizationCode}",
             authorizationException.Error.Code);
@@ -38,9 +45,7 @@ internal sealed class RequestAuthorizationExceptionHandler(
             ProblemDetails = new Microsoft.AspNetCore.Mvc.ProblemDetails
             {
                 Status = status,
-                Title = status == StatusCodes.Status401Unauthorized
-                    ? "Authentication Required"
-                    : "Forbidden",
+                Title = title,
                 Type = $"urn:event-control-plane:problem:{authorizationException.Error.Code}",
                 Detail = authorizationException.Error.RedactedMessage,
                 Instance = httpContext.Request.Path,

@@ -10,6 +10,8 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <ProjectReference Include="..\Event.ControlPlane.Application\Event.ControlPlane.Application.csproj" />
+    <ProjectReference Include="..\Event.ControlPlane.Infrastructure\Event.ControlPlane.Infrastructure.csproj" />
     <ProjectReference Include="..\Event.ControlPlane.Persistence\Event.ControlPlane.Persistence.csproj" />
     <ProjectReference Include="..\Event.ControlPlane.ServiceDefaults\Event.ControlPlane.ServiceDefaults.csproj" />
   </ItemGroup>

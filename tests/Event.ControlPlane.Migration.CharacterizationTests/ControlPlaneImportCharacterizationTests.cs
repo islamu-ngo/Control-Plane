@@ -2,6 +2,7 @@
 // ABOUTME: Characterizes Interactive Server composition, the Razor RCL, and frozen client provenance.
 
 using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace Event.ControlPlane.Migration.CharacterizationTests;
 
@@ -55,13 +56,23 @@ public sealed class ControlPlaneImportCharacterizationTests
         var project = ReadImportedSource("src/Event.ControlPlane.Blazor/Event.ControlPlane.Blazor.csproj");
         var nswag = ReadImportedSource("src/Event.ControlPlane.Blazor/nswag.json");
         var contractCheck = ReadImportedSource("scripts/check-generated-contracts.sh");
+        using JsonDocument provenance = JsonDocument.Parse(
+            ReadImportedSource("deploy/provenance/public-private-boundary.json"));
+        JsonElement approvedArtifact = provenance.RootElement
+            .GetProperty("privateRepository")
+            .GetProperty("generatedArtifacts")
+            .EnumerateArray()
+            .Single(artifact => artifact.GetProperty("path").GetString()
+                == "src/Event.ControlPlane.Blazor/Clients/ControlPlaneApiClient.g.cs");
+        string approvedHash = approvedArtifact.GetProperty("sha256").GetString()
+            ?? throw new InvalidOperationException("The approved generated-client hash is missing.");
+        long approvedBytes = approvedArtifact.GetProperty("bytes").GetInt64();
         var actualHash = Convert.ToHexString(
             SHA256.HashData(await File.ReadAllBytesAsync(generatedClientPath))).ToLowerInvariant();
 
         await Assert.That(File.Exists(generatedClientPath)).IsTrue();
-        await Assert.That(new FileInfo(generatedClientPath).Length).IsGreaterThan(500_000);
-        await Assert.That(actualHash).IsEqualTo(
-            "759e318074a1c4bdaacab18105e6ce5c3a93c095954bbdd8b5bf427e471f04dd");
+        await Assert.That(new FileInfo(generatedClientPath).Length).IsEqualTo(approvedBytes);
+        await Assert.That(actualHash).IsEqualTo(approvedHash);
         await Assert.That(project).Contains("<Compile Update=\"Clients\\ControlPlaneApiClient.g.cs\">");
         await Assert.That(project).Contains("<AutoGen>true</AutoGen>");
         await Assert.That(project).Contains("<DependentUpon>nswag.json</DependentUpon>");

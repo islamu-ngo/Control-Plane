@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "contract": "mandatory-v1",
+  "requiredArtifacts": [
+    "control-plane.dump",
+    "api-data-protection-keys.tgz",
+    "api-credentials.tgz",
+    "bff-data-protection-keys.tgz",
+    "bff-sessions.tgz",
+    "images.txt",
+    "migrations.txt",
+    "recovery-contract.json",
+    "cerbos-policy-bundle.tgz",
+    "cerbos-bundle-version.txt",
+    "topology-contract.json",
+    "provider-recovery-evidence.txt",
+    "SHA256SUMS"
+  ],
+  "excludedArtifacts": [
+    "plaintext-secrets",
+    "external-provider-logs",
+    "external-provider-databases"
+  ],
+  "restoreOrder": [
+    "integrity",
+    "postgresql",
+    "api-data-protection-and-credentials",
+    "bff-data-protection-and-sessions",
+    "migrations-and-provider-convergence",
+    "api-and-workers",
+    "blazor",
+    "disposable-behavioral-drill"
+  ]
+}

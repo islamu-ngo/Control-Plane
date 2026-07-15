@@ -1,11 +1,13 @@
 // ABOUTME: Maps minimal private login, logout, and forbidden endpoints for the Interactive Server host.
-// ABOUTME: Enforces strict local returns, generic unconfigured failure, authorization, and antiforgery.
+// ABOUTME: Enforces strict local returns, Keycloak-only challenges, authorization, and antiforgery.
 
 using Event.ControlPlane.Blazor.Authentication;
+using Event.ControlPlane.Blazor.Services;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.Mvc;
 
 namespace Event.ControlPlane.Blazor.Endpoints;
 
@@ -29,6 +31,10 @@ public static class ControlPlaneAuthEndpointExtensions
 
             return await next(context);
         });
+        RequireAntiforgery(app.MapPost("/auth/bootstrap/proof", IssueBootstrapProofAsync)
+            .RequireAuthorization());
+        RequireAntiforgery(app.MapPost("/auth/bootstrap/owner", ClaimFirstOwnerAsync)
+            .RequireAuthorization());
         app.MapGet("/forbidden", () => Results.Problem(
                 title: "Access denied",
                 statusCode: StatusCodes.Status403Forbidden))
@@ -36,20 +42,104 @@ public static class ControlPlaneAuthEndpointExtensions
         return app;
     }
 
-    private static async Task LoginAsync(HttpContext context, BlazorOidcOptions oidc)
+    private static RouteHandlerBuilder RequireAntiforgery(RouteHandlerBuilder endpoint)
+    {
+        endpoint.WithMetadata(new RequireAntiforgeryTokenAttribute());
+        endpoint.AddEndpointFilter(async (context, next) =>
+        {
+            var validation = context.HttpContext.Features.Get<IAntiforgeryValidationFeature>();
+            return validation is { IsValid: false }
+                ? Results.Problem(
+                    title: "Antiforgery validation failed",
+                    statusCode: StatusCodes.Status400BadRequest)
+                : await next(context);
+        });
+        return endpoint;
+    }
+
+    private static async Task<IResult> IssueBootstrapProofAsync(
+        HttpContext context,
+        [FromServices] BootstrapBffService service,
+        CancellationToken cancellationToken)
     {
         context.Response.Headers.CacheControl = "no-store";
-        if (!oidc.IsConfigured)
+        var session = await GetBootstrapSessionAsync(context);
+        if (session is null)
         {
-            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-            await context.Response.WriteAsJsonAsync(new
-            {
-                title = "Authentication is not configured.",
-                status = StatusCodes.Status503ServiceUnavailable
-            });
-            return;
+            return Results.Unauthorized();
         }
 
+        if (!context.Request.HasFormContentType)
+        {
+            return Results.BadRequest();
+        }
+
+        var form = await context.Request.ReadFormAsync(cancellationToken);
+        var secret = form["deploymentSecret"].ToString();
+        if (secret.Length is < 1 or > 512)
+        {
+            return Results.BadRequest();
+        }
+
+        return MapBootstrapStatus(await service.IssueProofAsync(
+            session.Value.Key,
+            session.Value.Subject,
+            secret.AsMemory(),
+            cancellationToken));
+    }
+
+    private static async Task<IResult> ClaimFirstOwnerAsync(
+        HttpContext context,
+        [FromServices] BootstrapBffService service,
+        CancellationToken cancellationToken)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var session = await GetBootstrapSessionAsync(context);
+        return session is null
+            ? Results.Unauthorized()
+            : MapBootstrapStatus(await service.ClaimFirstOwnerAsync(
+                session.Value.Key,
+                session.Value.Subject,
+                cancellationToken));
+    }
+
+    private static async Task<(string Key, string Subject)?> GetBootstrapSessionAsync(
+        HttpContext context)
+    {
+        var authentication = await context.AuthenticateAsync(
+            CookieAuthenticationDefaults.AuthenticationScheme);
+        var subject = authentication.Principal?.FindFirst("sub")?.Value
+            ?? authentication.Principal?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        return authentication.Succeeded
+            && authentication.Ticket is not null
+            && ProtectedTicketStore.TryGetSessionKey(authentication.Ticket, out var sessionKey)
+            && !string.IsNullOrWhiteSpace(subject)
+            && subject.Length <= 200
+                ? (sessionKey, subject)
+                : null;
+    }
+
+    private static IResult MapBootstrapStatus(BootstrapBffStatus status) => status switch
+    {
+        BootstrapBffStatus.Succeeded => Results.NoContent(),
+        BootstrapBffStatus.MissingProof => Results.Problem(
+            title: "Bootstrap proof is unavailable.",
+            statusCode: StatusCodes.Status410Gone),
+        BootstrapBffStatus.Unauthorized => Results.Unauthorized(),
+        BootstrapBffStatus.Rejected => Results.Problem(
+            title: "Bootstrap request was rejected.",
+            statusCode: StatusCodes.Status403Forbidden),
+        BootstrapBffStatus.Closed => Results.Problem(
+            title: "Control Plane initialization is closed.",
+            statusCode: StatusCodes.Status409Conflict),
+        _ => Results.Problem(
+            title: "Bootstrap service is unavailable.",
+            statusCode: StatusCodes.Status503ServiceUnavailable)
+    };
+
+    private static async Task LoginAsync(HttpContext context)
+    {
+        context.Response.Headers.CacheControl = "no-store";
         await context.ChallengeAsync(
             OpenIdConnectDefaults.AuthenticationScheme,
             new AuthenticationProperties

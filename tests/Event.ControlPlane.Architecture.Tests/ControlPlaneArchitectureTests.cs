@@ -11,6 +11,70 @@ public sealed class ControlPlaneArchitectureTests
     private static readonly string RepositoryRoot = FindRepositoryRoot();
 
     [Test]
+    public async Task HistoricalDedicatedPreviewMigration_IsCorrectedWithoutEditingHistory()
+    {
+        var historicalMigration = await File.ReadAllTextAsync(Path.Combine(
+            RepositoryRoot,
+            "src/Event.ControlPlane.Persistence/Migrations/20260712210818_BindDedicatedOnboardingExecution.cs"));
+        var generator = await File.ReadAllTextAsync(Path.Combine(
+            RepositoryRoot,
+            "src/Event.ControlPlane.Persistence/Migrations/ControlPlaneMigrationsSqlGenerator.cs"));
+        var registration = await File.ReadAllTextAsync(Path.Combine(
+            RepositoryRoot,
+            "src/Event.ControlPlane.Persistence/PersistenceServicesRegistration.cs"));
+
+        await Assert.That(historicalMigration)
+            .Contains("ck_client_onboarding_dedicated_previews_contract");
+        await Assert.That(historicalMigration)
+            .DoesNotContain("deployment_revision = table.Column<long>");
+        await Assert.That(generator).Contains("client_onboarding_dedicated_previews");
+        await Assert.That(generator).Contains("deployment_revision");
+        await Assert.That(generator).Contains("ck_client_onboarding_dedicated_previews_contract");
+        await Assert.That(registration)
+            .Contains("ReplaceService<IMigrationsSqlGenerator, ControlPlaneMigrationsSqlGenerator>");
+    }
+
+    [Test]
+    public async Task LegacyCallbackEngine_IsAbsentAfterAtomicSvixCutover()
+    {
+        string[] deletedFiles =
+        [
+            "src/Event.ControlPlane.Domain/Onboarding/ClientOnboardingCallbacks.cs",
+            "src/Event.ControlPlane.Application/Features/Onboarding/ClientOnboardingCallbackPorts.cs",
+            "src/Event.ControlPlane.Application/Features/Onboarding/ClientOnboardingCallbackEnqueuer.cs",
+            "src/Event.ControlPlane.Application/Features/Onboarding/ClientOnboardingCallbackFeature.cs",
+            "src/Event.ControlPlane.Application/Features/Onboarding/ClientOnboardingCallbackDeliveryProcessor.cs",
+            "src/Event.ControlPlane.Application/Features/Onboarding/ClientOnboardingCallbackContracts.cs",
+            "src/Event.ControlPlane.API/Onboarding/ClientOnboardingCallbackWorker.cs",
+            "src/Event.ControlPlane.Infrastructure/Callbacks/ClientOnboardingCallbackSender.cs"
+        ];
+
+        await Assert.That(deletedFiles.Where(path => File.Exists(Path.Combine(RepositoryRoot, path))))
+            .IsEmpty();
+
+        string source = string.Join('\n', Directory.EnumerateFiles(
+                Path.Combine(RepositoryRoot, "src"),
+                "*.cs",
+                SearchOption.AllDirectories)
+            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}Migrations{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .Select(File.ReadAllText));
+        string generatedClient = File.ReadAllText(Path.Combine(
+            RepositoryRoot,
+            "src/Event.ControlPlane.Blazor/Clients/ControlPlaneApiClient.g.cs"));
+
+        await Assert.That(source).DoesNotContain("CallbackSubscriptionId");
+        await Assert.That(source).DoesNotContain("CallbackSubscription");
+        await Assert.That(source).DoesNotContain("ClientOnboardingCallbackDelivery");
+        await Assert.That(source).DoesNotContain("IClientOnboardingCallbackSender");
+        await Assert.That(source).DoesNotContain("CallbackDeliveryWorker");
+        await Assert.That(source).DoesNotContain("SigningSecretReference");
+        await Assert.That(source).Contains("ControlPlaneWebhookPublicationEnqueuer");
+        await Assert.That(source).Contains("OutboundWebhookPublicationWorker");
+        await Assert.That(generatedClient).DoesNotContain("CallbackDelivery");
+        await Assert.That(generatedClient).DoesNotContain("CallbackSubscription");
+    }
+
+    [Test]
     public async Task ProductionProjectReferences_MatchPhaseTwoMatrix()
     {
         var expected = new Dictionary<string, string[]>(StringComparer.Ordinal)
@@ -32,8 +96,15 @@ public sealed class ControlPlaneArchitectureTests
             ["Event.ControlPlane.Blazor"] =
                 ["Event.ControlPlane.Client", "Event.ControlPlane.ServiceDefaults"],
             ["Event.ControlPlane.Client"] = [],
+            ["Event.ControlPlane.Maintenance"] =
+                ["Event.ControlPlane.Application", "Event.ControlPlane.Persistence"],
             ["Event.ControlPlane.MigrationService"] =
-                ["Event.ControlPlane.Persistence", "Event.ControlPlane.ServiceDefaults"],
+                [
+                    "Event.ControlPlane.Application",
+                    "Event.ControlPlane.Infrastructure",
+                    "Event.ControlPlane.Persistence",
+                    "Event.ControlPlane.ServiceDefaults"
+                ],
             ["Event.ControlPlane.AppHost"] =
                 [
                     "Event.ControlPlane.API",
@@ -51,6 +122,117 @@ public sealed class ControlPlaneArchitectureTests
             await Assert.That(references.Order(StringComparer.Ordinal))
                 .IsEquivalentTo(expected[projectName].Order(StringComparer.Ordinal));
         }
+    }
+
+    [Test]
+    public async Task LastOwnerRecovery_IsAvailableOnlyToTheMaintenanceExecutable()
+    {
+        foreach (var relativeDirectory in new[]
+                 {
+                     "src/Event.ControlPlane.API",
+                     "src/Event.ControlPlane.Blazor"
+                 })
+        {
+            foreach (var file in Directory.EnumerateFiles(
+                         Path.Combine(RepositoryRoot, relativeDirectory),
+                         "*.cs",
+                         SearchOption.AllDirectories))
+            {
+                var source = await File.ReadAllTextAsync(file);
+                await Assert.That(source).DoesNotContain("LastOwnerRecoveryService");
+                await Assert.That(source).DoesNotContain("RecoverLastOwnerRequest");
+            }
+        }
+
+        var maintenanceProgram = await File.ReadAllTextAsync(Path.Combine(
+            RepositoryRoot,
+            "src/Event.ControlPlane.Maintenance/Program.cs"));
+        await Assert.That(maintenanceProgram).Contains("LastOwnerRecoveryService");
+        await Assert.That(maintenanceProgram).Contains("TryAcquireRecoveryLeaseAsync");
+    }
+
+    [Test]
+    public async Task OutboundWebhookPublicationMigration_StoresCanonicalBytesWithoutTransportSecrets()
+    {
+        var migrationDirectory = Path.Combine(
+            RepositoryRoot,
+            "src/Event.ControlPlane.Persistence/Migrations");
+        var migrations = Directory.GetFiles(
+                migrationDirectory,
+                "*PersistOutboundWebhookPublications.cs")
+            .Where(path => !path.EndsWith(".Designer.cs", StringComparison.Ordinal))
+            .ToArray();
+        await Assert.That(migrations).Count().IsEqualTo(1);
+
+        var source = await File.ReadAllTextAsync(migrations[0]);
+        await Assert.That(source).Contains("outbound_webhook_publications");
+        await Assert.That(source).Contains("partner_webhook_applications");
+        await Assert.That(source).Contains("canonical_payload");
+        await Assert.That(source).Contains("sha256(canonical_payload)");
+        await Assert.That(source).Contains("ux_outbound_webhook_publications_owner_idempotency");
+        await Assert.That(source).Contains("ix_outbound_webhook_publications_due");
+        await Assert.That(source).Contains("ix_outbound_webhook_publications_reconcile");
+        foreach (var forbiddenColumn in new[]
+                 {
+                     "endpoint_url",
+                     "signing_secret",
+                     "api_key",
+                     "provider_response_body"
+                 })
+        {
+            await Assert.That(source).DoesNotContain(forbiddenColumn);
+        }
+    }
+
+    [Test]
+    public async Task CallbackCutoverMigration_PreservesBoundedEvidenceAndDropsLegacyAuthority()
+    {
+        var migration = Directory.GetFiles(
+                Path.Combine(RepositoryRoot, "src/Event.ControlPlane.Persistence/Migrations"),
+                "*CutOverToSvixPublications.cs")
+            .Single(path => !path.EndsWith(".Designer.cs", StringComparison.Ordinal));
+        var source = await File.ReadAllTextAsync(migration);
+        var upSource = source[..source.IndexOf("protected override void Down", StringComparison.Ordinal)];
+
+        await Assert.That(upSource).Contains("webhook.legacy-cutover");
+        await Assert.That(upSource).Contains("legacy_callback_cutover_ambiguous");
+        await Assert.That(upSource).Contains("client_onboarding_callback_deliveries");
+        await Assert.That(upSource).Contains("callback_subscriptions");
+        await Assert.That(upSource).Contains("callback_subscription_id");
+        await Assert.That(upSource).Contains("canonical_payload");
+        await Assert.That(upSource).Contains("sha256(canonical.canonical_payload)");
+        await Assert.That(upSource).DoesNotContain("signing_secret_reference,");
+        await Assert.That(upSource).DoesNotContain("endpoint,");
+        await Assert.That(upSource).DoesNotContain("last_signing_key_id,");
+        await Assert.That(upSource).DoesNotContain("last_signing_key_version,");
+    }
+
+    [Test]
+    public async Task CanonicalWebhookEnqueuer_IsProviderFreeAndIsTheSoleRuntimeEnqueuePath()
+    {
+        var source = await File.ReadAllTextAsync(Path.Combine(
+            RepositoryRoot,
+            "src/Event.ControlPlane.Application/Webhooks/ControlPlaneWebhookPublicationEnqueuer.cs"));
+        await Assert.That(source).Contains("SerializeToUtf8Bytes");
+        await Assert.That(source).Contains("SHA256.HashData");
+        await Assert.That(source).Contains("GetByIdempotencyKeyAsync");
+        await Assert.That(source).Contains("publications.AddAsync");
+        await Assert.That(source).DoesNotContain("ClientOnboardingCallbackEnqueuer");
+        await Assert.That(source).DoesNotContain("IClientOnboardingCallbackSender");
+        await Assert.That(source).DoesNotContain("Svix");
+
+        var onboardingFeature = await File.ReadAllTextAsync(Path.Combine(
+            RepositoryRoot,
+            "src/Event.ControlPlane.Application/Features/Onboarding/ClientOnboardingFeature.cs"));
+        var operationProcessor = string.Join('\n', await Task.WhenAll(Directory.GetFiles(
+            Path.Combine(RepositoryRoot, "src/Event.ControlPlane.Application/Features/Operations"),
+            "ProvisioningOperationProcessor*.cs",
+            SearchOption.TopDirectoryOnly)
+            .Select(path => File.ReadAllTextAsync(path))));
+        await Assert.That(onboardingFeature).Contains("ControlPlaneWebhookPublicationEnqueuer");
+        await Assert.That(operationProcessor).Contains("ControlPlaneWebhookPublicationEnqueuer");
+        await Assert.That(onboardingFeature).DoesNotContain("ClientOnboardingCallbackEnqueuer");
+        await Assert.That(operationProcessor).DoesNotContain("ClientOnboardingCallbackEnqueuer");
     }
 
     [Test]

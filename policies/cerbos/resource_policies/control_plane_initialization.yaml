@@ -1,0 +1,19 @@
+# ABOUTME: Governs first-owner initialization visibility and open-only mutations.
+# ABOUTME: Keeps initialization closure permanent and separate from offline recovery.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: "control_plane_initialization"
+  version: "20260715_1"
+  rules:
+    - actions: ["read"]
+      effect: EFFECT_ALLOW
+      roles: ["BootstrapHuman"]
+      condition:
+        match:
+          expr: request.principal.attr.authenticated == true && request.principal.attr.operator_status in ["pending", "active"] && "control-plane.operator" in request.principal.attr.scopes
+    - actions: ["issue_proof", "claim_first_owner", "rotate_secret"]
+      effect: EFFECT_ALLOW
+      roles: ["BootstrapHuman"]
+      condition:
+        match:
+          expr: request.principal.attr.authenticated == true && request.principal.attr.operator_status in ["pending", "active"] && "control-plane.operator" in request.principal.attr.scopes && request.resource.attr.status == "open"

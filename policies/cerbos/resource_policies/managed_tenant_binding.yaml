@@ -1,0 +1,13 @@
+# ABOUTME: Governs partner-machine managed-tenant binding reads within ownership.
+# ABOUTME: Requires the onboarding-read scope and exact partner binding.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: "managed_tenant_binding"
+  version: "20260715_1"
+  rules:
+    - actions: ["read"]
+      effect: EFFECT_ALLOW
+      roles: ["PartnerMachine"]
+      condition:
+        match:
+          expr: request.principal.attr.authenticated == true && "control-plane.onboarding.read" in request.principal.attr.scopes && request.principal.attr.partner_account_id == request.resource.attr.partner_account_id

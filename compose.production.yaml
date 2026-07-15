@@ -1,7 +1,12 @@
 # ABOUTME: Defines the private Control Plane production dependency and startup graph.
-# ABOUTME: Keeps migrations and the additive Keycloak extension ahead of non-root API and Blazor services.
+# ABOUTME: Keeps validated identity, policy, and migration dependencies ahead of non-root API and Blazor services.
 
 name: event-control-plane
+
+x-control-plane-topology:
+  contract: deploy/coolify/control-plane-topologies.json#mandatory-v1
+  ownership: managed-postgresql-managed-cerbos-external-keycloak-external-svix
+  coolify: external
 
 services:
   production-environment-validation:
@@ -16,6 +21,7 @@ services:
       CONTROL_PLANE_API_PUBLIC_URL: ${CONTROL_PLANE_API_PUBLIC_URL:?set CONTROL_PLANE_API_PUBLIC_URL}
       CONTROL_PLANE_BLAZOR_PUBLIC_URL: ${CONTROL_PLANE_BLAZOR_PUBLIC_URL:?set CONTROL_PLANE_BLAZOR_PUBLIC_URL}
       CONTROL_PLANE_OIDC_AUTHORITY: ${CONTROL_PLANE_OIDC_AUTHORITY:?set CONTROL_PLANE_OIDC_AUTHORITY}
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-ISLAMU-Control-Plane-Admin}
       CONTROL_PLANE_POSTGRES_PASSWORD: ${CONTROL_PLANE_POSTGRES_PASSWORD:?set CONTROL_PLANE_POSTGRES_PASSWORD}
       CONTROL_PLANE_PARTNER_DISPLAY_NAME: ${CONTROL_PLANE_PARTNER_DISPLAY_NAME:?set CONTROL_PLANE_PARTNER_DISPLAY_NAME}
       KEYCLOAK_INTERNAL_URL: ${KEYCLOAK_INTERNAL_URL:?set KEYCLOAK_INTERNAL_URL}
@@ -23,6 +29,9 @@ services:
       KEYCLOAK_CONTROL_PLANE_CLIENT_SECRET: ${KEYCLOAK_CONTROL_PLANE_CLIENT_SECRET:?set KEYCLOAK_CONTROL_PLANE_CLIENT_SECRET}
       KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_SECRET: ${KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_SECRET:?set KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_SECRET}
       KEYCLOAK_CONTROL_PLANE_PARTNER_ACCOUNT_ID: ${KEYCLOAK_CONTROL_PLANE_PARTNER_ACCOUNT_ID:?set KEYCLOAK_CONTROL_PLANE_PARTNER_ACCOUNT_ID}
+      CONTROL_PLANE_INITIALIZATION_SECRET: ${CONTROL_PLANE_INITIALIZATION_SECRET:?set CONTROL_PLANE_INITIALIZATION_SECRET}
+      SVIX_ENDPOINT: ${SVIX_ENDPOINT:?set SVIX_ENDPOINT}
+      SVIX_AUTH_TOKEN: ${SVIX_AUTH_TOKEN:?set SVIX_AUTH_TOKEN}
     cap_drop:
       - ALL
     security_opt:
@@ -55,6 +64,61 @@ services:
     networks:
       - control-plane
 
+  cerbos-policy-validation:
+    image: ghcr.io/cerbos/cerbos@sha256:c3fe64202e3793b7e9c41c5cbfcf390a51fb28ebce0a7d70754155e70db839c4
+    command:
+      - compile
+      - /policies
+    restart: "no"
+    read_only: true
+    network_mode: none
+    volumes:
+      - ./policies/cerbos:/policies:ro
+    depends_on:
+      production-environment-validation:
+        condition: service_completed_successfully
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  cerbos-authorization:
+    image: ghcr.io/cerbos/cerbos@sha256:c3fe64202e3793b7e9c41c5cbfcf390a51fb28ebce0a7d70754155e70db839c4
+    command:
+      - server
+      - --config=/config/cerbos.yaml
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    expose:
+      - "3592"
+      - "3593"
+    environment:
+      CERBOS_CONFIG: /config/cerbos.yaml
+    volumes:
+      - ./policies/cerbos:/policies:ro
+      - ./docker/cerbos/cerbos.yaml:/config/cerbos.yaml:ro
+    depends_on:
+      cerbos-policy-validation:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - cerbos
+        - healthcheck
+        - --config=/config/cerbos.yaml
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - control-plane
+
   keycloak-control-plane-provisioner:
     build:
       context: .
@@ -66,15 +130,12 @@ services:
       - /tmp:rw,noexec,nosuid,size=16m
     environment:
       KEYCLOAK_INTERNAL_URL: ${KEYCLOAK_INTERNAL_URL:?set KEYCLOAK_INTERNAL_URL}
-      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-ISLAMU}
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-ISLAMU-Control-Plane-Admin}
       KEYCLOAK_ADMIN_REALM: ${KEYCLOAK_ADMIN_REALM:-master}
       KEYCLOAK_ADMIN_CLIENT_ID: ${KEYCLOAK_ADMIN_CLIENT_ID:?set KEYCLOAK_ADMIN_CLIENT_ID}
       KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:?set KEYCLOAK_ADMIN_CLIENT_SECRET}
       KEYCLOAK_CONTROL_PLANE_PUBLIC_URL: ${CONTROL_PLANE_BLAZOR_PUBLIC_URL:?set CONTROL_PLANE_BLAZOR_PUBLIC_URL}
-      KEYCLOAK_CONTROL_PLANE_CLIENT_ID: ${KEYCLOAK_CONTROL_PLANE_CLIENT_ID:-islamu-event-control-plane}
-      KEYCLOAK_CONTROL_PLANE_API_CLIENT_ID: ${KEYCLOAK_CONTROL_PLANE_API_CLIENT_ID:-event-control-plane-api}
       KEYCLOAK_CONTROL_PLANE_CLIENT_SECRET: ${KEYCLOAK_CONTROL_PLANE_CLIENT_SECRET:?set KEYCLOAK_CONTROL_PLANE_CLIENT_SECRET}
-      KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_ID: ${KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_ID:-event-control-plane-partner-automation}
       KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_SECRET: ${KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_SECRET:?set KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_SECRET}
       KEYCLOAK_CONTROL_PLANE_PARTNER_ACCOUNT_ID: ${KEYCLOAK_CONTROL_PLANE_PARTNER_ACCOUNT_ID:?set KEYCLOAK_CONTROL_PLANE_PARTNER_ACCOUNT_ID}
       KEYCLOAK_CONTROL_PLANE_PROVISIONING_REQUIRED: "true"
@@ -104,8 +165,15 @@ services:
       Migration__DatabaseReadyRetrySeconds: ${CONTROL_PLANE_MIGRATION_RETRY_SECONDS:-2}
       PartnerBootstrap__PartnerAccountId: ${KEYCLOAK_CONTROL_PLANE_PARTNER_ACCOUNT_ID:?set KEYCLOAK_CONTROL_PLANE_PARTNER_ACCOUNT_ID}
       PartnerBootstrap__DisplayName: ${CONTROL_PLANE_PARTNER_DISPLAY_NAME:?set CONTROL_PLANE_PARTNER_DISPLAY_NAME}
+      CredentialProtection__KeyDirectory: /var/lib/event-control-plane/data-protection-keys
+      CredentialProtection__CredentialDirectory: /var/lib/event-control-plane/credentials
+      Svix__Endpoint: ${SVIX_ENDPOINT:?set SVIX_ENDPOINT}
+      Svix__AuthToken: ${SVIX_AUTH_TOKEN:?set SVIX_AUTH_TOKEN}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-deployment.environment.name=production}
+    volumes:
+      - control-plane-data-protection-keys:/var/lib/event-control-plane/data-protection-keys
+      - control-plane-credentials:/var/lib/event-control-plane/credentials
     depends_on:
       production-environment-validation:
         condition: service_completed_successfully
@@ -140,19 +208,24 @@ services:
       HEALTHCHECK_HOST_HEADER: ${CONTROL_PLANE_API_HOST:?set CONTROL_PLANE_API_HOST}
       ConnectionStrings__ControlPlaneDb: Host=postgres;Port=5432;Database=${CONTROL_PLANE_POSTGRES_DATABASE:-event_control_plane};Username=${CONTROL_PLANE_POSTGRES_USER:-event_control_plane};Password=${CONTROL_PLANE_POSTGRES_PASSWORD:?set CONTROL_PLANE_POSTGRES_PASSWORD}
       ApiJwt__Authority: ${CONTROL_PLANE_OIDC_AUTHORITY:?set CONTROL_PLANE_OIDC_AUTHORITY}
-      ApiJwt__Audience: ${KEYCLOAK_CONTROL_PLANE_API_CLIENT_ID:-event-control-plane-api}
-      ApiJwt__AuthorizedParties__0: ${KEYCLOAK_CONTROL_PLANE_CLIENT_ID:-islamu-event-control-plane}
+      ApiJwt__Audience: event-control-plane-api
+      ApiJwt__AuthorizedParties__0: islamu-event-control-plane
       PartnerMachineJwt__Authority: ${CONTROL_PLANE_OIDC_AUTHORITY:?set CONTROL_PLANE_OIDC_AUTHORITY}
-      PartnerMachineJwt__Audience: ${KEYCLOAK_CONTROL_PLANE_API_CLIENT_ID:-event-control-plane-api}
-      PartnerMachineJwt__AuthorizedParties__0: ${KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_ID:-event-control-plane-partner-automation}
+      PartnerMachineJwt__Audience: event-control-plane-api
+      PartnerMachineJwt__AuthorizedParties__0: event-control-plane-partner-automation
       ForwardedHeaders__KnownNetworks__0: ${CONTROL_PLANE_TRUSTED_PROXY_NETWORK:?set CONTROL_PLANE_TRUSTED_PROXY_NETWORK}
       ForwardedHeaders__AllowedHosts__0: ${CONTROL_PLANE_API_HOST:?set CONTROL_PLANE_API_HOST}
       CredentialProtection__KeyDirectory: /var/lib/event-control-plane/data-protection-keys
       CredentialProtection__CredentialDirectory: /var/lib/event-control-plane/credentials
+      ControlPlaneInitialization__DeploymentSecret: ${CONTROL_PLANE_INITIALIZATION_SECRET:?set CONTROL_PLANE_INITIALIZATION_SECRET}
       EventStack__ControlPlanePublicUrl: ${CONTROL_PLANE_API_PUBLIC_URL:?set CONTROL_PLANE_API_PUBLIC_URL}
       EventStack__ApiImageRepository: ${EVENT_API_IMAGE_REPOSITORY:-ghcr.io/islamu-ngo/islamu-event-api}
       EventStack__BlazorImageRepository: ${EVENT_BLAZOR_IMAGE_REPOSITORY:-ghcr.io/islamu-ngo/islamu-event-ui}
       EventStack__MigrationImageRepository: ${EVENT_MIGRATION_IMAGE_REPOSITORY:-ghcr.io/islamu-ngo/islamu-event-migration}
+      Cerbos__Endpoint: http://cerbos-authorization:3593
+      Cerbos__PolicyBundleVersion: 20260715_1
+      Svix__Endpoint: ${SVIX_ENDPOINT:?set SVIX_ENDPOINT}
+      Svix__AuthToken: ${SVIX_AUTH_TOKEN:?set SVIX_AUTH_TOKEN}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-deployment.environment.name=production}
     volumes:
@@ -167,6 +240,8 @@ services:
         condition: service_completed_successfully
       control-plane-migrationservice:
         condition: service_completed_successfully
+      cerbos-authorization:
+        condition: service_healthy
     cap_drop:
       - ALL
     security_opt:
@@ -194,7 +269,7 @@ services:
       HEALTHCHECK_PATH: /health
       HEALTHCHECK_HOST_HEADER: ${CONTROL_PLANE_BLAZOR_HOST:?set CONTROL_PLANE_BLAZOR_HOST}
       BlazorOidc__Authority: ${CONTROL_PLANE_OIDC_AUTHORITY:?set CONTROL_PLANE_OIDC_AUTHORITY}
-      BlazorOidc__ClientId: ${KEYCLOAK_CONTROL_PLANE_CLIENT_ID:-islamu-event-control-plane}
+      BlazorOidc__ClientId: islamu-event-control-plane
       BlazorOidc__ClientSecret: ${KEYCLOAK_CONTROL_PLANE_CLIENT_SECRET:?set KEYCLOAK_CONTROL_PLANE_CLIENT_SECRET}
       ControlPlaneApi__BaseUrl: http://control-plane-api:8080/
       ForwardedHeaders__KnownNetworks__0: ${CONTROL_PLANE_TRUSTED_PROXY_NETWORK:?set CONTROL_PLANE_TRUSTED_PROXY_NETWORK}

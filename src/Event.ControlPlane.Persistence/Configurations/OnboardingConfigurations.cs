@@ -29,7 +29,6 @@ public sealed class ClientOnboardingOrderConfiguration
         builder.Property(entity => entity.DeploymentSpecificationHash).HasMaxLength(64);
         builder.Property(entity => entity.DeploymentPreviewHash).HasMaxLength(64);
         builder.Property(entity => entity.ExecutionPreflightHash).HasMaxLength(64);
-        builder.Property(entity => entity.CallbackSubscriptionId);
         builder.Property(entity => entity.State).HasConversion<string>().HasMaxLength(40).IsRequired();
         builder.Property(entity => entity.RequestHash).HasMaxLength(64).IsRequired();
         builder.Property(entity => entity.CreatedByActorId).HasMaxLength(200).IsRequired();
@@ -62,10 +61,6 @@ public sealed class ClientOnboardingOrderConfiguration
         builder.HasOne<EventDeploymentRevision>()
             .WithMany()
             .HasForeignKey(entity => entity.DedicatedDeploymentRevisionId)
-            .OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<CallbackSubscription>()
-            .WithMany()
-            .HasForeignKey(entity => entity.CallbackSubscriptionId)
             .OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<ManagedEventInstance>()
             .WithMany()
@@ -313,123 +308,6 @@ public sealed class ClientOnboardingOrderEventConfiguration
         builder.Property(entity => entity.Code).HasMaxLength(100);
         builder.Property(entity => entity.OccurredAt).IsRequired();
         builder.HasIndex("ClientOnboardingOrderId", nameof(ClientOnboardingOrderEvent.OccurredAt));
-    }
-}
-
-public sealed class CallbackSubscriptionConfiguration
-    : IEntityTypeConfiguration<CallbackSubscription>
-{
-    public void Configure(EntityTypeBuilder<CallbackSubscription> builder)
-    {
-        builder.ConfigureRoot("callback_subscriptions");
-        builder.Property(entity => entity.Endpoint)
-            .HasConversion(ConfigurationConventions.UriConverter)
-            .HasMaxLength(CallbackSubscription.MaximumEndpointLength)
-            .IsRequired();
-        builder.Property(entity => entity.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
-        builder.Property(entity => entity.SigningKeyId).IsRequired();
-        builder.Property(entity => entity.SigningKeyVersion).IsRequired();
-        builder.Property(entity => entity.SigningSecretReference).HasMaxLength(500).IsRequired();
-        builder.Property(entity => entity.CreatedAt).IsRequired();
-        builder.Property(entity => entity.UpdatedAt).IsRequired();
-        builder.HasOne<PartnerAccount>()
-            .WithMany()
-            .HasForeignKey(entity => entity.PartnerAccountId)
-            .OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<CustomerAccount>()
-            .WithMany()
-            .HasForeignKey(entity => entity.CustomerAccountId)
-            .OnDelete(DeleteBehavior.Restrict);
-        builder.HasIndex(entity => new
-        {
-            entity.PartnerAccountId,
-            entity.CustomerAccountId,
-            entity.Status
-        });
-        builder.ToTable(table =>
-        {
-            table.HasCheckConstraint(
-                "ck_callback_subscriptions_signing_key_version",
-                "signing_key_version > 0");
-            table.HasCheckConstraint(
-                "ck_callback_subscriptions_secret_reference",
-                "signing_secret_reference ~ '^callback:[0-9a-f]{32}$'");
-            table.HasCheckConstraint(
-                "ck_callback_subscriptions_revoked",
-                "(status = 'Revoked') = (revoked_at IS NOT NULL)");
-        });
-    }
-}
-
-public sealed class ClientOnboardingCallbackDeliveryConfiguration
-    : IEntityTypeConfiguration<ClientOnboardingCallbackDelivery>
-{
-    public void Configure(EntityTypeBuilder<ClientOnboardingCallbackDelivery> builder)
-    {
-        builder.ConfigureRoot("client_onboarding_callback_deliveries");
-        builder.Property(entity => entity.EventType).HasMaxLength(100).IsRequired();
-        builder.Property(entity => entity.State).HasConversion<string>().HasMaxLength(40).IsRequired();
-        builder.Ignore(entity => entity.SchemaVersion);
-        builder.Property(entity => entity.Payload)
-            .HasColumnType("jsonb")
-            .HasMaxLength(ClientOnboardingCallbackDelivery.MaximumPayloadLength)
-            .IsRequired();
-        builder.Property(entity => entity.PayloadHash).HasMaxLength(64).IsRequired();
-        builder.Property(entity => entity.CorrelationId).HasMaxLength(200).IsRequired();
-        builder.Property(entity => entity.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
-        builder.Property(entity => entity.MaxAttempts).IsRequired();
-        builder.Property(entity => entity.FailureCode)
-            .HasMaxLength(ClientOnboardingCallbackDelivery.MaximumFailureCodeLength);
-        builder.Property(entity => entity.ClaimOwner).HasMaxLength(200);
-        builder.Property(entity => entity.OccurredAt).IsRequired();
-        builder.Property(entity => entity.CreatedAt).IsRequired();
-        builder.HasOne<PartnerAccount>()
-            .WithMany()
-            .HasForeignKey(entity => entity.PartnerAccountId)
-            .OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<CustomerAccount>()
-            .WithMany()
-            .HasForeignKey(entity => entity.CustomerAccountId)
-            .OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<CallbackSubscription>()
-            .WithMany()
-            .HasForeignKey(entity => entity.SubscriptionId)
-            .OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<ClientOnboardingOrder>()
-            .WithMany()
-            .HasForeignKey(entity => entity.OnboardingOrderId)
-            .OnDelete(DeleteBehavior.Restrict);
-        builder.HasIndex(entity => entity.EventId).IsUnique();
-        builder.HasIndex(entity => new
-        {
-            entity.PartnerAccountId,
-            entity.OnboardingOrderId,
-            entity.Status,
-            entity.CreatedAt
-        });
-        builder.HasIndex(entity => new
-        {
-            entity.Status,
-            entity.NextAttemptAt,
-            entity.ClaimExpiresAt,
-            entity.CreatedAt
-        });
-        builder.ToTable(table =>
-        {
-            table.HasCheckConstraint(
-                "ck_client_onboarding_callback_deliveries_payload_hash",
-                "payload_hash ~ '^[0-9a-f]{64}$'");
-            table.HasCheckConstraint(
-                "ck_client_onboarding_callback_deliveries_attempts",
-                $"attempt_count >= 0 AND max_attempts > 0 AND max_attempts <= {ClientOnboardingCallbackDelivery.MaximumAttempts} AND attempt_count <= max_attempts");
-            table.HasCheckConstraint(
-                "ck_client_onboarding_callback_deliveries_claim",
-                "(status = 'Processing') = (claim_owner IS NOT NULL AND claim_expires_at IS NOT NULL)");
-            table.HasCheckConstraint(
-                "ck_client_onboarding_callback_deliveries_terminal",
-                "(status = 'Delivered') = (delivered_at IS NOT NULL) "
-                + "AND (status = 'DeadLettered') = (dead_lettered_at IS NOT NULL)");
-        });
     }
 }
 

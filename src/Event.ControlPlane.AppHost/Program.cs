@@ -2,20 +2,30 @@
 // ABOUTME: Keeps AppHost free of domain behavior and lower-layer library references.
 
 using System.Text.Json;
+using System.Security.Cryptography;
+using System.Text;
+using Aspire.Hosting.ApplicationModel;
+using Microsoft.Extensions.Configuration;
 
 var builder = DistributedApplication.CreateBuilder(args);
 
 const string KeycloakApiClientId = "event-control-plane-api";
-const string KeycloakBlazorClientId = "event-control-plane-blazor";
+const string KeycloakBlazorClientId = "islamu-event-control-plane";
 const string KeycloakBlazorClientSecret = "local-development-only";
 const string KeycloakPartnerMachineClientId = "event-control-plane-partner-automation";
-const string KeycloakAuthority = "http://localhost:8180/realms/event-control-plane";
-const string ControlPlaneApiBaseUrl = "http://localhost:7101/";
+const string CerbosImage =
+    "ghcr.io/cerbos/cerbos@sha256:c3fe64202e3793b7e9c41c5cbfcf390a51fb28ebce0a7d70754155e70db839c4";
+const string CerbosPolicyBundleVersion = "20260715_1";
+const string SvixImage =
+    "svix/svix-server@sha256:cd3a1c68b65c4ed32552eaaedea6cf323122428db73c43438a832b314e8e0ac8";
+const string SvixMainSecret = "local-development-svix-main-secret-20260715";
+const string SvixJwtSecret = "local-development-svix-jwt-secret-20260715";
+string svixAuthToken = CreateSvixAuthToken(SvixJwtSecret);
 var keycloakImportDirectory = Path.Combine(
     builder.AppHostDirectory,
     "Keycloak");
-var partnerAccountId = ReadPartnerAccountId(
-    Path.Combine(keycloakImportDirectory, "event-control-plane-realm.json"));
+var partnerAccountId = ReadPartnerAccountIdAndValidateRealm(
+    Path.Combine(keycloakImportDirectory, "ISLAMU-Control-Plane-Admin-realm.json"));
 var keycloak = builder.AddContainer("keycloak", "quay.io/keycloak/keycloak", "26.5.2")
     .WithArgs("start-dev", "--import-realm")
     .WithEnvironment("KC_BOOTSTRAP_ADMIN_USERNAME", "admin")
@@ -28,8 +38,57 @@ var keycloak = builder.AddContainer("keycloak", "quay.io/keycloak/keycloak", "26
     .WithHttpEndpoint(targetPort: 8080, port: 8180, name: "http")
     .WithHttpEndpoint(targetPort: 9000, port: 9100, name: "management")
     .WithHttpHealthCheck("/health/ready", endpointName: "management");
-var database = builder.AddPostgres("postgres")
-    .AddDatabase("ControlPlaneDb");
+var keycloakAuthority = ReferenceExpression.Create(
+    $"{keycloak.GetEndpoint("http").Property(EndpointProperty.Url)}/realms/ISLAMU-Control-Plane-Admin");
+var postgres = builder.AddPostgres("postgres");
+var database = postgres.AddDatabase("ControlPlaneDb");
+var svixPostgres = builder
+    .AddContainer("svix-postgres", "postgres", "18-alpine")
+    .WithEnvironment("POSTGRES_PASSWORD", "local-development-svix-postgres")
+    .WithEnvironment("POSTGRES_DB", "svix")
+    .WithEndpoint(targetPort: 5432, name: "tcp");
+var cerbosPolicyDirectory = Path.Combine(builder.AppHostDirectory, "..", "..", "policies", "cerbos");
+var cerbosConfiguration = Path.Combine(builder.AppHostDirectory, "..", "..", "docker", "cerbos", "cerbos.yaml");
+var cerbosPolicyValidation = builder
+    .AddContainer("cerbos-policy-validation", CerbosImage)
+    .WithArgs("compile", "/policies")
+    .WithBindMount(cerbosPolicyDirectory, "/policies", isReadOnly: true)
+    .WithContainerRuntimeArgs(
+        "--network=none",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges");
+var cerbos = builder
+    .AddContainer("cerbos-authorization", CerbosImage)
+    .WithArgs("server", "--config=/config/cerbos.yaml")
+    .WithEnvironment("CERBOS_CONFIG", "/config/cerbos.yaml")
+    .WithBindMount(cerbosPolicyDirectory, "/policies", isReadOnly: true)
+    .WithBindMount(cerbosConfiguration, "/config/cerbos.yaml", isReadOnly: true)
+    .WithContainerRuntimeArgs(
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges")
+    .WithHttpEndpoint(targetPort: 3592, port: 3592, name: "http")
+    .WithEndpoint(targetPort: 3593, port: 3593, name: "grpc", scheme: "http")
+    .WithHttpHealthCheck("/_cerbos/health", endpointName: "http")
+    .WaitForCompletion(cerbosPolicyValidation);
+var svix = builder
+    .AddContainer("svix", SvixImage)
+    .WithEnvironment("WAIT_FOR", "true")
+    .WithEnvironment(
+        "SVIX_DB_DSN",
+        "postgresql://postgres:local-development-svix-postgres@svix-postgres:5432/svix")
+    .WithEnvironment("SVIX_QUEUE_TYPE", "memory")
+    .WithEnvironment("SVIX_CACHE_TYPE", "memory")
+    .WithEnvironment("SVIX_MAIN_SECRET", SvixMainSecret)
+    .WithEnvironment("SVIX_JWT_SECRET", SvixJwtSecret)
+    .WithHttpEndpoint(targetPort: 8071, port: 8071, name: "http")
+    .WithHttpHealthCheck("/api/v1/health/", endpointName: "http")
+    .WaitFor(svixPostgres);
+if (builder.Configuration.GetValue<bool>("PlatformDependenciesOnly"))
+{
+    builder.Build().Run();
+    return;
+}
+
 var migrationService = builder.AddProject<Projects.Event_ControlPlane_MigrationService>(
         "control-plane-migrationservice")
     .WithReference(database)
@@ -39,7 +98,13 @@ var migrationService = builder.AddProject<Projects.Event_ControlPlane_MigrationS
     .WithEnvironment(
         "PartnerBootstrap__DisplayName",
         "Local Development Partner")
-    .WaitFor(database);
+    .WithEnvironment("CredentialProtection__KeyDirectory", "/tmp/control-plane-migration-keys")
+    .WithEnvironment("CredentialProtection__CredentialDirectory", "/tmp/control-plane-migration-credentials")
+    .WithEnvironment("Svix__Endpoint", svix.GetEndpoint("http"))
+    .WithEnvironment("Svix__AuthToken", svixAuthToken)
+    .WithEnvironment("Svix__AllowInsecureLocalHttp", "true")
+    .WaitFor(database)
+    .WaitFor(svix);
 var localStateDirectory = Path.Combine(
     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
     "Event.ControlPlane",
@@ -48,15 +113,12 @@ var api = builder.AddProject<Projects.Event_ControlPlane_API>("control-plane-api
     .WithHttpEndpoint(port: 7101, name: "http")
     .WithHttpEndpoint(targetPort: 9090, port: 7103, name: "management")
     .WithEnvironment("DOTNET_ENVIRONMENT", "Development")
-    .WithEnvironment("ApiJwt__Authority", KeycloakAuthority)
+    .WithEnvironment("ApiJwt__Authority", keycloakAuthority)
     .WithEnvironment("ApiJwt__Audience", KeycloakApiClientId)
     .WithEnvironment("ApiJwt__AuthorizedParties__0", KeycloakBlazorClientId)
-    .WithEnvironment("ApiJwt__AuthorizedParties__1", "event-control-plane-test")
-    .WithEnvironment("ApiJwt__AuthorizedParties__2", "event-control-plane-missing-scope-test")
-    .WithEnvironment("PartnerMachineJwt__Authority", KeycloakAuthority)
+    .WithEnvironment("PartnerMachineJwt__Authority", keycloakAuthority)
     .WithEnvironment("PartnerMachineJwt__Audience", KeycloakApiClientId)
     .WithEnvironment("PartnerMachineJwt__AuthorizedParties__0", KeycloakPartnerMachineClientId)
-    .WithEnvironment("EventStack__ControlPlanePublicUrl", ControlPlaneApiBaseUrl)
     .WithReference(database)
     .WithEnvironment(
         "CredentialProtection__KeyDirectory",
@@ -64,16 +126,27 @@ var api = builder.AddProject<Projects.Event_ControlPlane_API>("control-plane-api
     .WithEnvironment(
         "CredentialProtection__CredentialDirectory",
         Path.Combine(localStateDirectory, "credentials"))
+    .WithEnvironment(
+        "ControlPlaneInitialization__DeploymentSecret",
+        "local-development-initialization-secret")
+    .WithEnvironment("Cerbos__Endpoint", cerbos.GetEndpoint("grpc"))
+    .WithEnvironment("Cerbos__PolicyBundleVersion", CerbosPolicyBundleVersion)
+    .WithEnvironment("Svix__Endpoint", svix.GetEndpoint("http"))
+    .WithEnvironment("Svix__AuthToken", svixAuthToken)
+    .WithEnvironment("Svix__AllowInsecureLocalHttp", "true")
     .WaitForCompletion(migrationService)
-    .WaitFor(keycloak);
+    .WaitFor(keycloak)
+    .WaitFor(cerbos)
+    .WaitFor(svix);
+api.WithEnvironment("EventStack__ControlPlanePublicUrl", api.GetEndpoint("http"));
 
 builder.AddProject<Projects.Event_ControlPlane_Blazor>("control-plane-blazor")
     .WithHttpEndpoint(port: 7102, name: "http")
     .WithEnvironment("DOTNET_ENVIRONMENT", "Development")
-    .WithEnvironment("BlazorOidc__Authority", KeycloakAuthority)
+    .WithEnvironment("BlazorOidc__Authority", keycloakAuthority)
     .WithEnvironment("BlazorOidc__ClientId", KeycloakBlazorClientId)
     .WithEnvironment("BlazorOidc__ClientSecret", KeycloakBlazorClientSecret)
-    .WithEnvironment("ControlPlaneApi__BaseUrl", ControlPlaneApiBaseUrl)
+    .WithEnvironment("ControlPlaneApi__BaseUrl", api.GetEndpoint("http"))
     .WithEnvironment(
         "BffSession__KeyDirectory",
         Path.Combine(localStateDirectory, "bff-data-protection-keys"))
@@ -86,14 +159,75 @@ builder.AddProject<Projects.Event_ControlPlane_Blazor>("control-plane-blazor")
 
 builder.Build().Run();
 
-static string ReadPartnerAccountId(string realmPath)
+static string CreateSvixAuthToken(string secret)
+{
+    var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+    string header = Base64Url(Encoding.UTF8.GetBytes("{\"alg\":\"HS256\",\"typ\":\"JWT\"}"));
+    byte[] payloadBytes = JsonSerializer.SerializeToUtf8Bytes(new
+    {
+        iat = now,
+        exp = now + 3_600,
+        nbf = now - 5,
+        iss = "svix-server",
+        sub = "org_control_plane_development"
+    });
+    string payload = Base64Url(payloadBytes);
+    byte[] signature = HMACSHA256.HashData(
+        Encoding.UTF8.GetBytes(secret),
+        Encoding.ASCII.GetBytes($"{header}.{payload}"));
+    return $"{header}.{payload}.{Base64Url(signature)}";
+}
+
+static string Base64Url(byte[] value) =>
+    Convert.ToBase64String(value).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+static string ReadPartnerAccountIdAndValidateRealm(string realmPath)
 {
     using var document = JsonDocument.Parse(File.ReadAllText(realmPath));
-    var values = document.RootElement.GetProperty("clients")
-        .EnumerateArray()
-        .Where(client => client.GetProperty("clientId").GetString()
-            == "event-control-plane-partner-automation")
-        .SelectMany(client => client.GetProperty("protocolMappers").EnumerateArray())
+    var root = document.RootElement;
+    var clients = root.GetProperty("clients").EnumerateArray().ToArray();
+    string[] expectedClientIds =
+    [
+        KeycloakApiClientId,
+        KeycloakBlazorClientId,
+        KeycloakPartnerMachineClientId
+    ];
+    var actualClientIds = clients
+        .Select(client => client.GetProperty("clientId").GetString() ?? string.Empty)
+        .Order(StringComparer.Ordinal)
+        .ToArray();
+    if (root.GetProperty("realm").GetString() != "ISLAMU-Control-Plane-Admin"
+        || !actualClientIds.SequenceEqual(expectedClientIds.Order(StringComparer.Ordinal), StringComparer.Ordinal)
+        || clients.Any(client => client.GetProperty("directAccessGrantsEnabled").GetBoolean()))
+    {
+        throw new InvalidOperationException(
+            "The development realm must contain only the canonical clients with direct grants disabled.");
+    }
+
+    var api = clients.Single(client =>
+        client.GetProperty("clientId").GetString() == KeycloakApiClientId);
+    var bff = clients.Single(client =>
+        client.GetProperty("clientId").GetString() == KeycloakBlazorClientId);
+    var partner = clients.Single(client =>
+        client.GetProperty("clientId").GetString() == KeycloakPartnerMachineClientId);
+    if (!api.GetProperty("bearerOnly").GetBoolean()
+        || api.GetProperty("standardFlowEnabled").GetBoolean()
+        || bff.GetProperty("publicClient").GetBoolean()
+        || bff.GetProperty("clientAuthenticatorType").GetString() != "client-secret"
+        || !bff.GetProperty("standardFlowEnabled").GetBoolean()
+        || bff.GetProperty("attributes").GetProperty("pkce.code.challenge.method").GetString() != "S256"
+        || partner.GetProperty("publicClient").GetBoolean()
+        || partner.GetProperty("standardFlowEnabled").GetBoolean()
+        || !partner.GetProperty("serviceAccountsEnabled").GetBoolean())
+    {
+        throw new InvalidOperationException(
+            "The development realm client flows do not match the canonical identity contract.");
+    }
+
+    ValidateAudienceMapper(bff);
+    ValidateSubjectMapper(bff);
+    ValidateAudienceMapper(partner);
+    var values = partner.GetProperty("protocolMappers").EnumerateArray()
         .Where(mapper => mapper.GetProperty("name").GetString() == "partner-account-id")
         .Select(mapper => mapper.GetProperty("config").GetProperty("claim.value").GetString())
         .Where(value => value is not null)
@@ -107,4 +241,35 @@ static string ReadPartnerAccountId(string realmPath)
     }
 
     return values[0]!;
+}
+
+static void ValidateSubjectMapper(JsonElement client)
+{
+    var mappers = client.GetProperty("protocolMappers").EnumerateArray()
+        .Where(mapper => mapper.GetProperty("name").GetString() == "subject")
+        .ToArray();
+    if (mappers.Length != 1
+        || mappers[0].GetProperty("protocolMapper").GetString() != "oidc-sub-mapper"
+        || mappers[0].GetProperty("config")
+            .GetProperty("access.token.claim").GetString() != "true")
+    {
+        throw new InvalidOperationException(
+            "The development realm must emit one stable subject in human access tokens.");
+    }
+}
+
+static void ValidateAudienceMapper(JsonElement client)
+{
+    var mappers = client.GetProperty("protocolMappers").EnumerateArray()
+        .Where(mapper => mapper.GetProperty("name").GetString()
+            == "event-control-plane-api-audience")
+        .ToArray();
+    if (mappers.Length != 1
+        || mappers[0].GetProperty("protocolMapper").GetString() != "oidc-audience-mapper"
+        || mappers[0].GetProperty("config")
+            .GetProperty("included.client.audience").GetString() != KeycloakApiClientId)
+    {
+        throw new InvalidOperationException(
+            "The development realm must emit the canonical API audience exactly once.");
+    }
 }

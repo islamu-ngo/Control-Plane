@@ -4,6 +4,7 @@
 using Event.ControlPlane.API.Authentication;
 using Event.ControlPlane.API.Platform;
 using Event.ControlPlane.API.Results;
+using Event.ControlPlane.Application.Authorization;
 using Event.ControlPlane.Application.Common;
 using Event.ControlPlane.Application.Features.Fleet;
 using Event.ControlPlane.Application.Features.InfrastructureConnections;
@@ -17,6 +18,7 @@ public static class CoolifyDiscoveryEndpointExtensions
     public static WebApplication MapCoolifyDiscoveryEndpoints(this WebApplication app)
     {
         var group = app.MapGroup("/api/infrastructure-connections/coolify")
+            .AddEndpointFilter<ControlPlaneHalAuthorizationFilter>()
             .RequireAuthorization(ControlPlaneJwtAuthenticationExtensions.HumanOperatorPolicy)
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)
             .WithTags("Infrastructure Connections");
@@ -148,7 +150,9 @@ public static class CoolifyDiscoveryEndpointExtensions
         ControlPlaneMutationRelations.Add(
             links,
             ControlPlaneMutationRelations.Create,
-            "/api/infrastructure-connections/coolify/");
+            "/api/infrastructure-connections/coolify/",
+            HttpMethods.Post,
+            "infrastructure_connection");
         return links;
     }
 

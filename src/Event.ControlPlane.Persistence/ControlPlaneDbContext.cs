@@ -11,6 +11,7 @@ using Event.ControlPlane.Domain.Onboarding;
 using Event.ControlPlane.Domain.Operations;
 using Event.ControlPlane.Domain.Registration;
 using Event.ControlPlane.Domain.Support;
+using Event.ControlPlane.Domain.Webhooks;
 using Microsoft.EntityFrameworkCore;
 
 namespace Event.ControlPlane.Persistence;
@@ -19,6 +20,10 @@ public sealed class ControlPlaneDbContext(DbContextOptions<ControlPlaneDbContext
     : DbContext(options)
 {
     public DbSet<PartnerAccount> PartnerAccounts => Set<PartnerAccount>();
+    public DbSet<OperatorAccount> OperatorAccounts => Set<OperatorAccount>();
+    public DbSet<OperatorRoleAssignment> OperatorRoleAssignments => Set<OperatorRoleAssignment>();
+    public DbSet<ControlPlaneInitialization> ControlPlaneInitialization => Set<ControlPlaneInitialization>();
+    public DbSet<BootstrapProof> BootstrapProofs => Set<BootstrapProof>();
     public DbSet<CustomerAccount> CustomerAccounts => Set<CustomerAccount>();
     public DbSet<InfrastructureConnection> InfrastructureConnections => Set<InfrastructureConnection>();
     public DbSet<ManagedInstanceProviderResourceBinding> ManagedInstanceProviderResourceBindings =>
@@ -33,9 +38,10 @@ public sealed class ControlPlaneDbContext(DbContextOptions<ControlPlaneDbContext
         Set<ClientOnboardingDedicatedPreview>();
     public DbSet<ClientOnboardingOrderEvent> ClientOnboardingOrderEvents =>
         Set<ClientOnboardingOrderEvent>();
-    public DbSet<CallbackSubscription> CallbackSubscriptions => Set<CallbackSubscription>();
-    public DbSet<ClientOnboardingCallbackDelivery> ClientOnboardingCallbackDeliveries =>
-        Set<ClientOnboardingCallbackDelivery>();
+    public DbSet<PartnerWebhookApplication> PartnerWebhookApplications =>
+        Set<PartnerWebhookApplication>();
+    public DbSet<OutboundWebhookPublication> OutboundWebhookPublications =>
+        Set<OutboundWebhookPublication>();
     public DbSet<CustomerProvisioningProfileRevision> CustomerProvisioningProfileRevisions =>
         Set<CustomerProvisioningProfileRevision>();
     public DbSet<ManagedTenantBinding> ManagedTenantBindings => Set<ManagedTenantBinding>();

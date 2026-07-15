@@ -1,0 +1,14 @@
+# ABOUTME: Governs customer provisioning-profile revisions and approvals.
+# ABOUTME: Restricts mutations to administrators while retaining auditor reads.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: "customer_provisioning_profile_revision"
+  version: "20260715_1"
+  importDerivedRoles: ["control_plane_operator_roles"]
+  rules:
+    - actions: ["create", "clone", "approve"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_owner", "active_administrator"]
+    - actions: ["read", "list"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_owner", "active_administrator", "active_auditor"]

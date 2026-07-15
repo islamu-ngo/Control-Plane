@@ -4,6 +4,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Event.ControlPlane.API.Authentication;
 using Event.ControlPlane.API.Infrastructure;
+using Event.ControlPlane.API.Initialization;
 using Event.ControlPlane.API.ManagedInstances;
 using Microsoft.OpenApi;
 
@@ -116,19 +117,26 @@ public static class ControlPlaneOpenApiExtensions
             });
             options.AddSchemaTransformer((schema, context, _) =>
             {
-                if (context.JsonTypeInfo.Type != typeof(CreateCoolifyConnectionRequest)
-                    && context.JsonTypeInfo.Type != typeof(RotateCoolifyCredentialRequest))
+                var properties = context.JsonTypeInfo.Type switch
                 {
-                    return Task.CompletedTask;
-                }
-
-                if (schema.Properties?.TryGetValue("credential", out var credentialSchema) == true
-                    && credentialSchema is OpenApiSchema credential)
+                    Type type when type == typeof(CreateCoolifyConnectionRequest)
+                        || type == typeof(RotateCoolifyCredentialRequest) => new[] { "credential" },
+                    Type type when type == typeof(IssueBootstrapProofRequest) => new[] { "deploymentSecret" },
+                    Type type when type == typeof(ClaimFirstOwnerRequest) => new[] { "proof" },
+                    Type type when type == typeof(RotateBootstrapSecretRequest) =>
+                        ["currentSecret", "replacementSecret"],
+                    _ => []
+                };
+                foreach (var propertyName in properties)
                 {
-                    credential.WriteOnly = true;
-                    credential.Format = "password";
-                    credential.MinLength = 1;
-                    credential.MaxLength = 16_384;
+                    if (schema.Properties?.TryGetValue(propertyName, out var propertySchema) == true
+                        && propertySchema is OpenApiSchema property)
+                    {
+                        property.WriteOnly = true;
+                        property.Format = "password";
+                        property.MinLength = propertyName == "proof" ? 64 : 1;
+                        property.MaxLength = propertyName == "proof" ? 64 : 512;
+                    }
                 }
 
                 return Task.CompletedTask;

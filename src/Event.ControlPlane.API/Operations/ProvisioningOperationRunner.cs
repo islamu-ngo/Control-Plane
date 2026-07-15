@@ -128,7 +128,9 @@ internal sealed class ProvisioningOperationHostedService(
                     settings.PollInterval,
                     succeeded: false,
                     inFlight: false);
-                logger.LogError(exception, "Provisioning runner iteration failed.");
+                logger.LogError(
+                    "Provisioning runner iteration failed with {ExceptionType}.",
+                    exception.GetType().Name);
             }
 
             if (!processed)

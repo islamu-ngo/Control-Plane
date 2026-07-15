@@ -1,8 +1,9 @@
 // ABOUTME: Projects the authenticated HTTP principal into the Application current-actor boundary.
-// ABOUTME: Preserves subject fallback order and exposes bounded roles/scopes without tokens or HTTP state.
+// ABOUTME: Requires a stable user subject and exposes bounded roles/scopes without tokens or HTTP state.
 
 using System.Security.Claims;
 using Event.ControlPlane.Application.Abstractions;
+using Event.ControlPlane.Domain.Accounts;
 using Microsoft.AspNetCore.Http;
 
 namespace Event.ControlPlane.Infrastructure.Authentication;
@@ -11,6 +12,8 @@ internal sealed class HttpCurrentActor(IHttpContextAccessor httpContextAccessor)
 {
     private HttpContext? HttpContext => httpContextAccessor.HttpContext;
     private ClaimsPrincipal Principal => HttpContext?.User ?? new ClaimsPrincipal();
+    private CurrentActorProfile? Profile => HttpContext?.Items[RequestContextKeys.CurrentActorProfile]
+        as CurrentActorProfile;
 
     public bool IsAuthenticated => Principal.Identity?.IsAuthenticated == true;
     public CurrentActorKind Kind => HttpContext?.Items[RequestContextKeys.CurrentActorKind]
@@ -18,12 +21,19 @@ internal sealed class HttpCurrentActor(IHttpContextAccessor httpContextAccessor)
             ? kind
             : CurrentActorKind.Unknown;
     public string? Subject => Principal.FindFirstValue("sub")
-        ?? Principal.FindFirstValue(ClaimTypes.NameIdentifier)
-        ?? Principal.FindFirstValue("sid");
-    public Guid? PartnerAccountId => GuidClaim("partner_account_id");
-    public IReadOnlySet<string> Roles => Claims(ClaimTypes.Role, "role");
+        ?? Principal.FindFirstValue(ClaimTypes.NameIdentifier);
+    public Guid? PartnerAccountId => Kind == CurrentActorKind.HumanOperator
+        ? Profile?.PartnerAccountId
+        : GuidClaim("partner_account_id");
+    public IReadOnlySet<string> Roles => Kind == CurrentActorKind.HumanOperator
+        ? Profile?.Roles ?? EmptySet
+        : Claims(ClaimTypes.Role, "role");
     public IReadOnlySet<string> Scopes => ScopeClaims();
-    public Guid? SupportGrantId => null;
+    public Guid? SupportGrantId => Profile?.SupportGrantId;
+    public Guid? OperatorAccountId => Profile?.OperatorAccountId;
+    public OperatorAccountStatus? OperatorStatus => Profile?.OperatorStatus;
+
+    private static IReadOnlySet<string> EmptySet { get; } = new HashSet<string>();
 
     private Guid? GuidClaim(string type) =>
         Guid.TryParse(Principal.FindFirstValue(type), out var value) && value.Version == 7

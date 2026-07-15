@@ -1,0 +1,14 @@
+# ABOUTME: Governs human customer-account administration and read operations.
+# ABOUTME: Leaves owner-scoped lookup and lifecycle invariants in Application and Domain.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: "customer_account"
+  version: "20260715_1"
+  importDerivedRoles: ["control_plane_operator_roles"]
+  rules:
+    - actions: ["create", "update", "archive", "restore"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_owner", "active_administrator"]
+    - actions: ["read", "read_operations", "list"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_owner", "active_administrator", "active_auditor"]

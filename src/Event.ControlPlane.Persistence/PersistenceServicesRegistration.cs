@@ -2,9 +2,11 @@
 // ABOUTME: Uses bounded retries and timeouts while keeping sensitive-data logging disabled.
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Event.ControlPlane.Application.Persistence;
+using Event.ControlPlane.Persistence.Migrations;
 using Event.ControlPlane.Persistence.Repositories;
 
 namespace Event.ControlPlane.Persistence;
@@ -23,10 +25,14 @@ public static class PersistenceServicesRegistration
 
         services.AddPooledDbContextFactory<ControlPlaneDbContext>(options =>
             ConfigureDatabase(options, connectionString));
+        services.AddSingleton(new ControlPlaneExclusiveOperationLock(connectionString));
         services.AddScoped(serviceProvider =>
             serviceProvider.GetRequiredService<IDbContextFactory<ControlPlaneDbContext>>().CreateDbContext());
         services.AddScoped<ControlPlaneRepositories>();
         services.AddScoped<IPartnerAccountRepository>(ResolveRepositories);
+        services.AddScoped<IOperatorAccountRepository>(ResolveRepositories);
+        services.AddScoped<IControlPlaneInitializationRepository>(ResolveRepositories);
+        services.AddScoped<IBootstrapProofRepository>(ResolveRepositories);
         services.AddScoped<ICustomerAccountRepository>(ResolveRepositories);
         services.AddScoped<IInfrastructureConnectionRepository>(ResolveRepositories);
         services.AddScoped<IEventDeploymentRepository>(ResolveRepositories);
@@ -37,8 +43,8 @@ public static class PersistenceServicesRegistration
         services.AddScoped<IClientOnboardingTenantPreviewRepository>(ResolveRepositories);
         services.AddScoped<IClientOnboardingDedicatedPreviewRepository>(ResolveRepositories);
         services.AddScoped<IManagedTenantBindingRepository>(ResolveRepositories);
-        services.AddScoped<ICallbackSubscriptionRepository>(ResolveRepositories);
-        services.AddScoped<IClientOnboardingCallbackDeliveryRepository>(ResolveRepositories);
+        services.AddScoped<IPartnerWebhookApplicationRepository>(ResolveRepositories);
+        services.AddScoped<IOutboundWebhookPublicationRepository>(ResolveRepositories);
         services.AddScoped<IManagedInstanceProviderResourceBindingRepository>(ResolveRepositories);
         services.AddScoped<IProvisioningOperationRepository>(ResolveRepositories);
         services.AddScoped<IDeploymentProviderResourceRepository>(ResolveRepositories);
@@ -78,6 +84,7 @@ public static class PersistenceServicesRegistration
                         maxRetryDelay: TimeSpan.FromSeconds(5),
                         errorCodesToAdd: null);
                 })
+            .ReplaceService<IMigrationsSqlGenerator, ControlPlaneMigrationsSqlGenerator>()
             .UseSnakeCaseNamingConvention()
             .EnableDetailedErrors(false)
             .EnableSensitiveDataLogging(false);

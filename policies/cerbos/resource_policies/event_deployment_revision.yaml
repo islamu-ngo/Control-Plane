@@ -1,0 +1,14 @@
+# ABOUTME: Governs deployment revision approval, provisioning, and reads.
+# ABOUTME: Grants operations mutations while auditors remain read-only.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: "event_deployment_revision"
+  version: "20260715_1"
+  importDerivedRoles: ["control_plane_operator_roles"]
+  rules:
+    - actions: ["approve", "provision"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_owner", "active_administrator", "active_operations_engineer"]
+    - actions: ["read", "read_latest"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_owner", "active_administrator", "active_operations_engineer", "active_auditor"]

@@ -1,0 +1,11 @@
+# ABOUTME: Governs read-only fleet operations visibility for private operators.
+# ABOUTME: Allows active administrators and auditors without introducing mutation authority.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: "fleet"
+  version: "20260715_1"
+  importDerivedRoles: ["control_plane_operator_roles"]
+  rules:
+    - actions: ["read_operations"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_owner", "active_administrator", "active_auditor"]

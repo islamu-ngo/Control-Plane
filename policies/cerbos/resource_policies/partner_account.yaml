@@ -1,0 +1,20 @@
+# ABOUTME: Governs private partner administration and read-only partner context.
+# ABOUTME: Keeps partner mutations with active administrators and reads available to auditors.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: "partner_account"
+  version: "20260715_1"
+  importDerivedRoles: ["control_plane_operator_roles"]
+  rules:
+    - actions: ["bootstrap", "update_capacity_policy"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_owner", "active_administrator"]
+    - actions: ["read_self", "read_context"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_owner", "active_administrator", "active_auditor"]
+    - actions: ["manage_webhooks"]
+      effect: EFFECT_ALLOW
+      roles: ["PartnerMachine"]
+      condition:
+        match:
+          expr: request.principal.attr.authenticated == true && "control-plane.onboarding.create" in request.principal.attr.scopes && request.principal.attr.partner_account_id == request.resource.attr.partner_account_id

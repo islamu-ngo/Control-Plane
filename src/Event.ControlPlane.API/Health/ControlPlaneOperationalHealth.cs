@@ -6,6 +6,7 @@ using System.Collections.Frozen;
 using Event.ControlPlane.API.ManagedInstances;
 using Event.ControlPlane.API.Onboarding;
 using Event.ControlPlane.API.Operations;
+using Event.ControlPlane.API.Webhooks;
 using Event.ControlPlane.Application.Observability;
 using Event.ControlPlane.Application.Security;
 using Event.ControlPlane.Domain.Deployments;
@@ -13,6 +14,7 @@ using Event.ControlPlane.Domain.Infrastructure;
 using Event.ControlPlane.Domain.Onboarding;
 using Event.ControlPlane.Domain.Operations;
 using Event.ControlPlane.Domain.Registration;
+using Event.ControlPlane.Domain.Webhooks;
 using Event.ControlPlane.Persistence;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -31,8 +33,8 @@ internal sealed record WorkerHeartbeat(
 internal sealed class ControlPlaneWorkerState
 {
     public const string Operations = "operations";
-    public const string Callbacks = "callback-delivery";
     public const string RegistrationCleanup = "registration-cleanup";
+    public const string WebhookPublications = "webhook-publication";
 
     private readonly ConcurrentDictionary<string, WorkerHeartbeat> _heartbeats =
         new(StringComparer.Ordinal);
@@ -62,16 +64,23 @@ internal sealed class ControlPlaneWorkerReadinessGate(HealthCheckService healthC
     private static readonly FrozenSet<string> OperationDependencies =
         new[] { "control-plane-database", "protected-storage", "coolify-connections" }
             .ToFrozenSet(StringComparer.Ordinal);
+    private static readonly FrozenSet<string> WebhookDependencies =
+        new[] { "control-plane-database", "protected-storage", "svix-publication" }
+            .ToFrozenSet(StringComparer.Ordinal);
 
     public async Task<bool> CanClaimAsync(string worker, CancellationToken cancellationToken)
     {
-        var required = worker == ControlPlaneWorkerState.Operations
-            ? OperationDependencies
-            : SharedDependencies;
+        FrozenSet<string> required = worker switch
+        {
+            ControlPlaneWorkerState.Operations => OperationDependencies,
+            ControlPlaneWorkerState.WebhookPublications => WebhookDependencies,
+            _ => SharedDependencies
+        };
         var report = await healthChecks.CheckHealthAsync(
             registration => required.Contains(registration.Name),
             cancellationToken);
-        return report.Status is not HealthStatus.Unhealthy;
+        return required.All(name => report.Entries.TryGetValue(name, out HealthReportEntry entry)
+            && entry.Status == HealthStatus.Healthy);
     }
 }
 
@@ -224,7 +233,7 @@ internal sealed class ControlPlaneWorkerHealthCheck(
     ControlPlaneWorkerState workerState,
     IDbContextFactory<ControlPlaneDbContext> dbContextFactory,
     IOptions<OperationRunnerOptions> operationOptions,
-    IOptions<CallbackDeliveryWorkerOptions> callbackOptions,
+    IOptions<OutboundWebhookPublicationWorkerOptions> webhookOptions,
     IOptions<RegistrationChallengeCleanupWorkerOptions> cleanupOptions) : IHealthCheck
 {
     private const int BacklogProbeLimit = 100;
@@ -235,7 +244,7 @@ internal sealed class ControlPlaneWorkerHealthCheck(
     {
         var now = DateTimeOffset.UtcNow;
         if (!IsCurrent(ControlPlaneWorkerState.Operations, operationOptions.Value.Enabled, now)
-            || !IsCurrent(ControlPlaneWorkerState.Callbacks, callbackOptions.Value.Enabled, now)
+            || !IsCurrent(ControlPlaneWorkerState.WebhookPublications, webhookOptions.Value.Enabled, now)
             || !IsCurrent(ControlPlaneWorkerState.RegistrationCleanup, cleanupOptions.Value.Enabled, now))
         {
             return HealthCheckResult.Unhealthy("A durable worker heartbeat is unavailable.");
@@ -253,13 +262,15 @@ internal sealed class ControlPlaneWorkerHealthCheck(
                     && (operation.NextAttemptAt == null || operation.NextAttemptAt <= now))
                 .Take(BacklogProbeLimit)
                 .CountAsync(cancellationToken);
-            var callbacks = await dbContext.ClientOnboardingCallbackDeliveries
+            var publications = await dbContext.OutboundWebhookPublications
                 .AsNoTracking()
-                .Where(delivery => delivery.Status == ClientOnboardingCallbackDeliveryStatus.Pending
-                    || delivery.Status == ClientOnboardingCallbackDeliveryStatus.Failed
-                        && (delivery.NextAttemptAt == null || delivery.NextAttemptAt <= now)
-                    || delivery.Status == ClientOnboardingCallbackDeliveryStatus.Processing
-                        && delivery.ClaimExpiresAt <= now)
+                .Where(publication => publication.Status == OutboundWebhookPublicationStatus.Pending
+                    || publication.Status == OutboundWebhookPublicationStatus.RetryScheduled
+                        && publication.NextAttemptAt <= now
+                    || publication.Status == OutboundWebhookPublicationStatus.Claimed
+                        && publication.ClaimExpiresAt <= now
+                    || publication.Status == OutboundWebhookPublicationStatus.Ambiguous
+                        && publication.NextAttemptAt <= now)
                 .Take(BacklogProbeLimit)
                 .CountAsync(cancellationToken);
             var cleanups = await dbContext.RegistrationChallenges
@@ -276,10 +287,12 @@ internal sealed class ControlPlaneWorkerHealthCheck(
                 .Take(BacklogProbeLimit)
                 .CountAsync(cancellationToken);
             ControlPlaneTelemetry.RecordBacklog(ControlPlaneWorkerState.Operations, operations);
-            ControlPlaneTelemetry.RecordBacklog(ControlPlaneWorkerState.Callbacks, callbacks);
+            ControlPlaneTelemetry.RecordBacklog(
+                ControlPlaneWorkerState.WebhookPublications,
+                publications);
             ControlPlaneTelemetry.RecordBacklog(ControlPlaneWorkerState.RegistrationCleanup, cleanups);
             return operations >= BacklogProbeLimit
-                || callbacks >= BacklogProbeLimit
+                || publications >= BacklogProbeLimit
                 || cleanups >= BacklogProbeLimit
                     ? HealthCheckResult.Degraded("A durable worker backlog reached the readiness probe bound.")
                     : HealthCheckResult.Healthy();

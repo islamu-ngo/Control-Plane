@@ -205,7 +205,6 @@ public sealed class TenantOnboardingExecutionTests
                 preview.ProfileHash,
                 preview.PreflightHash,
                 preview.PreviewHash),
-            null,
             requestHash,
             "partner-machine",
             Now.AddMinutes(-1));
@@ -245,11 +244,6 @@ public sealed class TenantOnboardingExecutionTests
             afterSchedule);
         var coolify = DispatchProxy.Create<ICoolifyClient, CallCountingProxy>();
         var coolifyProxy = (CallCountingProxy)(object)coolify;
-        var callbackEnqueuer = new ClientOnboardingCallbackEnqueuer(
-            Throwing<ICallbackSubscriptionRepository>(),
-            Throwing<IClientOnboardingCallbackDeliveryRepository>(),
-            Throwing<IOutboxRepository>(),
-            new UuidGenerator());
         var processor = new ProvisioningOperationProcessor(
             new LeaseManager(operation),
             Throwing<IProvisioningOperationRepository>(),
@@ -267,7 +261,7 @@ public sealed class TenantOnboardingExecutionTests
             new UuidGenerator(),
             clock,
             new OnboardingOrderRepository(order),
-            callbackEnqueuer,
+            WebhookPublicationTestFactory.CreateEnqueuer(),
             new PreviewRepository(preview),
             new ProfileRepository(profile),
             bindings,

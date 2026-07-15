@@ -6,6 +6,7 @@ using Event.ControlPlane.API.Authentication;
 using Event.ControlPlane.API.Infrastructure;
 using Event.ControlPlane.API.Platform;
 using Event.ControlPlane.API.Results;
+using Event.ControlPlane.Application.Authorization;
 using Event.ControlPlane.Application.Common;
 using Event.ControlPlane.Application.Features.Customers;
 using Event.ControlPlane.Application.Features.Fleet;
@@ -20,6 +21,7 @@ public static class CustomerEndpointExtensions
     public static WebApplication MapCustomerEndpoints(this WebApplication app)
     {
         var group = app.MapGroup("/api/customers")
+            .AddEndpointFilter<ControlPlaneHalAuthorizationFilter>()
             .RequireAuthorization(ControlPlaneJwtAuthenticationExtensions.HumanOperatorPolicy)
             .WithTags("Customers");
 
@@ -68,7 +70,7 @@ public static class CustomerEndpointExtensions
                     CustomerAccountResource.From(value)));
             })
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.Create)
+            .WithMutationRelation(ControlPlaneMutationRelations.Create, HttpMethods.Post)
             .WithName("CreateCustomerAccount")
             .WithSummary("Creates a customer account for the active partner")
             .Produces<CustomerAccountResource>(StatusCodes.Status201Created)
@@ -97,7 +99,7 @@ public static class CustomerEndpointExtensions
                 return result.ToHttpResult(value => TypedResults.Ok(CustomerAccountResource.From(value)));
             })
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.Update)
+            .WithMutationRelation(ControlPlaneMutationRelations.Update, HttpMethods.Put)
             .WithName("UpdateCustomerAccount")
             .WithSummary("Updates bounded customer attribution metadata")
             .Produces<CustomerAccountResource>(StatusCodes.Status200OK)
@@ -124,7 +126,7 @@ public static class CustomerEndpointExtensions
                 return result.ToHttpResult(value => TypedResults.Ok(CustomerAccountResource.From(value)));
             })
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.Archive)
+            .WithMutationRelation(ControlPlaneMutationRelations.Archive, HttpMethods.Post)
             .WithName("ArchiveCustomerAccount")
             .WithSummary("Archives a customer without deleting retained evidence")
             .Produces<CustomerAccountResource>(StatusCodes.Status200OK)
@@ -151,7 +153,7 @@ public static class CustomerEndpointExtensions
                 return result.ToHttpResult(value => TypedResults.Ok(CustomerAccountResource.From(value)));
             })
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.Restore)
+            .WithMutationRelation(ControlPlaneMutationRelations.Restore, HttpMethods.Post)
             .WithName("RestoreCustomerAccount")
             .WithSummary("Restores an archived customer after capacity revalidation")
             .Produces<CustomerAccountResource>(StatusCodes.Status200OK)
@@ -214,7 +216,12 @@ public static class CustomerEndpointExtensions
         };
         if (canCreate)
         {
-            ControlPlaneMutationRelations.Add(links, ControlPlaneMutationRelations.Create, "/api/customers");
+            ControlPlaneMutationRelations.Add(
+                links,
+                ControlPlaneMutationRelations.Create,
+                "/api/customers",
+                HttpMethods.Post,
+                "customer_account");
         }
         return links;
     }
@@ -280,18 +287,39 @@ public sealed record CustomerAccountResource(
         };
         if (customer.Status == AccountStatus.Active)
         {
-            ControlPlaneMutationRelations.Add(links, ControlPlaneMutationRelations.Update, root);
+            ControlPlaneMutationRelations.Add(
+                links,
+                ControlPlaneMutationRelations.Update,
+                root,
+                HttpMethods.Put,
+                "customer_account",
+                resourceFacts: new CerbosResourceFacts(
+                    PartnerAccountId: customer.PartnerAccountId,
+                    CustomerAccountId: customer.Id,
+                    Status: customer.Status.ToString()));
             ControlPlaneMutationRelations.Add(
                 links,
                 ControlPlaneMutationRelations.Archive,
-                $"{root}/archive");
+                $"{root}/archive",
+                HttpMethods.Post,
+                "customer_account",
+                resourceFacts: new CerbosResourceFacts(
+                    PartnerAccountId: customer.PartnerAccountId,
+                    CustomerAccountId: customer.Id,
+                    Status: customer.Status.ToString()));
         }
         else
         {
             ControlPlaneMutationRelations.Add(
                 links,
                 ControlPlaneMutationRelations.Restore,
-                $"{root}/restore");
+                $"{root}/restore",
+                HttpMethods.Post,
+                "customer_account",
+                resourceFacts: new CerbosResourceFacts(
+                    PartnerAccountId: customer.PartnerAccountId,
+                    CustomerAccountId: customer.Id,
+                    Status: customer.Status.ToString()));
         }
 
         return links;

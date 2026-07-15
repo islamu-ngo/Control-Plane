@@ -4,14 +4,12 @@
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
-using Microsoft.Extensions.Hosting;
 
 namespace Event.ControlPlane.ServiceDefaults.Health;
 
 internal sealed class OidcDiscoveryHealthCheck(
     IConfiguration configuration,
-    IHttpClientFactory httpClientFactory,
-    IHostEnvironment environment) : IHealthCheck
+    IHttpClientFactory httpClientFactory) : IHealthCheck
 {
     internal const string HttpClientName = "ControlPlaneOidcDiscovery";
     internal static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
@@ -24,9 +22,7 @@ internal sealed class OidcDiscoveryHealthCheck(
             ?? configuration["BlazorOidc:Authority"];
         if (!TryCreateDiscoveryUri(authority, out var discoveryUri))
         {
-            return environment.IsDevelopment()
-                ? HealthCheckResult.Degraded("OIDC discovery is not configured for development.")
-                : Unavailable();
+            return Unavailable();
         }
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

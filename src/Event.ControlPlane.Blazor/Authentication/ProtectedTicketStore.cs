@@ -3,6 +3,8 @@
 
 using System.Security.Cryptography;
 using System.Text;
+using System.Globalization;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
@@ -16,6 +18,9 @@ internal sealed class ProtectedTicketStore : ITicketStore
     private const string KeyPrefix = "session:";
     private const string SessionKeyProperty = ".control-plane.session-key";
     private const string SessionVersionProperty = ".control-plane.session-version";
+    private const string BootstrapProofProperty = ".control-plane.bootstrap-proof";
+    private const string BootstrapSubjectProperty = ".control-plane.bootstrap-subject";
+    private const string BootstrapExpiresProperty = ".control-plane.bootstrap-expires";
     private static readonly TimeSpan DefaultLockTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan LockRetryDelay = TimeSpan.FromMilliseconds(50);
     private static readonly UnixFileMode DirectoryMode =
@@ -25,11 +30,13 @@ internal sealed class ProtectedTicketStore : ITicketStore
     private readonly IDataProtector _protector;
     private readonly DirectoryInfo _directory;
     private readonly ILogger<ProtectedTicketStore> _logger;
+    private readonly TimeProvider _timeProvider;
 
     public ProtectedTicketStore(
         IDataProtectionProvider provider,
         DirectoryInfo directory,
-        ILogger<ProtectedTicketStore> logger)
+        ILogger<ProtectedTicketStore> logger,
+        TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentNullException.ThrowIfNull(directory);
@@ -38,6 +45,7 @@ internal sealed class ProtectedTicketStore : ITicketStore
         _protector = provider.CreateProtector("BffSession", "AuthenticationTicket", "v1");
         _directory = Directory.CreateDirectory(directory.FullName);
         _logger = logger;
+        _timeProvider = timeProvider ?? TimeProvider.System;
         SetDirectoryMode(_directory.FullName);
     }
 
@@ -219,6 +227,116 @@ internal sealed class ProtectedTicketStore : ITicketStore
 
         version = value;
         return true;
+    }
+
+    internal async Task<bool> StoreBootstrapProofAsync(
+        string key,
+        string subject,
+        string proof,
+        DateTimeOffset expiresAt,
+        CancellationToken cancellationToken)
+    {
+        var now = _timeProvider.GetUtcNow();
+        if (!IsValidSubject(subject)
+            || !IsValidProof(proof)
+            || expiresAt <= now
+            || expiresAt > now.AddMinutes(10))
+        {
+            return false;
+        }
+
+        await using var lease = await TryAcquireLeaseAsync(
+            key,
+            DefaultLockTimeout,
+            cancellationToken);
+        if (lease is null)
+        {
+            return false;
+        }
+
+        var ticket = await RetrieveForUpdateAsync(key, lease, cancellationToken);
+        if (ticket is null
+            || !TryGetSessionVersion(ticket, out var expectedVersion)
+            || !string.Equals(GetSubject(ticket.Principal), subject, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        ticket.Properties.Items[BootstrapProofProperty] = proof;
+        ticket.Properties.Items[BootstrapSubjectProperty] = subject;
+        ticket.Properties.Items[BootstrapExpiresProperty] = expiresAt.ToString("O", CultureInfo.InvariantCulture);
+        return await TryReplaceAsync(
+            key,
+            expectedVersion,
+            ticket,
+            lease,
+            cancellationToken);
+    }
+
+    internal async Task<string?> GetBootstrapProofAsync(
+        string key,
+        string subject,
+        CancellationToken cancellationToken)
+    {
+        if (!IsValidSubject(subject))
+        {
+            return null;
+        }
+
+        await using var lease = await TryAcquireLeaseAsync(
+            key,
+            DefaultLockTimeout,
+            cancellationToken);
+        if (lease is null)
+        {
+            return null;
+        }
+
+        var ticket = await RetrieveForUpdateAsync(key, lease, cancellationToken);
+        if (ticket is null
+            || !string.Equals(GetSubject(ticket.Principal), subject, StringComparison.Ordinal)
+            || !ticket.Properties.Items.TryGetValue(BootstrapSubjectProperty, out var storedSubject)
+            || !string.Equals(storedSubject, subject, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        if (ticket.Properties.Items.TryGetValue(BootstrapProofProperty, out var proof)
+            && IsValidProof(proof)
+            && ticket.Properties.Items.TryGetValue(BootstrapExpiresProperty, out var expiresValue)
+            && DateTimeOffset.TryParseExact(
+                expiresValue,
+                "O",
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind,
+                out var expiresAt)
+            && expiresAt > _timeProvider.GetUtcNow())
+        {
+            return proof;
+        }
+
+        await ClearBootstrapProofUnderLeaseAsync(key, ticket, lease, cancellationToken);
+        return null;
+    }
+
+    internal async Task ClearBootstrapProofAsync(
+        string key,
+        CancellationToken cancellationToken)
+    {
+        await using var lease = await TryAcquireLeaseAsync(
+            key,
+            DefaultLockTimeout,
+            cancellationToken);
+        if (lease is null)
+        {
+            return;
+        }
+
+        var ticket = await RetrieveForUpdateAsync(key, lease, cancellationToken);
+        if (ticket is not null)
+        {
+            await ClearBootstrapProofUnderLeaseAsync(key, ticket, lease, cancellationToken);
+        }
     }
 
     internal async Task<SessionLease?> TryAcquireLeaseAsync(
@@ -427,6 +545,38 @@ internal sealed class ProtectedTicketStore : ITicketStore
             && Guid.TryParseExact(value.AsSpan(KeyPrefix.Length), "N", out var id)
             && id.Version == 7;
     }
+
+    private async Task ClearBootstrapProofUnderLeaseAsync(
+        string key,
+        AuthenticationTicket ticket,
+        SessionLease lease,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetSessionVersion(ticket, out var expectedVersion))
+        {
+            return;
+        }
+
+        ticket.Properties.Items.Remove(BootstrapProofProperty);
+        ticket.Properties.Items.Remove(BootstrapSubjectProperty);
+        ticket.Properties.Items.Remove(BootstrapExpiresProperty);
+        if (!await TryReplaceAsync(key, expectedVersion, ticket, lease, cancellationToken))
+        {
+            await DeleteSessionAsync(key, lease, cancellationToken);
+        }
+    }
+
+    private static string? GetSubject(ClaimsPrincipal principal) =>
+        principal.FindFirstValue("sub")
+        ?? principal.FindFirstValue(ClaimTypes.NameIdentifier)
+        ?? principal.FindFirstValue("sid");
+
+    private static bool IsValidSubject(string? subject) =>
+        !string.IsNullOrWhiteSpace(subject) && subject.Length <= 200;
+
+    private static bool IsValidProof(string? proof) =>
+        proof is { Length: 64 }
+        && proof.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f');
 
     private static void AttachSessionMetadata(
         AuthenticationTicket ticket,

@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "runtimeContracts": {
+    "id": "mandatory-v1",
+    "services": [
+      "postgresql",
+      "keycloak",
+      "cerbos",
+      "svix",
+      "control-plane-migrationservice",
+      "control-plane-api",
+      "control-plane-blazor",
+      "control-plane-api:hosted-operation-runner",
+      "coolify:external-connectivity"
+    ],
+    "apiConfiguration": [
+      "ConnectionStrings__ControlPlaneDb",
+      "ApiJwt__Authority",
+      "ApiJwt__Audience",
+      "PartnerMachineJwt__Authority",
+      "PartnerMachineJwt__Audience",
+      "Cerbos__Endpoint",
+      "Cerbos__PolicyBundleVersion",
+      "Svix__Endpoint",
+      "Svix__AuthToken"
+    ],
+    "blazorConfiguration": [
+      "BlazorOidc__Authority",
+      "BlazorOidc__ClientId",
+      "BlazorOidc__ClientSecret",
+      "ControlPlaneApi__BaseUrl"
+    ]
+  },
+  "artifacts": {
+    "postgresql": "postgres:18-alpine",
+    "keycloak": "quay.io/keycloak/keycloak:26.5.2",
+    "cerbos": "ghcr.io/cerbos/cerbos@sha256:c3fe64202e3793b7e9c41c5cbfcf390a51fb28ebce0a7d70754155e70db839c4",
+    "cerbosBundleVersion": "20260715_1",
+    "svix": "svix/svix-server@sha256:cd3a1c68b65c4ed32552eaaedea6cf323122428db73c43438a832b314e8e0ac8"
+  },
+  "topologies": {
+    "managed": {
+      "runtimeContract": "mandatory-v1",
+      "providers": {
+        "postgresql": "managed",
+        "keycloak": "managed",
+        "cerbos": "managed",
+        "svix": "managed",
+        "coolify": "external"
+      }
+    },
+    "external": {
+      "runtimeContract": "mandatory-v1",
+      "providers": {
+        "postgresql": "external",
+        "keycloak": "external",
+        "cerbos": "external",
+        "svix": "external",
+        "coolify": "external"
+      }
+    }
+  },
+  "network": {
+    "publicEndpoints": [
+      "control-plane-api:8080",
+      "control-plane-blazor:8080"
+    ],
+    "privateEndpoints": [
+      "control-plane-api:9090",
+      "postgresql:5432",
+      "keycloak:8080",
+      "cerbos:3592",
+      "cerbos:3593",
+      "svix:8071"
+    ]
+  },
+  "hardening": [
+    "non-root",
+    "read-only",
+    "cap-drop-all",
+    "no-new-privileges"
+  ]
+}

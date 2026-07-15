@@ -1,0 +1,14 @@
+# ABOUTME: Governs infrastructure credentials, lifecycle mutations, and discovery reads.
+# ABOUTME: Keeps credential authority from operations and support roles while auditors read only.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: "infrastructure_connection"
+  version: "20260715_1"
+  importDerivedRoles: ["control_plane_operator_roles"]
+  rules:
+    - actions: ["create", "validate", "rotate_credential", "disable", "revoke"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_owner", "active_administrator"]
+    - actions: ["read", "list", "discover_projects", "discover_environments", "discover_services", "discover_running_deployments", "discover_servers"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_owner", "active_administrator", "active_auditor"]

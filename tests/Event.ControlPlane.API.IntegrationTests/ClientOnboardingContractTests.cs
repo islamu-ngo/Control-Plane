@@ -8,6 +8,8 @@ using System.Text.Json.Serialization;
 using Event.ControlPlane.API.Authentication;
 using Event.ControlPlane.API.Onboarding;
 using Event.ControlPlane.API.Platform;
+using Event.ControlPlane.Application.Abstractions;
+using Event.ControlPlane.Application.Authorization;
 using Event.ControlPlane.Application.Common;
 using Event.ControlPlane.Application.Features.Onboarding;
 using Event.ControlPlane.Domain.Onboarding;
@@ -266,100 +268,33 @@ public sealed class ClientOnboardingContractTests
     }
 
     [Test]
-    public async Task CallbackContract_IsStrictSecretSafeAndHalDriven()
+    public async Task WebhookPortalContract_IsShortLivedNoStoreAndRemovesSubscriptionAffordances()
     {
-        const string unknownJson =
-            """
-            {
-              "customerAccountId": "01981111-0000-7000-8000-000000000002",
-              "endpoint": "https://hooks.example.test/onboarding",
-              "secret": "caller-supplied"
-            }
-            """;
-        await Assert.That(() => JsonSerializer.Deserialize<CreateCallbackSubscriptionRequest>(
-                unknownJson,
-                JsonOptions()))
-            .Throws<JsonException>();
+        var portal = new WebhookPortalAccessResource(
+            new Uri("https://app.svix.com/login#short-lived-token"),
+            DateTimeOffset.UtcNow.AddMinutes(15));
+        string portalJson = JsonSerializer.Serialize(portal, JsonOptions());
+        await Assert.That(portalJson).Contains("app.svix.com");
+        await Assert.That(portalJson).DoesNotContain("apiKey");
+        await Assert.That(portalJson).DoesNotContain("authToken");
+        await Assert.That(portalJson).DoesNotContain("signingSecret");
 
-        var subscriptionId = Guid.Parse("01981111-0000-7000-8000-000000000006");
-        var active = CallbackSubscriptionResource.From(new CallbackSubscriptionView(
-            subscriptionId,
-            Guid.Parse("01981111-0000-7000-8000-000000000002"),
-            new Uri("https://hooks.example.test/onboarding"),
-            CallbackSubscriptionStatus.Active,
-            Guid.Parse("01981111-0000-7000-8000-000000000007"),
-            1,
-            DateTimeOffset.UnixEpoch,
-            DateTimeOffset.UnixEpoch,
-            null,
-            null));
-        var revoked = active with
-        {
-            Status = CallbackSubscriptionStatus.Revoked,
-            Links = CallbackSubscriptionResource.From(new CallbackSubscriptionView(
-                subscriptionId,
-                active.CustomerAccountId,
-                active.Endpoint,
-                CallbackSubscriptionStatus.Revoked,
-                active.SigningKeyId,
-                2,
-                active.CreatedAt,
-                active.UpdatedAt,
-                active.UpdatedAt,
-                active.UpdatedAt)).Links
-        };
-
-        await Assert.That(active.Links.Keys).Contains("rotate");
-        await Assert.That(active.Links.Keys).Contains("revoke");
-        await Assert.That(revoked.Links.Keys).DoesNotContain("rotate");
-        await Assert.That(revoked.Links.Keys).DoesNotContain("revoke");
-
-        var plainReadJson = JsonSerializer.Serialize(active, JsonOptions());
-        await Assert.That(plainReadJson).DoesNotContain("signingSecret");
-        await Assert.That(plainReadJson).DoesNotContain("signingSecretReference");
-        var oneTimeJson = JsonSerializer.Serialize(
-            new CallbackSubscriptionWriteResource(active, "one-time-secret", true),
-            JsonOptions());
-        await Assert.That(oneTimeJson).Contains("one-time-secret");
-        var replayJson = JsonSerializer.Serialize(
-            new CallbackSubscriptionWriteResource(active, null, false),
-            JsonOptions());
-        await Assert.That(replayJson).Contains("\"signingSecret\":null");
-        await Assert.That(replayJson).Contains("\"secretReturned\":false");
-
-        var withoutCallback = ClientOnboardingOrderResource.From(View(
+        var order = ClientOnboardingOrderResource.From(View(
             ClientOnboardingOrderState.AwaitingApproval));
-        var withCallback = ClientOnboardingOrderResource.From(View(
-            ClientOnboardingOrderState.AwaitingApproval,
-            callbackSubscriptionId: subscriptionId));
-        var deadLetter = ClientOnboardingOrderResource.From(View(
-            ClientOnboardingOrderState.Failed,
-            Guid.Parse("01981111-0000-7000-8000-000000000004"),
-            subscriptionId,
-            hasDeadLetter: true));
 
-        await Assert.That(withoutCallback.Links.Keys).DoesNotContain("callback-deliveries");
-        await Assert.That(withCallback.Links.Keys).Contains("callback-deliveries");
-        await Assert.That(withCallback.Links.Keys).DoesNotContain("dead-letters");
-        await Assert.That(deadLetter.Links.Keys).Contains("dead-letters");
+        await Assert.That(order.Links.Keys).DoesNotContain("callback-deliveries");
+        await Assert.That(order.Links.Keys).DoesNotContain("callback-subscription");
+        await Assert.That(order.Links.Keys).DoesNotContain("dead-letters");
     }
 
     [Test]
-    public async Task OpenApi_ExposesProtectedCallbackLifecycleAndDeliveryStatus()
+    public async Task OpenApi_ExposesPortalAccessAndNoCustomSubscriptionManagement()
     {
         using var document = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(
             RepositoryRoot,
             "src/Event.ControlPlane.API/schemas/openapi.json")));
         var paths = document.RootElement.GetProperty("paths");
-        var expected = new[]
-        {
-            "/api/callback-subscriptions",
-            "/api/callback-subscriptions/{subscriptionId}",
-            "/api/callback-subscriptions/{subscriptionId}/rotate",
-            "/api/callback-subscriptions/{subscriptionId}/revoke",
-            "/api/client-onboarding/{onboardingOrderId}/callback-deliveries",
-            "/api/callback-deliveries/{deliveryId}"
-        };
+        var expected = new[] { "/api/webhooks/portal-access" };
         foreach (var path in expected)
         {
             await Assert.That(paths.TryGetProperty(path, out _)).IsTrue();
@@ -368,25 +303,26 @@ public sealed class ClientOnboardingContractTests
         foreach (var path in new[]
                  {
                      "/api/callback-subscriptions",
-                     "/api/callback-subscriptions/{subscriptionId}/rotate",
-                     "/api/callback-subscriptions/{subscriptionId}/revoke"
+                      "/api/callback-subscriptions/{subscriptionId}",
+                      "/api/callback-subscriptions/{subscriptionId}/rotate",
+                      "/api/callback-subscriptions/{subscriptionId}/revoke",
+                      "/api/client-onboarding/{onboardingOrderId}/callback-deliveries",
+                      "/api/callback-deliveries/{deliveryId}"
                  })
         {
-            var operation = paths.GetProperty(path).GetProperty("post");
-            await Assert.That(operation.GetProperty("parameters")
-                    .EnumerateArray()
-                    .Any(parameter => parameter.GetProperty("name").GetString() == "Idempotency-Key"
-                        && parameter.GetProperty("required").GetBoolean()))
-                .IsTrue();
-            await Assert.That(operation.GetProperty("security")[0]
-                    .TryGetProperty("partnerMachineBearer", out _))
-                .IsTrue();
+            await Assert.That(paths.TryGetProperty(path, out _)).IsFalse();
         }
+
+        var portal = paths.GetProperty("/api/webhooks/portal-access").GetProperty("post");
+        await Assert.That(portal.GetProperty("security")[0]
+                .TryGetProperty("partnerMachineBearer", out _))
+            .IsTrue();
 
         var schemaJson = document.RootElement.GetProperty("components")
             .GetProperty("schemas")
             .GetRawText();
         await Assert.That(schemaJson).DoesNotContain("signingSecretReference");
+        await Assert.That(schemaJson).DoesNotContain("CreateCallbackSubscriptionRequest");
     }
 
     [Test]
@@ -394,7 +330,7 @@ public sealed class ClientOnboardingContractTests
     {
         using var realm = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(
             RepositoryRoot,
-            "src/Event.ControlPlane.AppHost/Keycloak/event-control-plane-realm.json")));
+            "src/Event.ControlPlane.AppHost/Keycloak/ISLAMU-Control-Plane-Admin-realm.json")));
         var claimValue = realm.RootElement.GetProperty("clients")
             .EnumerateArray()
             .Single(client => client.GetProperty("clientId").GetString()
@@ -440,8 +376,6 @@ public sealed class ClientOnboardingContractTests
     private static ClientOnboardingOrderView View(
         ClientOnboardingOrderState state,
         Guid? operationId = null,
-        Guid? callbackSubscriptionId = null,
-        bool hasDeadLetter = false,
         bool canRead = true,
         bool canCreate = true,
         bool canCancel = true,
@@ -463,8 +397,6 @@ public sealed class ClientOnboardingContractTests
                 : null,
             ClientFulfillmentMode.TenantInExistingInstance,
             Guid.Parse("01981111-0000-7000-8000-000000000005"),
-            callbackSubscriptionId,
-            hasDeadLetter,
             state,
             operationId,
             null,
@@ -537,6 +469,8 @@ public sealed class ClientOnboardingContractTests
 
         var sender = DispatchProxy.Create<ISender, NullAdministratorSenderProxy>();
         builder.Services.AddSingleton(sender);
+        builder.Services.AddSingleton<ICurrentActor, TestActor>();
+        builder.Services.AddSingleton<ICerbosDecisionClient, UnavailableDecisionClient>();
         var app = builder.Build();
         app.UseControlPlaneApiPlatform();
         app.MapClientOnboardingEndpoints();
@@ -576,5 +510,32 @@ public sealed class ClientOnboardingContractTests
 
             throw new NotSupportedException(targetMethod?.Name);
         }
+    }
+
+    private sealed class TestActor : ICurrentActor
+    {
+        public bool IsAuthenticated => true;
+        public CurrentActorKind Kind => CurrentActorKind.PartnerMachine;
+        public string Subject => "partner-client";
+        public Guid? PartnerAccountId => Guid.Parse("01981111-0000-7000-8000-000000000002");
+        public IReadOnlySet<string> Roles { get; } = new HashSet<string>();
+        public IReadOnlySet<string> Scopes { get; } = new HashSet<string>();
+        public Guid? SupportGrantId => null;
+    }
+
+    private sealed class UnavailableDecisionClient : ICerbosDecisionClient
+    {
+        public Task<CerbosDecisionResult> CheckAsync(
+            CerbosCheck check,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new CerbosDecisionResult(CerbosDecisionOutcome.Unavailable));
+
+        public Task<CerbosBatchDecisionResult> CheckBatchAsync(
+            CerbosBatchCheck check,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new CerbosBatchDecisionResult(
+                check.Items.Select(item => new CerbosBatchDecision(
+                    item.CorrelationId,
+                    CerbosDecisionOutcome.Unavailable)).ToArray()));
     }
 }

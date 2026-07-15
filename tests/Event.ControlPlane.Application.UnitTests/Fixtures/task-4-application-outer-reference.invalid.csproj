@@ -1,0 +1,8 @@
+<!-- ABOUTME: Supplies an isolated invalid Application project reference for the Task 4 negative probe. -->
+<!-- ABOUTME: Must remain outside the solution and must never be restored or built as a real project. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Event.ControlPlane.Domain/Event.ControlPlane.Domain.csproj" />
+    <ProjectReference Include="../../../src/Event.ControlPlane.Infrastructure/Event.ControlPlane.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

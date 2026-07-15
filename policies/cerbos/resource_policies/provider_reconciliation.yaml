@@ -1,0 +1,14 @@
+# ABOUTME: Governs provider reconciliation actions and history reads.
+# ABOUTME: Grants mutations to operations roles and history to auditors.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: "provider_reconciliation"
+  version: "20260715_1"
+  importDerivedRoles: ["control_plane_operator_roles"]
+  rules:
+    - actions: ["reconcile_provider"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_owner", "active_administrator", "active_operations_engineer"]
+    - actions: ["read_history"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_owner", "active_administrator", "active_operations_engineer", "active_auditor"]

@@ -1,5 +1,5 @@
 // ABOUTME: Registers the private confidential OIDC cookie flow and instance-administrator policy.
-// ABOUTME: Allows unconfigured Development startup while enforcing complete Production credentials.
+// ABOUTME: Requires canonical confidential OIDC configuration before any environment can start.
 
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -25,15 +25,16 @@ public static class ControlPlaneAuthenticationExtensions
         IWebHostEnvironment environment)
     {
         var oidc = BlazorOidcOptions.FromConfiguration(configuration);
-        if (!environment.IsDevelopment() && !oidc.IsConfigured)
+        if (!oidc.IsConfigured)
         {
             throw new InvalidOperationException(
                 $"Missing required configuration: {string.Join(", ", oidc.MissingRequiredKeys)}.");
         }
 
-        var authorityBoundary = oidc.IsConfigured
-            ? OidcAuthorityBoundary.Create(oidc.Authority!, environment.IsDevelopment())
-            : null;
+        oidc.Validate();
+        var authorityBoundary = OidcAuthorityBoundary.Create(
+            oidc.Authority!,
+            environment.IsDevelopment());
 
         var (keyDirectory, sessionDirectory) = ResolveSessionDirectories(
             configuration,
@@ -102,14 +103,11 @@ public static class ControlPlaneAuthenticationExtensions
                 };
             });
 
-        if (oidc.IsConfigured)
-        {
-            authentication.AddOpenIdConnect(OpenIdConnectDefaults.AuthenticationScheme, options =>
-                ConfigureOidc(options, oidc, authorityBoundary!));
-            services.PostConfigure<OpenIdConnectOptions>(
-                OpenIdConnectDefaults.AuthenticationScheme,
-                options => InstallValidatingConfigurationManager(options, authorityBoundary!));
-        }
+        authentication.AddOpenIdConnect(OpenIdConnectDefaults.AuthenticationScheme, options =>
+            ConfigureOidc(options, oidc, authorityBoundary));
+        services.PostConfigure<OpenIdConnectOptions>(
+            OpenIdConnectDefaults.AuthenticationScheme,
+            options => InstallValidatingConfigurationManager(options, authorityBoundary));
 
         services.AddOptions<CookieAuthenticationOptions>(CookieAuthenticationDefaults.AuthenticationScheme)
             .Configure<ProtectedTicketStore>((options, store) => options.SessionStore = store);

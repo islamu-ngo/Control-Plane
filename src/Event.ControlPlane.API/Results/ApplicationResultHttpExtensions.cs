@@ -2,6 +2,7 @@
 // ABOUTME: Centralizes error category/status translation without introducing HTTP concerns into Application.
 
 using Event.ControlPlane.Application.Common;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
 
 namespace Event.ControlPlane.API.Results;
@@ -28,6 +29,11 @@ internal static class ApplicationResultHttpExtensions
             Extensions = { ["code"] = error.Code }
         });
     }
+
+    public static ActionResult ToActionResult<T>(
+        this CommandResult<T> result,
+        Func<T, IResult> success) =>
+        new ControlPlaneHttpActionResult(result.ToHttpResult(success));
 
     private static int StatusCode(ApplicationError error)
     {

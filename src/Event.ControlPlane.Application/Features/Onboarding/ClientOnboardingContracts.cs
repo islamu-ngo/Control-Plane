@@ -61,7 +61,6 @@ public sealed record ClientOnboardingRequestInput(
     EventDeploymentMode EventDeploymentMode,
     InfrastructurePlacement? InfrastructurePlacement,
     Guid? TargetManagedInstanceId,
-    Guid? CallbackSubscriptionId = null,
     ClientTenantProvisioningInput? Tenant = null,
     Guid? PreviewId = null,
     string? ExpectedPreviewHash = null,
@@ -77,7 +76,6 @@ public sealed record ClientOnboardingPreviewView(
     EventDeploymentMode EventDeploymentMode,
     InfrastructurePlacement? InfrastructurePlacement,
     Guid? TargetManagedInstanceId,
-    Guid? CallbackSubscriptionId,
     string RequestHash,
     string? EventNormalizedRequestHash,
     string? PreflightHash,
@@ -114,8 +112,6 @@ public sealed record ClientOnboardingOrderView(
     string? ExecutionPreflightHash,
     ClientFulfillmentMode FulfillmentMode,
     Guid? TargetManagedInstanceId,
-    Guid? CallbackSubscriptionId,
-    bool HasDeadLetteredCallbackDelivery,
     ClientOnboardingOrderState State,
     Guid? CurrentOperationId,
     Guid? ResultManagedInstanceId,
@@ -146,7 +142,6 @@ public sealed record ClientOnboardingOrderView(
     internal static ClientOnboardingOrderView From(
         ClientOnboardingOrder order,
         CustomerProvisioningProfileRevision profileRevision,
-        bool hasDeadLetteredCallbackDelivery,
         Uri? instanceAdministrationEntryUrl,
         bool canRead,
         bool canApprove,
@@ -168,8 +163,6 @@ public sealed record ClientOnboardingOrderView(
             order.ExecutionPreflightHash,
             order.FulfillmentMode,
             order.TargetManagedInstanceId,
-            order.CallbackSubscriptionId,
-            hasDeadLetteredCallbackDelivery,
             order.State,
             order.CurrentOperationId,
             order.ResultManagedInstanceId,
@@ -271,231 +264,4 @@ public sealed record ClientOnboardingOperationView(
                 attempt.CompletedAt,
                 attempt.ErrorCode)).ToArray(),
             correlationId);
-}
-
-public sealed record PreviewClientOnboardingCommand(
-    ClientOnboardingRequestInput? Request,
-    string IdempotencyKey)
-    : IRequest<CommandResult<ClientOnboardingPreviewView>>, IPartnerMachineAuthorizedRequest
-{
-    public static PartnerMachinePermission RequiredPermission =>
-        PartnerMachinePermission.OnboardingCreate;
-}
-
-public sealed record CreateClientOnboardingCommand(
-    ClientOnboardingRequestInput? Request,
-    string IdempotencyKey)
-    : IRequest<CommandResult<ClientOnboardingOrderView>>, IPartnerMachineAuthorizedRequest
-{
-    public static PartnerMachinePermission RequiredPermission =>
-        PartnerMachinePermission.OnboardingCreate;
-}
-
-public sealed record GetClientOnboardingOrderQuery(Guid OnboardingOrderId)
-    : IRequest<CommandResult<ClientOnboardingOrderView>>, IPartnerMachineAuthorizedRequest
-{
-    public static PartnerMachinePermission RequiredPermission =>
-        PartnerMachinePermission.OnboardingRead;
-}
-
-public sealed record GetClientOnboardingEventsQuery(Guid OnboardingOrderId)
-    : IRequest<CommandResult<ClientOnboardingEventCollectionView>>, IPartnerMachineAuthorizedRequest
-{
-    public static PartnerMachinePermission RequiredPermission =>
-        PartnerMachinePermission.OnboardingRead;
-}
-
-public sealed record GetClientOnboardingOperationQuery(Guid OnboardingOrderId)
-    : IRequest<CommandResult<ClientOnboardingOperationView>>, IPartnerMachineAuthorizedRequest
-{
-    public static PartnerMachinePermission RequiredPermission =>
-        PartnerMachinePermission.OnboardingRead;
-}
-
-public sealed record ApproveClientOnboardingCommand(Guid OnboardingOrderId, string IdempotencyKey)
-    : IRequest<CommandResult<ClientOnboardingOrderView>>, IPartnerMachineAuthorizedRequest
-{
-    public static PartnerMachinePermission RequiredPermission =>
-        PartnerMachinePermission.OnboardingCreate;
-}
-
-public sealed record ExecuteClientOnboardingCommand(Guid OnboardingOrderId, string IdempotencyKey)
-    : IRequest<CommandResult<ClientOnboardingOrderView>>, IPartnerMachineAuthorizedRequest
-{
-    public static PartnerMachinePermission RequiredPermission =>
-        PartnerMachinePermission.OnboardingCreate;
-}
-
-public sealed record CancelClientOnboardingCommand(Guid OnboardingOrderId, string IdempotencyKey)
-    : IRequest<CommandResult<ClientOnboardingOrderView>>, IPartnerMachineAuthorizedRequest
-{
-    public static PartnerMachinePermission RequiredPermission =>
-        PartnerMachinePermission.OnboardingCancel;
-}
-
-public sealed record RetryClientOnboardingCommand(Guid OnboardingOrderId, string IdempotencyKey)
-    : IRequest<CommandResult<ClientOnboardingOrderView>>, IPartnerMachineAuthorizedRequest
-{
-    public static PartnerMachinePermission RequiredPermission =>
-        PartnerMachinePermission.OnboardingCreate;
-}
-
-internal sealed record CanonicalClientOnboardingRequest(
-    ClientOnboardingRequestInput Request,
-    string Json,
-    string Hash,
-    byte[] HashBytes);
-
-public sealed class ClientOnboardingRequestCanonicalizer
-{
-    internal CanonicalClientOnboardingRequest Canonicalize(ClientOnboardingRequestInput request)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        var normalized = request with
-        {
-            ExternalSource = request.ExternalSource.Trim().ToLowerInvariant(),
-            ExternalReference = request.ExternalReference.Trim(),
-            ExpectedProfileHash = request.ExpectedProfileHash.Trim()
-        };
-
-        var buffer = new ArrayBufferWriter<byte>();
-        using (var writer = new Utf8JsonWriter(buffer))
-        {
-            writer.WriteStartObject();
-            writer.WriteString("customerAccountId", normalized.CustomerAccountId);
-            writer.WriteString("externalSource", normalized.ExternalSource);
-            writer.WriteString("externalReference", normalized.ExternalReference);
-            writer.WriteNumber("profileRevision", normalized.ProfileRevision);
-            writer.WriteString("expectedProfileHash", normalized.ExpectedProfileHash);
-            writer.WriteString("fulfillmentMode", normalized.FulfillmentMode.ToString());
-            writer.WriteString("eventDeploymentMode", normalized.EventDeploymentMode.ToString());
-            if (normalized.InfrastructurePlacement is { } placement)
-            {
-                writer.WriteString("infrastructurePlacement", placement.ToString());
-            }
-            else
-            {
-                writer.WriteNull("infrastructurePlacement");
-            }
-
-            if (normalized.TargetManagedInstanceId is { } targetId)
-            {
-                writer.WriteString("targetManagedInstanceId", targetId);
-            }
-            else
-            {
-                writer.WriteNull("targetManagedInstanceId");
-            }
-
-            if (normalized.DedicatedDeploymentId is { } deploymentId)
-            {
-                writer.WriteString("dedicatedDeploymentId", deploymentId);
-            }
-            else
-            {
-                writer.WriteNull("dedicatedDeploymentId");
-            }
-
-            if (normalized.CallbackSubscriptionId is { } callbackSubscriptionId)
-            {
-                writer.WriteString("callbackSubscriptionId", callbackSubscriptionId);
-            }
-            else
-            {
-                writer.WriteNull("callbackSubscriptionId");
-            }
-
-            writer.WritePropertyName("tenant");
-            WriteTenant(writer, normalized.Tenant);
-
-            writer.WriteEndObject();
-        }
-
-        var bytes = buffer.WrittenSpan.ToArray();
-        var hashBytes = SHA256.HashData(bytes);
-        return new(
-            normalized,
-            Encoding.UTF8.GetString(bytes),
-            Convert.ToHexString(hashBytes).ToLowerInvariant(),
-            hashBytes);
-    }
-
-    internal static byte[] HashMutation(string route, Guid orderId) =>
-        SHA256.HashData(Encoding.UTF8.GetBytes($"{route}\n{orderId:D}"));
-
-    public static string CanonicalizeTenantIntent(ClientTenantProvisioningInput tenant)
-    {
-        var buffer = new ArrayBufferWriter<byte>();
-        using (var writer = new Utf8JsonWriter(buffer))
-        {
-            WriteTenant(writer, tenant);
-        }
-
-        return Encoding.UTF8.GetString(buffer.WrittenSpan);
-    }
-
-    private static void WriteTenant(Utf8JsonWriter writer, ClientTenantProvisioningInput? tenant)
-    {
-        if (tenant is null)
-        {
-            writer.WriteNullValue();
-            return;
-        }
-
-        var administrator = tenant.Administrator
-            ?? throw new ArgumentException("A tenant administrator is required.", nameof(tenant));
-
-        writer.WriteStartObject();
-        writer.WriteString("tenantName", tenant.TenantName.Trim());
-        writer.WriteString("tenantSlug", tenant.TenantSlug.Trim().ToLowerInvariant());
-        writer.WritePropertyName("administrator");
-        writer.WriteStartObject();
-        if (administrator.ExternalIdentity is { } identity)
-        {
-            writer.WritePropertyName("externalIdentity");
-            writer.WriteStartObject();
-            writer.WriteString("identityProvider", identity.IdentityProvider.Trim());
-            writer.WriteString("subject", identity.Subject.Trim());
-            writer.WriteString("email", identity.Email.Trim().ToLowerInvariant());
-            writer.WriteString("firstName", identity.FirstName.Trim());
-            writer.WriteString("lastName", identity.LastName.Trim());
-            WriteOptional(writer, "displayName", identity.DisplayName);
-            writer.WriteBoolean("emailVerified", identity.EmailVerified);
-            writer.WriteEndObject();
-        }
-        else
-        {
-            writer.WriteNull("externalIdentity");
-        }
-
-        if (administrator.Invitation is { } invitation)
-        {
-            writer.WritePropertyName("invitation");
-            writer.WriteStartObject();
-            writer.WriteString("email", invitation.Email.Trim().ToLowerInvariant());
-            writer.WriteString("firstName", invitation.FirstName.Trim());
-            writer.WriteString("lastName", invitation.LastName.Trim());
-            WriteOptional(writer, "displayName", invitation.DisplayName);
-            writer.WriteEndObject();
-        }
-        else
-        {
-            writer.WriteNull("invitation");
-        }
-
-        writer.WriteEndObject();
-        writer.WriteEndObject();
-    }
-
-    private static void WriteOptional(Utf8JsonWriter writer, string name, string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            writer.WriteNull(name);
-        }
-        else
-        {
-            writer.WriteString(name, value.Trim());
-        }
-    }
 }

@@ -1,0 +1,11 @@
+# ABOUTME: Governs deployment preview creation and update for operations roles.
+# ABOUTME: Preserves owner-scoped customer and workspace lookup before policy evaluation.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: "event_deployment_preview"
+  version: "20260715_1"
+  importDerivedRoles: ["control_plane_operator_roles"]
+  rules:
+    - actions: ["create_preview", "preview"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_owner", "active_administrator", "active_operations_engineer"]

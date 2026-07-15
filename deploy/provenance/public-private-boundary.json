@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "capturedAt": "2026-07-15",
+  "publicRepository": {
+    "relativePath": "../Event",
+    "observedHead": "3016f910ff3fa439d3e87f137e9578ead9626306",
+    "observedStatusSha256": "5c980a6a34505a2b3577025cbd2fc457f37dc879560dd56a46d9638f1e6feb09",
+    "dependencyOnPrivate": "forbidden",
+    "importedProjectPaths": [
+      "Event.ControlPlane.Blazor",
+      "Event.ControlPlane.Client"
+    ],
+    "importedProjectState": "removed-after-verified-import"
+  },
+  "privateRepository": {
+    "dependencyOnPublicSource": "none",
+    "historicalReceipts": [
+      {
+        "path": "docs/provenance/Event.ControlPlane.Blazor.manifest.csv",
+        "sha256": "fe1716c821b23c1d298d7bf7c936d8e2710dce9d63b7e9a12914c85d87f3c28e"
+      },
+      {
+        "path": "docs/provenance/Event.ControlPlane.Blazor.sha256",
+        "sha256": "cda542e621313fc527285d1c61570b637500bcc3cb373929913a39568cff6927"
+      },
+      {
+        "path": "docs/provenance/Event.ControlPlane.Client.manifest.csv",
+        "sha256": "4a2888b445cf922b51a909f6fffa0c8959b791df9e0c4f1181701d162d21667a"
+      },
+      {
+        "path": "docs/provenance/Event.ControlPlane.Client.sha256",
+        "sha256": "971b80a9cd3becac9dbfa9aace18cd78aed779f7b497ed9fa74067471b741e91"
+      }
+    ],
+    "generatedArtifacts": [
+      {
+        "path": "src/Event.ControlPlane.API/schemas/openapi.json",
+        "sha256": "4a48d35ad3214c7c568ee41777d8b30f2bf1ffa9197e489b91def687543c0ca7",
+        "bytes": 356408
+      },
+      {
+        "path": "src/Event.ControlPlane.Blazor/Clients/ControlPlaneApiClient.g.cs",
+        "sha256": "209aa84de2786c0369c6414c03d33c0aa429a8568f5882c947eb5021550a298a",
+        "bytes": 987313
+      },
+      {
+        "path": "src/Event.ControlPlane.Infrastructure/Coolify/Generated/CoolifyApiClient.g.cs",
+        "sha256": "b06ffe439a33b1f0d522f951e2c9236e3f8bce58de912f33330cec13737bdb01",
+        "bytes": 1463046
+      }
+    ]
+  },
+  "sharedExtraction": {
+    "decision": "requires-separate-approval-and-genuine-reuse",
+    "currentResult": "none"
+  },
+  "externalContributions": {
+    "policyRepository": "public",
+    "claPath": "legal/CLA.md",
+    "claVersion": "1.0",
+    "legalStatus": "operational-draft-pending-legal-review",
+    "requirement": "signed-before-public-merge"
+  }
+}

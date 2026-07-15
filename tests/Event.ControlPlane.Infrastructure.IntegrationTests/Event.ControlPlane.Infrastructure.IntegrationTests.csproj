@@ -24,4 +24,8 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Event.ControlPlane.Infrastructure/Event.ControlPlane.Infrastructure.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
 </Project>

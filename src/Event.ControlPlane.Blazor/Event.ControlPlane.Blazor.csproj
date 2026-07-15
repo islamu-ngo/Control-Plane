@@ -26,6 +26,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Event.ControlPlane.Blazor.IntegrationTests" />
+    <InternalsVisibleTo Include="Event.ControlPlane.PlatformDependencies.IntegrationTests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Update="Clients\ControlPlaneApiClient.g.cs">
       <AutoGen>true</AutoGen>
       <DependentUpon>nswag.json</DependentUpon>

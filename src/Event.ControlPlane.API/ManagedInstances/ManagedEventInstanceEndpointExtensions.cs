@@ -9,6 +9,7 @@ using Event.ControlPlane.API.Platform;
 using Event.ControlPlane.API.Results;
 using Event.ControlPlane.API.Support;
 using Event.ControlPlane.API.Operations;
+using Event.ControlPlane.Application.Authorization;
 using Event.ControlPlane.Application.Common;
 using Event.ControlPlane.Application.Features.ManagedInstances;
 using Event.ControlPlane.Application.Features.Operations;
@@ -28,6 +29,7 @@ public static class ManagedEventInstanceEndpointExtensions
     public static WebApplication MapManagedEventInstanceEndpoints(this WebApplication app)
     {
         var group = app.MapGroup("/api/managed-event-instances")
+            .AddEndpointFilter<ControlPlaneHalAuthorizationFilter>()
             .RequireAuthorization(ControlPlaneJwtAuthenticationExtensions.HumanOperatorPolicy)
             .WithTags("Managed Event Instances");
 
@@ -76,7 +78,7 @@ public static class ManagedEventInstanceEndpointExtensions
                     ManagedEventInstanceResource.From(value)));
             })
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.Adopt)
+            .WithMutationRelation(ControlPlaneMutationRelations.Adopt, HttpMethods.Post)
             .WithName("AdoptExistingEventInstance")
             .WithSummary("Adopts an existing SingleTenant Event instance without provisioning infrastructure")
             .Produces<ManagedEventInstanceResource>(StatusCodes.Status201Created)
@@ -143,7 +145,7 @@ public static class ManagedEventInstanceEndpointExtensions
                     ManagedInstanceProviderBindingsResource.From(managedEventInstanceId, value)));
             })
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.BindProviderResources)
+            .WithMutationRelation(ControlPlaneMutationRelations.BindProviderResources, HttpMethods.Post)
             .WithName("BindExistingCoolifyResources")
             .WithSummary("Binds one verified pre-existing Coolify placement to a managed Event instance")
             .Produces<ManagedInstanceProviderBindingsResource>(StatusCodes.Status200OK)
@@ -169,7 +171,7 @@ public static class ManagedEventInstanceEndpointExtensions
                     ManagedInstanceRegistrationChallengeResource.From(value, httpRequest)));
             })
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.IssueRegistrationChallenge)
+            .WithMutationRelation(ControlPlaneMutationRelations.IssueRegistrationChallenge, HttpMethods.Post)
             .WithName("IssueManagedInstanceRegistrationChallenge")
             .WithSummary("Issues a single-use managed Event registration challenge")
             .Produces<ManagedInstanceRegistrationChallengeResource>(StatusCodes.Status200OK)
@@ -208,7 +210,7 @@ public static class ManagedEventInstanceEndpointExtensions
                     ManagedEventInstanceStatusResource.From(value)));
             })
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.RefreshStatus)
+            .WithMutationRelation(ControlPlaneMutationRelations.RefreshStatus, HttpMethods.Post)
             .WithName("RefreshManagedEventInstanceStatus")
             .WithSummary("Refreshes bounded version, compatibility, and health state from Event")
             .Produces<ManagedEventInstanceStatusResource>(StatusCodes.Status200OK)
@@ -237,7 +239,7 @@ public static class ManagedEventInstanceEndpointExtensions
                     ProvisioningOperationResource.From(value)));
             })
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.Redeploy)
+            .WithMutationRelation(ControlPlaneMutationRelations.Redeploy, HttpMethods.Post)
             .WithName("RedeployManagedEventInstance")
             .WithSummary("Schedules one durable Coolify service redeploy for a managed Event instance")
             .Produces<ProvisioningOperationResource>(StatusCodes.Status202Accepted)
@@ -265,7 +267,7 @@ public static class ManagedEventInstanceEndpointExtensions
                     ProvisioningOperationResource.From(value)));
             })
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.Restart)
+            .WithMutationRelation(ControlPlaneMutationRelations.Restart, HttpMethods.Post)
             .WithName("RestartManagedEventInstance")
             .WithSummary("Schedules one durable Coolify service restart for a managed Event instance")
             .Produces<ProvisioningOperationResource>(StatusCodes.Status202Accepted)
@@ -303,7 +305,7 @@ public static class ManagedEventInstanceEndpointExtensions
             .AllowAnonymous()
             .WithMetadata(new RegistrationChallengeAuthenticationMetadata())
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.RegistrationRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.CompleteRegistration)
+            .WithMutationRelation(ControlPlaneMutationRelations.CompleteRegistration, HttpMethods.Post)
             .WithTags("Managed Event Instances")
             .WithName("CompleteManagedInstanceRegistration")
             .WithSummary("Completes one retry-safe managed Event registration attempt")
@@ -328,7 +330,9 @@ public static class ManagedEventInstanceEndpointExtensions
         ControlPlaneMutationRelations.Add(
             links,
             ControlPlaneMutationRelations.Adopt,
-            "/api/managed-event-instances/adopt");
+            "/api/managed-event-instances/adopt",
+            HttpMethods.Post,
+            "managed_event_instance");
         return links;
     }
 }
@@ -466,7 +470,10 @@ public sealed record ManagedEventInstanceResource(
             ControlPlaneMutationRelations.Add(
                 links,
                 ControlPlaneMutationRelations.BindProviderResources,
-                $"/api/managed-event-instances/{instance.Id}/provider-bindings/coolify");
+                $"/api/managed-event-instances/{instance.Id}/provider-bindings/coolify",
+                HttpMethods.Post,
+                "managed_event_instance",
+                resourceFacts: InstanceFacts(instance));
         }
 
         if (instance.CanIssueRegistrationChallenge)
@@ -474,7 +481,10 @@ public sealed record ManagedEventInstanceResource(
             ControlPlaneMutationRelations.Add(
                 links,
                 ControlPlaneMutationRelations.IssueRegistrationChallenge,
-                $"/api/managed-event-instances/{instance.Id}/registration-challenges");
+                $"/api/managed-event-instances/{instance.Id}/registration-challenges",
+                HttpMethods.Post,
+                "managed_event_instance",
+                resourceFacts: InstanceFacts(instance));
         }
 
         if (instance.CanRefreshStatus)
@@ -482,7 +492,10 @@ public sealed record ManagedEventInstanceResource(
             ControlPlaneMutationRelations.Add(
                 links,
                 ControlPlaneMutationRelations.RefreshStatus,
-                $"/api/managed-event-instances/{instance.Id}/status:refresh");
+                $"/api/managed-event-instances/{instance.Id}/status:refresh",
+                HttpMethods.Post,
+                "managed_event_instance",
+                resourceFacts: InstanceFacts(instance));
         }
 
         if (instance.CanRestart)
@@ -490,7 +503,10 @@ public sealed record ManagedEventInstanceResource(
             ControlPlaneMutationRelations.Add(
                 links,
                 ControlPlaneMutationRelations.Restart,
-                $"/api/managed-event-instances/{instance.Id}/restart");
+                $"/api/managed-event-instances/{instance.Id}/restart",
+                HttpMethods.Post,
+                "managed_event_instance",
+                resourceFacts: InstanceFacts(instance));
         }
 
         if (instance.CanRedeploy)
@@ -498,7 +514,10 @@ public sealed record ManagedEventInstanceResource(
             ControlPlaneMutationRelations.Add(
                 links,
                 ControlPlaneMutationRelations.Redeploy,
-                $"/api/managed-event-instances/{instance.Id}/redeploy");
+                $"/api/managed-event-instances/{instance.Id}/redeploy",
+                HttpMethods.Post,
+                "managed_event_instance",
+                resourceFacts: InstanceFacts(instance));
         }
 
         if (instance.DeploymentId is not null)
@@ -513,7 +532,10 @@ public sealed record ManagedEventInstanceResource(
             ControlPlaneMutationRelations.Add(
                 links,
                 ControlPlaneMutationRelations.ReconcileProvider,
-                $"/api/managed-event-instances/{instance.Id}/provider:reconcile");
+                $"/api/managed-event-instances/{instance.Id}/provider:reconcile",
+                HttpMethods.Post,
+                "provider_reconciliation",
+                resourceFacts: InstanceFacts(instance));
         }
 
         return new(
@@ -547,6 +569,12 @@ public sealed record ManagedEventInstanceResource(
             instance.UpdatedAt,
             links);
     }
+
+    private static CerbosResourceFacts InstanceFacts(ManagedEventInstanceView instance) =>
+        new(
+            instance.Id,
+            CustomerAccountId: instance.CustomerAccountId,
+            Status: instance.RegistrationState.ToString());
 }
 
 public sealed record ManagedInstanceOperationalCapabilityResource(
@@ -701,7 +729,10 @@ public sealed record ManagedInstanceRegistrationChallengeResource(
         ControlPlaneMutationRelations.Add(
             links,
             ControlPlaneMutationRelations.CompleteRegistration,
-            $"/api/managed-event-instances/{challenge.ManagedEventInstanceId}/registration");
+            $"/api/managed-event-instances/{challenge.ManagedEventInstanceId}/registration",
+            HttpMethods.Post,
+            "managed_instance_registration",
+            resourceFacts: new CerbosResourceFacts(challenge.ManagedEventInstanceId));
         return new(
             challenge.ManagedEventInstanceId,
             challenge.RegistrationToken,
@@ -759,7 +790,12 @@ public sealed record ManagedEventInstanceStatusResource(
         ControlPlaneMutationRelations.Add(
             links,
             ControlPlaneMutationRelations.RefreshStatus,
-            $"/api/managed-event-instances/{status.ManagedEventInstanceId}/status:refresh");
+            $"/api/managed-event-instances/{status.ManagedEventInstanceId}/status:refresh",
+            HttpMethods.Post,
+            "managed_event_instance",
+            resourceFacts: new CerbosResourceFacts(
+                status.ManagedEventInstanceId,
+                Status: status.HealthState.ToString()));
         return new(
             status.ManagedEventInstanceId,
             status.EventInstanceId,

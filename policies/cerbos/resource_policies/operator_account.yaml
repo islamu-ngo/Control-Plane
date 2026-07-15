@@ -1,0 +1,35 @@
+# ABOUTME: Governs Pending self-observation and Owner-only operator administration.
+# ABOUTME: Enforces active Owner authority and operator lifecycle transitions.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: "operator_account"
+  version: "20260715_1"
+  importDerivedRoles: ["control_plane_operator_roles"]
+  rules:
+    - actions: ["read_self"]
+      effect: EFFECT_ALLOW
+      roles: ["OperatorEnrollment"]
+      condition:
+        match:
+          expr: request.principal.attr.authenticated == true && request.principal.attr.operator_status in ["pending", "active"] && "control-plane.operator" in request.principal.attr.scopes
+    - actions: ["read", "list"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_owner"]
+    - actions: ["activate"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_owner"]
+      condition:
+        match:
+          expr: request.resource.attr.status == "pending"
+    - actions: ["enable"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_owner"]
+      condition:
+        match:
+          expr: request.resource.attr.status == "disabled"
+    - actions: ["disable", "grant_role", "revoke_role"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_owner"]
+      condition:
+        match:
+          expr: request.resource.attr.status == "active"

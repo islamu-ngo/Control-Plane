@@ -1776,7 +1776,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications"
                     urlBuilder_.Append("applications");
                     urlBuilder_.Append('?');
@@ -1887,7 +1887,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/public"
                     urlBuilder_.Append("applications/public");
 
@@ -2002,7 +2002,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/private-github-app"
                     urlBuilder_.Append("applications/private-github-app");
 
@@ -2117,7 +2117,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/private-deploy-key"
                     urlBuilder_.Append("applications/private-deploy-key");
 
@@ -2232,7 +2232,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/dockerfile"
                     urlBuilder_.Append("applications/dockerfile");
 
@@ -2347,7 +2347,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/dockerimage"
                     urlBuilder_.Append("applications/dockerimage");
 
@@ -2458,7 +2458,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/{uuid}"
                     urlBuilder_.Append("applications/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -2574,7 +2574,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/{uuid}"
                     urlBuilder_.Append("applications/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -2712,7 +2712,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/{uuid}"
                     urlBuilder_.Append("applications/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -2835,7 +2835,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/{uuid}/logs"
                     urlBuilder_.Append("applications/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -2954,7 +2954,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/{uuid}/envs"
                     urlBuilder_.Append("applications/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -3075,7 +3075,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/{uuid}/envs"
                     urlBuilder_.Append("applications/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -3196,7 +3196,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/{uuid}/envs"
                     urlBuilder_.Append("applications/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -3317,7 +3317,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/{uuid}/envs/bulk"
                     urlBuilder_.Append("applications/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -3434,7 +3434,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/{uuid}/envs/{env_uuid}"
                     urlBuilder_.Append("applications/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -3550,7 +3550,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/{uuid}/start"
                     urlBuilder_.Append("applications/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -3674,7 +3674,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/{uuid}/stop"
                     urlBuilder_.Append("applications/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -3793,7 +3793,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/{uuid}/restart"
                     urlBuilder_.Append("applications/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -3906,7 +3906,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/{uuid}/storages"
                     urlBuilder_.Append("applications/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -4026,7 +4026,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/{uuid}/storages"
                     urlBuilder_.Append("applications/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -4157,7 +4157,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/{uuid}/storages"
                     urlBuilder_.Append("applications/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -4284,7 +4284,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/{uuid}/storages/{storage_uuid}"
                     urlBuilder_.Append("applications/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -4412,7 +4412,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/{uuid}/previews/{pull_request_id}"
                     urlBuilder_.Append("applications/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -4532,7 +4532,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "cloud-tokens"
                     urlBuilder_.Append("cloud-tokens");
 
@@ -4637,7 +4637,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "cloud-tokens"
                     urlBuilder_.Append("cloud-tokens");
 
@@ -4748,7 +4748,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "cloud-tokens/{uuid}"
                     urlBuilder_.Append("cloud-tokens/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -4850,7 +4850,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "cloud-tokens/{uuid}"
                     urlBuilder_.Append("cloud-tokens/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -4970,7 +4970,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "cloud-tokens/{uuid}"
                     urlBuilder_.Append("cloud-tokens/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -5083,7 +5083,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "cloud-tokens/{uuid}/validate"
                     urlBuilder_.Append("cloud-tokens/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -5182,7 +5182,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases"
                     urlBuilder_.Append("databases");
 
@@ -5283,7 +5283,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/{uuid}/backups"
                     urlBuilder_.Append("databases/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -5404,7 +5404,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/{uuid}/backups"
                     urlBuilder_.Append("databases/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -5527,7 +5527,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/{uuid}"
                     urlBuilder_.Append("databases/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -5643,7 +5643,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/{uuid}"
                     urlBuilder_.Append("databases/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -5780,7 +5780,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Method = new System.Net.Http.HttpMethod("PATCH");
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/{uuid}"
                     urlBuilder_.Append("databases/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -5902,7 +5902,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/{uuid}/backups/{scheduled_backup_uuid}"
                     urlBuilder_.Append("databases/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -6013,7 +6013,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Method = new System.Net.Http.HttpMethod("PATCH");
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/{uuid}/backups/{scheduled_backup_uuid}"
                     urlBuilder_.Append("databases/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -6135,7 +6135,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Method = new System.Net.Http.HttpMethod("POST");
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/postgresql"
                     urlBuilder_.Append("databases/postgresql");
 
@@ -6244,7 +6244,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Method = new System.Net.Http.HttpMethod("POST");
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/clickhouse"
                     urlBuilder_.Append("databases/clickhouse");
 
@@ -6353,7 +6353,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Method = new System.Net.Http.HttpMethod("POST");
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/dragonfly"
                     urlBuilder_.Append("databases/dragonfly");
 
@@ -6462,7 +6462,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Method = new System.Net.Http.HttpMethod("POST");
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/redis"
                     urlBuilder_.Append("databases/redis");
 
@@ -6571,7 +6571,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Method = new System.Net.Http.HttpMethod("POST");
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/keydb"
                     urlBuilder_.Append("databases/keydb");
 
@@ -6680,7 +6680,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Method = new System.Net.Http.HttpMethod("POST");
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/mariadb"
                     urlBuilder_.Append("databases/mariadb");
 
@@ -6789,7 +6789,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Method = new System.Net.Http.HttpMethod("POST");
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/mysql"
                     urlBuilder_.Append("databases/mysql");
 
@@ -6898,7 +6898,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Method = new System.Net.Http.HttpMethod("POST");
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/mongodb"
                     urlBuilder_.Append("databases/mongodb");
 
@@ -7013,7 +7013,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/{uuid}/backups/{scheduled_backup_uuid}/executions/{execution_uuid}"
                     urlBuilder_.Append("databases/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -7119,7 +7119,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/{uuid}/backups/{scheduled_backup_uuid}/executions"
                     urlBuilder_.Append("databases/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -7210,7 +7210,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/{uuid}/start"
                     urlBuilder_.Append("databases/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -7324,7 +7324,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/{uuid}/stop"
                     urlBuilder_.Append("databases/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -7443,7 +7443,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/{uuid}/restart"
                     urlBuilder_.Append("databases/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -7556,7 +7556,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/{uuid}/envs"
                     urlBuilder_.Append("databases/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -7677,7 +7677,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/{uuid}/envs"
                     urlBuilder_.Append("databases/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -7808,7 +7808,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/{uuid}/envs"
                     urlBuilder_.Append("databases/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -7939,7 +7939,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/{uuid}/envs/bulk"
                     urlBuilder_.Append("databases/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -8066,7 +8066,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/{uuid}/envs/{env_uuid}"
                     urlBuilder_.Append("databases/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -8180,7 +8180,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/{uuid}/storages"
                     urlBuilder_.Append("databases/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -8300,7 +8300,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/{uuid}/storages"
                     urlBuilder_.Append("databases/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -8431,7 +8431,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/{uuid}/storages"
                     urlBuilder_.Append("databases/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -8558,7 +8558,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "databases/{uuid}/storages/{storage_uuid}"
                     urlBuilder_.Append("databases/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -8678,7 +8678,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "deployments"
                     urlBuilder_.Append("deployments");
 
@@ -8779,7 +8779,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "deployments/{uuid}"
                     urlBuilder_.Append("deployments/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -8892,7 +8892,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "deployments/{uuid}/cancel"
                     urlBuilder_.Append("deployments/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -9017,7 +9017,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "deploy"
                     urlBuilder_.Append("deploy");
                     urlBuilder_.Append('?');
@@ -9146,7 +9146,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "deployments/applications/{uuid}"
                     urlBuilder_.Append("deployments/applications/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -9254,7 +9254,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "github-apps"
                     urlBuilder_.Append("github-apps");
 
@@ -9359,7 +9359,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "github-apps"
                     urlBuilder_.Append("github-apps");
 
@@ -9470,7 +9470,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "github-apps/{github_app_id}/repositories"
                     urlBuilder_.Append("github-apps/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(github_app_id, System.Globalization.CultureInfo.InvariantCulture)));
@@ -9591,7 +9591,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "github-apps/{github_app_id}/repositories/{owner}/{repo}/branches"
                     urlBuilder_.Append("github-apps/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(github_app_id, System.Globalization.CultureInfo.InvariantCulture)));
@@ -9708,7 +9708,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "github-apps/{github_app_id}"
                     urlBuilder_.Append("github-apps/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(github_app_id, System.Globalization.CultureInfo.InvariantCulture)));
@@ -9819,7 +9819,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "github-apps/{github_app_id}"
                     urlBuilder_.Append("github-apps/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(github_app_id, System.Globalization.CultureInfo.InvariantCulture)));
@@ -9921,7 +9921,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "hetzner/locations"
                     urlBuilder_.Append("hetzner/locations");
                     urlBuilder_.Append('?');
@@ -10030,7 +10030,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "hetzner/server-types"
                     urlBuilder_.Append("hetzner/server-types");
                     urlBuilder_.Append('?');
@@ -10139,7 +10139,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "hetzner/images"
                     urlBuilder_.Append("hetzner/images");
                     urlBuilder_.Append('?');
@@ -10248,7 +10248,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "hetzner/ssh-keys"
                     urlBuilder_.Append("hetzner/ssh-keys");
                     urlBuilder_.Append('?');
@@ -10363,7 +10363,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "servers/hetzner"
                     urlBuilder_.Append("servers/hetzner");
 
@@ -10490,7 +10490,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("text/html"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "version"
                     urlBuilder_.Append("version");
 
@@ -10587,7 +10587,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "enable"
                     urlBuilder_.Append("enable");
 
@@ -10694,7 +10694,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "disable"
                     urlBuilder_.Append("disable");
 
@@ -10802,7 +10802,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "mcp/enable"
                     urlBuilder_.Append("mcp/enable");
 
@@ -10910,7 +10910,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "mcp/disable"
                     urlBuilder_.Append("mcp/disable");
 
@@ -11017,7 +11017,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("text/html"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "health"
                     urlBuilder_.Append("health");
 
@@ -11114,7 +11114,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "projects"
                     urlBuilder_.Append("projects");
 
@@ -11219,7 +11219,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "projects"
                     urlBuilder_.Append("projects");
 
@@ -11340,7 +11340,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "projects/{uuid}"
                     urlBuilder_.Append("projects/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -11448,7 +11448,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "projects/{uuid}"
                     urlBuilder_.Append("projects/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -11578,7 +11578,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "projects/{uuid}"
                     urlBuilder_.Append("projects/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -11704,7 +11704,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "projects/{uuid}/{environment_name_or_uuid}"
                     urlBuilder_.Append("projects/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -11828,7 +11828,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "projects/{uuid}/environments"
                     urlBuilder_.Append("projects/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -11955,7 +11955,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "projects/{uuid}/environments"
                     urlBuilder_.Append("projects/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -12084,7 +12084,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "projects/{uuid}/environments/{environment_name_or_uuid}"
                     urlBuilder_.Append("projects/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -12196,7 +12196,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "resources"
                     urlBuilder_.Append("resources");
 
@@ -12297,7 +12297,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/{uuid}/scheduled-tasks"
                     urlBuilder_.Append("applications/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -12408,7 +12408,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/{uuid}/scheduled-tasks"
                     urlBuilder_.Append("applications/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -12525,7 +12525,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/{uuid}/scheduled-tasks/{task_uuid}"
                     urlBuilder_.Append("applications/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -12641,7 +12641,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/{uuid}/scheduled-tasks/{task_uuid}"
                     urlBuilder_.Append("applications/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -12759,7 +12759,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "applications/{uuid}/scheduled-tasks/{task_uuid}/executions"
                     urlBuilder_.Append("applications/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -12864,7 +12864,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "services/{uuid}/scheduled-tasks"
                     urlBuilder_.Append("services/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -12975,7 +12975,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "services/{uuid}/scheduled-tasks"
                     urlBuilder_.Append("services/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -13092,7 +13092,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "services/{uuid}/scheduled-tasks/{task_uuid}"
                     urlBuilder_.Append("services/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -13208,7 +13208,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "services/{uuid}/scheduled-tasks/{task_uuid}"
                     urlBuilder_.Append("services/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -13326,7 +13326,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "services/{uuid}/scheduled-tasks/{task_uuid}/executions"
                     urlBuilder_.Append("services/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -13427,7 +13427,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "security/keys"
                     urlBuilder_.Append("security/keys");
 
@@ -13531,7 +13531,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "security/keys"
                     urlBuilder_.Append("security/keys");
 
@@ -13645,7 +13645,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "security/keys"
                     urlBuilder_.Append("security/keys");
 
@@ -13756,7 +13756,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "security/keys/{uuid}"
                     urlBuilder_.Append("security/keys/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -13864,7 +13864,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "security/keys/{uuid}"
                     urlBuilder_.Append("security/keys/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -13978,7 +13978,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "servers"
                     urlBuilder_.Append("servers");
 
@@ -14083,7 +14083,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "servers"
                     urlBuilder_.Append("servers");
 
@@ -14204,7 +14204,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "servers/{uuid}"
                     urlBuilder_.Append("servers/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -14316,7 +14316,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "servers/{uuid}"
                     urlBuilder_.Append("servers/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -14446,7 +14446,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "servers/{uuid}"
                     urlBuilder_.Append("servers/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -14568,7 +14568,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "servers/{uuid}/resources"
                     urlBuilder_.Append("servers/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -14671,7 +14671,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "servers/{uuid}/domains"
                     urlBuilder_.Append("servers/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -14774,7 +14774,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "servers/{uuid}/validate"
                     urlBuilder_.Append("servers/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -14893,7 +14893,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "services"
                     urlBuilder_.Append("services");
 
@@ -14997,7 +14997,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "services"
                     urlBuilder_.Append("services");
 
@@ -15118,7 +15118,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "services/{uuid}"
                     urlBuilder_.Append("services/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -15234,7 +15234,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "services/{uuid}"
                     urlBuilder_.Append("services/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -15372,7 +15372,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "services/{uuid}"
                     urlBuilder_.Append("services/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -15504,7 +15504,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "services/{uuid}/envs"
                     urlBuilder_.Append("services/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -15625,7 +15625,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "services/{uuid}/envs"
                     urlBuilder_.Append("services/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -15756,7 +15756,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "services/{uuid}/envs"
                     urlBuilder_.Append("services/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -15887,7 +15887,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "services/{uuid}/envs/bulk"
                     urlBuilder_.Append("services/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -16014,7 +16014,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "services/{uuid}/envs/{env_uuid}"
                     urlBuilder_.Append("services/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -16128,7 +16128,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "services/{uuid}/start"
                     urlBuilder_.Append("services/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -16242,7 +16242,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "services/{uuid}/stop"
                     urlBuilder_.Append("services/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -16363,7 +16363,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "services/{uuid}/restart"
                     urlBuilder_.Append("services/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -16482,7 +16482,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "services/{uuid}/storages"
                     urlBuilder_.Append("services/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -16602,7 +16602,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "services/{uuid}/storages"
                     urlBuilder_.Append("services/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -16733,7 +16733,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "services/{uuid}/storages"
                     urlBuilder_.Append("services/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -16860,7 +16860,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "services/{uuid}/storages/{storage_uuid}"
                     urlBuilder_.Append("services/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(uuid, System.Globalization.CultureInfo.InvariantCulture)));
@@ -16980,7 +16980,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "teams"
                     urlBuilder_.Append("teams");
 
@@ -17081,7 +17081,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "teams/{id}"
                     urlBuilder_.Append("teams/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(id, System.Globalization.CultureInfo.InvariantCulture)));
@@ -17193,7 +17193,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "teams/{id}/members"
                     urlBuilder_.Append("teams/");
                     urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(id, System.Globalization.CultureInfo.InvariantCulture)));
@@ -17302,7 +17302,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "teams/current"
                     urlBuilder_.Append("teams/current");
 
@@ -17399,7 +17399,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
 
                     var urlBuilder_ = new System.Text.StringBuilder();
-                
+
                     // Operation Path: "teams/current/members"
                     urlBuilder_.Append("teams/current/members");
 
@@ -17564,7 +17564,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     var field_ = System.Reflection.IntrospectionExtensions.GetTypeInfo(value.GetType()).GetDeclaredField(name);
                     if (field_ != null)
                     {
-                        var attribute = System.Reflection.CustomAttributeExtensions.GetCustomAttribute(field_, typeof(System.Runtime.Serialization.EnumMemberAttribute)) 
+                        var attribute = System.Reflection.CustomAttributeExtensions.GetCustomAttribute(field_, typeof(System.Runtime.Serialization.EnumMemberAttribute))
                             as System.Runtime.Serialization.EnumMemberAttribute;
                         if (attribute != null)
                         {
@@ -17576,7 +17576,7 @@ namespace Event.ControlPlane.Infrastructure.Coolify.Generated
                     return converted == null ? string.Empty : converted;
                 }
             }
-            else if (value is bool) 
+            else if (value is bool)
             {
                 return System.Convert.ToString((bool)value, cultureInfo).ToLowerInvariant();
             }

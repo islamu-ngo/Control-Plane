@@ -3,6 +3,8 @@
 
 using Event.ControlPlane.Persistence;
 using Event.ControlPlane.Domain.Accounts;
+using Event.ControlPlane.Domain.Webhooks;
+using Event.ControlPlane.Application.Webhooks;
 using Microsoft.EntityFrameworkCore;
 
 namespace Event.ControlPlane.MigrationService;
@@ -11,6 +13,7 @@ internal sealed class DatabaseMigrationWorker(
     IServiceScopeFactory scopeFactory,
     MigrationState state,
     IConfiguration configuration,
+    ISvixMessagePublisher svix,
     IHostApplicationLifetime lifetime,
     ILogger<DatabaseMigrationWorker> logger) : BackgroundService
 {
@@ -25,6 +28,7 @@ internal sealed class DatabaseMigrationWorker(
             var dbContext = scope.ServiceProvider.GetRequiredService<ControlPlaneDbContext>();
             await WaitForDatabaseAsync(dbContext, stoppingToken);
             await ApplyMigrationsAsync(dbContext, stoppingToken);
+            await ReconcileSvixApplicationAsync(dbContext, stoppingToken);
             state.MarkSucceeded();
             logger.LogInformation("Control Plane database migrations completed.");
         }
@@ -151,6 +155,53 @@ internal sealed class DatabaseMigrationWorker(
                 partnerAccountId,
                 displayName,
                 now),
+            cancellationToken);
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task ReconcileSvixApplicationAsync(
+        ControlPlaneDbContext dbContext,
+        CancellationToken cancellationToken)
+    {
+        string? configuredId = configuration["PartnerBootstrap:PartnerAccountId"];
+        if (!Guid.TryParse(configuredId, out Guid partnerAccountId) || partnerAccountId.Version != 7)
+        {
+            return;
+        }
+
+        SvixApplicationResult result = await svix.EnsureApplicationAsync(
+            new SvixEnsureApplicationRequest(
+                partnerAccountId,
+                $"partner-{partnerAccountId:N}",
+                $"Partner {partnerAccountId:D}",
+                partnerAccountId.ToString("D")),
+            cancellationToken);
+        if (result.Outcome != SvixApplicationOutcome.Ready
+            || string.IsNullOrWhiteSpace(result.ApplicationReference))
+        {
+            throw new InvalidOperationException("Svix application provisioning did not converge.");
+        }
+
+        PartnerWebhookApplication? existing = await dbContext.PartnerWebhookApplications
+            .SingleOrDefaultAsync(mapping => mapping.PartnerAccountId == partnerAccountId, cancellationToken);
+        if (existing is not null)
+        {
+            if (!existing.ProviderApplicationReference.Equals(
+                    result.ApplicationReference,
+                    StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("Svix application mapping does not match the provider.");
+            }
+
+            return;
+        }
+
+        await dbContext.PartnerWebhookApplications.AddAsync(
+            PartnerWebhookApplication.Create(
+                Guid.CreateVersion7(),
+                partnerAccountId,
+                result.ApplicationReference,
+                DateTimeOffset.UtcNow),
             cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
     }

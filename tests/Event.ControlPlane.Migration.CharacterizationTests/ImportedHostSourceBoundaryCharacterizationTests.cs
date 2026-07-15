@@ -116,8 +116,11 @@ public sealed class ImportedHostSourceBoundaryCharacterizationTests
 
         await Assert.That(program).Contains("AddControlPlaneAuthentication(");
         await Assert.That(program).Contains("AddTransient<UserAccessTokenHandler>()");
+        await Assert.That(program).Contains("AddHttpClient(AdminAuthorityClaimsEnricher.HttpClientName");
+        await Assert.That(program).Contains("AddHttpClient<BootstrapBffService>");
+        await Assert.That(program).Contains("AddHttpClient<IControlPlaneApiClient, ControlPlaneApiClient>");
         await Assert.That(program).Contains(".AddHttpMessageHandler<UserAccessTokenHandler>()");
-        await Assert.That(program.Split("UseCookies = false").Length - 1).IsEqualTo(2);
+        await Assert.That(program.Split("UseCookies = false").Length - 1).IsEqualTo(3);
         await Assert.That(program).Contains("app.UseAuthentication();");
         await Assert.That(program).Contains("app.UseAuthorization();");
         await Assert.That(program).Contains("app.MapControlPlaneAuthEndpoints();");

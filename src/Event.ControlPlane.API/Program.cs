@@ -9,13 +9,16 @@ using Event.ControlPlane.API.Customers;
 using Event.ControlPlane.API.Evidence;
 using Event.ControlPlane.API.Fleet;
 using Event.ControlPlane.API.Infrastructure;
+using Event.ControlPlane.API.Initialization;
 using Event.ControlPlane.API.ManagedInstances;
 using Event.ControlPlane.API.Onboarding;
 using Event.ControlPlane.API.OpenApi;
 using Event.ControlPlane.API.Operations;
+using Event.ControlPlane.API.Operators;
 using Event.ControlPlane.API.Partners;
 using Event.ControlPlane.API.Platform;
 using Event.ControlPlane.API.Support;
+using Event.ControlPlane.API.Webhooks;
 using Event.ControlPlane.Application;
 using Event.ControlPlane.Infrastructure;
 using Event.ControlPlane.Persistence;
@@ -50,16 +53,25 @@ if (!generatingOpenApi)
     builder.Services.AddControlPlaneJwtAuthentication(builder.Configuration, builder.Environment);
     builder.Services.AddControlPlanePersistence(builder.Configuration);
     builder.Services.AddControlPlaneInfrastructure(builder.Configuration);
+    builder.Services.AddHostedService<ControlPlaneRuntimeExclusivityService>();
     builder.Services.AddSingleton<ControlPlaneWorkerState>();
     builder.Services.AddSingleton<ControlPlaneWorkerReadinessGate>();
     builder.Services.AddProvisioningOperationRunner(builder.Configuration);
-    builder.Services.AddClientOnboardingCallbackWorker(builder.Configuration);
+    builder.Services.AddOutboundWebhookPublicationWorker(builder.Configuration);
     builder.Services.AddRegistrationChallengeCleanupWorker(builder.Configuration);
     builder.Services.AddHealthChecks()
         .AddCheck<ControlPlaneDatabaseHealthCheck>(
             "control-plane-database",
             failureStatus: HealthStatus.Unhealthy,
             tags: ["ready"])
+    .AddCheck<CerbosHealthCheck>(
+        "cerbos-authorization",
+        failureStatus: HealthStatus.Unhealthy,
+        tags: ["ready"])
+    .AddCheck<SvixHealthCheck>(
+        "svix-publication",
+        failureStatus: HealthStatus.Degraded,
+        tags: ["ready"])
         .AddCheck<ProtectedStorageHealthCheck>(
             "protected-storage",
             failureStatus: HealthStatus.Unhealthy,
@@ -85,6 +97,8 @@ app.MapControlPlaneHealthEndpoints();
 app.MapControlPlaneTelemetryEndpoints();
 app.MapControlPlaneOpenApi();
 app.MapOperatorAuthorityEndpoint();
+app.MapOperatorAdministrationEndpoints();
+app.MapControlPlaneInitializationEndpoints();
 app.MapPartnerEndpoints(generatingOpenApi);
 app.MapCustomerEndpoints();
 app.MapFleetEndpoints();
@@ -92,7 +106,7 @@ app.MapEvidenceEndpoints();
 app.MapCustomerProvisioningProfileEndpoints();
 app.MapPartnerCustomerEndpoints();
 app.MapClientOnboardingEndpoints();
-app.MapClientOnboardingCallbackEndpoints();
+app.MapWebhookPortalEndpoints();
 app.MapEventDeploymentEndpoints();
 app.MapManagedEventInstanceEndpoints();
 app.MapProviderReconciliationEndpoints();

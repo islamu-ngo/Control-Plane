@@ -103,7 +103,9 @@ internal sealed class RegistrationChallengeCleanupHostedService(
                     settings.PollInterval,
                     succeeded: false,
                     inFlight: false);
-                logger.LogError(exception, "Registration challenge cleanup worker iteration failed.");
+                logger.LogError(
+                    "Registration challenge cleanup worker iteration failed with {ExceptionType}.",
+                    exception.GetType().Name);
             }
 
             if (processed == 0)

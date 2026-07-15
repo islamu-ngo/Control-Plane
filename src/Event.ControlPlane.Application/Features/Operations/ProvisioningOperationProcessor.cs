@@ -12,6 +12,7 @@ using Event.ControlPlane.Application.Infrastructure;
 using Event.ControlPlane.Application.Observability;
 using Event.ControlPlane.Application.Persistence;
 using Event.ControlPlane.Application.Security;
+using Event.ControlPlane.Application.Webhooks;
 using Event.ControlPlane.Domain.Deployments;
 using Event.ControlPlane.Domain.Accounts;
 using Event.ControlPlane.Domain.Evidence;
@@ -43,7 +44,7 @@ public sealed partial class ProvisioningOperationProcessor(
     IUuidGenerator uuidGenerator,
     IClock clock,
     IClientOnboardingOrderRepository? onboardingOrders = null,
-    ClientOnboardingCallbackEnqueuer? callbackEnqueuer = null,
+    ControlPlaneWebhookPublicationEnqueuer? webhookPublications = null,
     IClientOnboardingTenantPreviewRepository? tenantPreviews = null,
     ICustomerProvisioningProfileRevisionRepository? customerProfiles = null,
     IManagedTenantBindingRepository? managedTenantBindings = null,

@@ -111,7 +111,7 @@ public sealed partial class ProvisioningOperationProcessor
             || instanceSnapshots is null
             || eventManagementClient is null
             || tenantProvisioning is null
-            || callbackEnqueuer is null
+            || webhookPublications is null
             || order.TargetManagedInstanceId is not { } targetId
             || order.ClientOnboardingPreviewId is not { } previewId
             || operation.ApprovedRevision is null
@@ -346,10 +346,10 @@ public sealed partial class ProvisioningOperationProcessor
                         operation.Id,
                         null,
                         completedAt);
-                    await callbackEnqueuer!.EnqueueAsync(
-                        order,
-                        order.Events[^1],
-                        transactionCancellationToken);
+                    await webhookPublications!.EnqueueAsync(
+                                order,
+                                order.Events[^1],
+                                transactionCancellationToken);
                 }
 
                 operation.CompleteAttempt(
@@ -550,10 +550,10 @@ public sealed partial class ProvisioningOperationProcessor
                         operation.Id,
                         null,
                         completedAt);
-                    await callbackEnqueuer!.EnqueueAsync(
-                        order,
-                        order.Events[^1],
-                        transactionCancellationToken);
+                    await webhookPublications!.EnqueueAsync(
+                                order,
+                                order.Events[^1],
+                                transactionCancellationToken);
                 }
 
                 operation.MarkSucceeded(
@@ -727,7 +727,7 @@ public sealed partial class ProvisioningOperationProcessor
                 operation.Id,
                 null,
                 cancelledAt);
-            await callbackEnqueuer!.EnqueueAsync(order, order.Events[^1], cancellationToken);
+            await webhookPublications!.EnqueueAsync(order, order.Events[^1], cancellationToken);
         }
 
         await AppendTenantAuditAsync(
@@ -827,7 +827,7 @@ public sealed partial class ProvisioningOperationProcessor
                 operation.Id,
                 error.Code,
                 failedAt);
-            await callbackEnqueuer!.EnqueueAsync(order, order.Events[^1], cancellationToken);
+            await webhookPublications!.EnqueueAsync(order, order.Events[^1], cancellationToken);
         }
 
         await AppendTenantAuditAsync(
@@ -867,10 +867,10 @@ public sealed partial class ProvisioningOperationProcessor
                         operation.Id,
                         ClientOnboardingExecutionSafety.TenantScheduleEffectAmbiguousCode,
                         failedAt);
-                    await callbackEnqueuer!.EnqueueAsync(
-                        order,
-                        order.Events[^1],
-                        transactionCancellationToken);
+                    await webhookPublications!.EnqueueAsync(
+                                order,
+                                order.Events[^1],
+                                transactionCancellationToken);
                 }
 
                 await AppendTenantAuditAsync(

@@ -71,6 +71,17 @@ builder.Services.AddHttpClient(AdminAuthorityClaimsEnricher.HttpClientName, clie
         AllowAutoRedirect = false
     });
 builder.Services.AddTransient<UserAccessTokenHandler>();
+builder.Services.AddHttpClient<BootstrapBffService>(client =>
+{
+    client.BaseAddress = apiBaseUri;
+    client.Timeout = TimeSpan.FromSeconds(30);
+})
+    .AddHttpMessageHandler<UserAccessTokenHandler>()
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        UseCookies = false,
+        AllowAutoRedirect = false
+    });
 builder.Services.AddHttpClient<IControlPlaneApiClient, ControlPlaneApiClient>(client =>
 {
     client.BaseAddress = apiBaseUri;

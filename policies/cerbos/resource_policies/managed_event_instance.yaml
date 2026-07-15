@@ -1,0 +1,23 @@
+# ABOUTME: Governs managed-instance reads and operations with scoped support access.
+# ABOUTME: Excludes credential challenge issuance from OperationsEngineer authority.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: "managed_event_instance"
+  version: "20260715_1"
+  importDerivedRoles: ["control_plane_operator_roles"]
+  rules:
+    - actions: ["adopt", "bind_provider_resources", "refresh_status", "restart", "redeploy"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_owner", "active_administrator", "active_operations_engineer"]
+    - actions: ["issue_registration_challenge"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_owner", "active_administrator"]
+    - actions: ["read", "list"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_owner", "active_administrator", "active_operations_engineer", "active_auditor"]
+    - actions: ["read", "refresh_status"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_support_engineer"]
+      condition:
+        match:
+          expr: has(request.principal.attr.support_grant_id) && request.principal.attr.partner_account_id == request.resource.attr.partner_account_id

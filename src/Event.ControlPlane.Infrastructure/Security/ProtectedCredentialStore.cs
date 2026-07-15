@@ -1,5 +1,5 @@
 // ABOUTME: Stores connector and machine credentials as purpose-isolated Data Protection ciphertext files.
-// ABOUTME: Returns opaque references and exposes plaintext only inside callback-scoped memory that is cleared.
+// ABOUTME: Returns opaque references and exposes plaintext only inside operation-scoped memory that is cleared.
 
 using System.Security.Cryptography;
 using System.Text;
@@ -11,8 +11,7 @@ namespace Event.ControlPlane.Infrastructure.Security;
 internal sealed class ProtectedCredentialStore :
     IConnectorCredentialStore,
     IMachineCredentialStore,
-    IRegistrationBootstrapSecretStore,
-    ICallbackSigningSecretStore
+    IRegistrationBootstrapSecretStore
 {
     private const int MaximumCredentialLength = 16_384;
     private static readonly UnixFileMode DirectoryMode =
@@ -21,7 +20,6 @@ internal sealed class ProtectedCredentialStore :
         UnixFileMode.UserRead | UnixFileMode.UserWrite;
     private readonly IDataProtector _connectorProtector;
     private readonly IDataProtector _machineProtector;
-    private readonly IDataProtector _callbackProtector;
     private readonly IDataProtector _registrationBootstrapProtector;
     private readonly DirectoryInfo _directory;
 
@@ -32,7 +30,6 @@ internal sealed class ProtectedCredentialStore :
 
         _connectorProtector = provider.CreateProtector("Credentials", "Connector", "v1");
         _machineProtector = provider.CreateProtector("Credentials", "Machine", "v1");
-        _callbackProtector = provider.CreateProtector("Credentials", "CallbackSigning", "v1");
         _registrationBootstrapProtector = provider.CreateProtector(
             "Credentials",
             "RegistrationBootstrap",
@@ -113,27 +110,6 @@ internal sealed class ProtectedCredentialStore :
         MachineCredentialReference reference,
         CancellationToken cancellationToken) =>
         RevokeAsync(reference.Value, "machine", cancellationToken);
-
-    async Task<CallbackSigningSecretReference> ICallbackSigningSecretStore.StoreAsync(
-        ReadOnlyMemory<char> secret,
-        CancellationToken cancellationToken) =>
-        new(await StoreAsync("callback", _callbackProtector, secret, cancellationToken));
-
-    Task<TResult> ICallbackSigningSecretStore.UseAsync<TResult>(
-        CallbackSigningSecretReference reference,
-        UseCredentialAsync<TResult> useSecret,
-        CancellationToken cancellationToken) =>
-        UseAsync(
-            reference.Value,
-            "callback",
-            _callbackProtector,
-            useSecret,
-            cancellationToken);
-
-    Task ICallbackSigningSecretStore.RevokeAsync(
-        CallbackSigningSecretReference reference,
-        CancellationToken cancellationToken) =>
-        RevokeAsync(reference.Value, "callback", cancellationToken);
 
     async Task<TResult> IRegistrationBootstrapSecretStore.UseOrCreateAsync<TResult>(
         Guid challengeId,

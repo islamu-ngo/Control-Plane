@@ -3,6 +3,8 @@
 
 namespace Event.ControlPlane.Application.Abstractions;
 
+using Event.ControlPlane.Domain.Accounts;
+
 public enum CurrentActorKind
 {
     Unknown,
@@ -21,6 +23,23 @@ public interface ICurrentActor
     IReadOnlySet<string> Roles { get; }
     IReadOnlySet<string> Scopes { get; }
     Guid? SupportGrantId { get; }
+    Guid? OperatorAccountId => null;
+    OperatorAccountStatus? OperatorStatus => null;
+}
+
+public sealed record CurrentActorProfile(
+    Guid OperatorAccountId,
+    OperatorAccountStatus OperatorStatus,
+    IReadOnlySet<string> Roles,
+    Guid? PartnerAccountId,
+    Guid? SupportGrantId);
+
+public interface ICurrentActorEnricher
+{
+    Task<CurrentActorProfile> EnrichHumanAsync(
+        string subject,
+        Guid? requestedSupportGrantId,
+        CancellationToken cancellationToken);
 }
 
 public interface IClock
@@ -32,6 +51,7 @@ public static class RequestContextKeys
 {
     public const string CorrelationId = "ControlPlaneCorrelationId";
     public const string CurrentActorKind = "ControlPlaneCurrentActorKind";
+    public const string CurrentActorProfile = "ControlPlaneCurrentActorProfile";
 }
 
 public interface IRequestContext

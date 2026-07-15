@@ -20,4 +20,9 @@
     <PackageReference Include="Microsoft.Testing.Platform.MSBuild" />
     <PackageReference Include="TUnit" />
   </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Event.ControlPlane.API/Event.ControlPlane.API.csproj" />
+    <ProjectReference Include="../../src/Event.ControlPlane.Application/Event.ControlPlane.Application.csproj" />
+  </ItemGroup>
 </Project>

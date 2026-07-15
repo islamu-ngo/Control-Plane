@@ -2,18 +2,20 @@
 // ABOUTME: Returns only normalized authorization state and never echoes bearer tokens or provider payloads.
 
 using Event.ControlPlane.API.Platform;
+using Event.ControlPlane.Application.Abstractions;
+using Event.ControlPlane.Domain.Accounts;
+using Microsoft.AspNetCore.Mvc;
 
 namespace Event.ControlPlane.API.Authentication;
 
 public static class OperatorAuthorityEndpointExtensions
 {
-    private const string OperatorRole = "control-plane-operator";
-
     public static WebApplication MapOperatorAuthorityEndpoint(this WebApplication app)
     {
-        app.MapGet("/api/operator/authority", (HttpContext context) => TypedResults.Ok(
+        app.MapGet("/api/operator/authority", ([FromServices] ICurrentActor actor) => TypedResults.Ok(
                 new OperatorAuthorityResponse(
-                    context.User.IsInRole(OperatorRole),
+                    actor.Roles.Contains(nameof(OperatorRole.Owner))
+                    || actor.Roles.Contains(nameof(OperatorRole.Administrator)),
                     [],
                     [])))
             .RequireAuthorization(ControlPlaneJwtAuthenticationExtensions.HumanOperatorPolicy)

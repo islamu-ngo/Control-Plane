@@ -7,6 +7,7 @@
     <Project Path="src/Event.ControlPlane.Client/Event.ControlPlane.Client.csproj" />
     <Project Path="src/Event.ControlPlane.Domain/Event.ControlPlane.Domain.csproj" />
     <Project Path="src/Event.ControlPlane.Infrastructure/Event.ControlPlane.Infrastructure.csproj" />
+    <Project Path="src/Event.ControlPlane.Maintenance/Event.ControlPlane.Maintenance.csproj" />
     <Project Path="src/Event.ControlPlane.MigrationService/Event.ControlPlane.MigrationService.csproj" />
     <Project Path="src/Event.ControlPlane.Persistence/Event.ControlPlane.Persistence.csproj" />
     <Project Path="src/Event.ControlPlane.ServiceDefaults/Event.ControlPlane.ServiceDefaults.csproj" />
@@ -18,5 +19,7 @@
     <Project Path="tests/Event.ControlPlane.Blazor.IntegrationTests/Event.ControlPlane.Blazor.IntegrationTests.csproj" />
     <Project Path="tests/Event.ControlPlane.Infrastructure.IntegrationTests/Event.ControlPlane.Infrastructure.IntegrationTests.csproj" />
     <Project Path="tests/Event.ControlPlane.Migration.CharacterizationTests/Event.ControlPlane.Migration.CharacterizationTests.csproj" />
+    <Project Path="tests/Event.ControlPlane.Persistence.IntegrationTests/Event.ControlPlane.Persistence.IntegrationTests.csproj" />
+    <Project Path="tests/Event.ControlPlane.PlatformDependencies.IntegrationTests/Event.ControlPlane.PlatformDependencies.IntegrationTests.csproj" />
   </Folder>
 </Solution>

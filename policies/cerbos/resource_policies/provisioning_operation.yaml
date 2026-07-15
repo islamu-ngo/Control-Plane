@@ -1,0 +1,20 @@
+# ABOUTME: Governs provisioning operation reads, cancellation, and scoped support reads.
+# ABOUTME: Requires an active projected support grant for SupportEngineer access.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: "provisioning_operation"
+  version: "20260715_1"
+  importDerivedRoles: ["control_plane_operator_roles"]
+  rules:
+    - actions: ["read"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_owner", "active_administrator", "active_operations_engineer", "active_auditor"]
+    - actions: ["read"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_support_engineer"]
+      condition:
+        match:
+          expr: has(request.principal.attr.support_grant_id)
+    - actions: ["cancel"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_owner", "active_administrator", "active_operations_engineer"]

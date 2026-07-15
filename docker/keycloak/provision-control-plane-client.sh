@@ -7,7 +7,7 @@ set -euo pipefail
 umask 077
 
 KEYCLOAK_INTERNAL_URL="${KEYCLOAK_INTERNAL_URL:-}"
-KEYCLOAK_REALM="${KEYCLOAK_REALM:-ISLAMU}"
+KEYCLOAK_REALM="${KEYCLOAK_REALM:-ISLAMU-Control-Plane-Admin}"
 KEYCLOAK_ADMIN_REALM="${KEYCLOAK_ADMIN_REALM:-master}"
 KEYCLOAK_ADMIN="${KEYCLOAK_ADMIN:-}"
 KEYCLOAK_ADMIN_PASSWORD="${KEYCLOAK_ADMIN_PASSWORD:-}"
@@ -16,10 +16,10 @@ KEYCLOAK_ADMIN_CLIENT_SECRET="${KEYCLOAK_ADMIN_CLIENT_SECRET:-}"
 KEYCLOAK_ALLOW_INSECURE_HTTP="${KEYCLOAK_ALLOW_INSECURE_HTTP:-false}"
 KEYCLOAK_CONTROL_PLANE_ALLOW_INSECURE_HTTP="${KEYCLOAK_CONTROL_PLANE_ALLOW_INSECURE_HTTP:-false}"
 KEYCLOAK_CONTROL_PLANE_PUBLIC_URL="${KEYCLOAK_CONTROL_PLANE_PUBLIC_URL:-}"
-KEYCLOAK_CONTROL_PLANE_CLIENT_ID="${KEYCLOAK_CONTROL_PLANE_CLIENT_ID:-islamu-event-control-plane}"
-KEYCLOAK_CONTROL_PLANE_API_CLIENT_ID="${KEYCLOAK_CONTROL_PLANE_API_CLIENT_ID:-event-control-plane-api}"
+KEYCLOAK_CONTROL_PLANE_CLIENT_ID="islamu-event-control-plane"
+KEYCLOAK_CONTROL_PLANE_API_CLIENT_ID="event-control-plane-api"
 KEYCLOAK_CONTROL_PLANE_CLIENT_SECRET="${KEYCLOAK_CONTROL_PLANE_CLIENT_SECRET:-}"
-KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_ID="${KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_ID:-event-control-plane-partner-automation}"
+KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_ID="event-control-plane-partner-automation"
 KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_SECRET="${KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_SECRET:-}"
 KEYCLOAK_CONTROL_PLANE_PARTNER_ACCOUNT_ID="${KEYCLOAK_CONTROL_PLANE_PARTNER_ACCOUNT_ID:-}"
 KEYCLOAK_CONTROL_PLANE_PROVISIONING_REQUIRED="${KEYCLOAK_CONTROL_PLANE_PROVISIONING_REQUIRED:-false}"
@@ -413,21 +413,12 @@ main() {
     "$KEYCLOAK_CONTROL_PLANE_PARTNER_ACCOUNT_ID"
   validate_identifier "KEYCLOAK_REALM" "$KEYCLOAK_REALM"
   validate_identifier "KEYCLOAK_ADMIN_REALM" "$KEYCLOAK_ADMIN_REALM"
-  validate_identifier "KEYCLOAK_CONTROL_PLANE_CLIENT_ID" "$KEYCLOAK_CONTROL_PLANE_CLIENT_ID"
-  validate_identifier "KEYCLOAK_CONTROL_PLANE_API_CLIENT_ID" "$KEYCLOAK_CONTROL_PLANE_API_CLIENT_ID"
-  validate_identifier "KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_ID" \
-    "$KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_ID"
   validate_secret "KEYCLOAK_CONTROL_PLANE_CLIENT_SECRET" "$KEYCLOAK_CONTROL_PLANE_CLIENT_SECRET"
   validate_secret "KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_SECRET" \
     "$KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_SECRET"
   if [[ "$KEYCLOAK_CONTROL_PLANE_CLIENT_SECRET" == \
     "$KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_SECRET" ]]; then
     fail "Human BFF and partner automation clients must use different secrets."
-  fi
-  if [[ "$KEYCLOAK_CONTROL_PLANE_CLIENT_ID" == "$KEYCLOAK_CONTROL_PLANE_API_CLIENT_ID" \
-    || "$KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_ID" == "$KEYCLOAK_CONTROL_PLANE_API_CLIENT_ID" \
-    || "$KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_ID" == "$KEYCLOAK_CONTROL_PLANE_CLIENT_ID" ]]; then
-    fail "API, human BFF, and partner automation client identifiers must be distinct."
   fi
   if [[ ! "$KEYCLOAK_CONTROL_PLANE_PARTNER_ACCOUNT_ID" =~ \
     ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-7[0-9A-Fa-f]{3}-[89ABab][0-9A-Fa-f]{3}-[0-9A-Fa-f]{12}$ ]]; then
@@ -460,10 +451,10 @@ main() {
   KCADM_CONFIG="$TEMP_DIRECTORY/kcadm.config"
   trap cleanup EXIT
 
-  log "Authenticating to Keycloak Admin API for additive realm extension '$KEYCLOAK_REALM'."
+  log "Authenticating to Keycloak Admin API for additive dedicated realm extension '$KEYCLOAK_REALM'."
   authenticate
   kc get "realms/$KEYCLOAK_REALM" >/dev/null \
-    || fail "Target realm '$KEYCLOAK_REALM' does not exist; import the core realm first."
+    || fail "The dedicated realm '$KEYCLOAK_REALM' must be created or restored explicitly before provisioning."
 
   ensure_realm_role
   ensure_client_scope "$OPERATOR_SCOPE" \
@@ -490,13 +481,17 @@ main() {
   [[ -n "$partner_machine_client_id" ]] \
     || fail "Partner automation client reconciliation did not return an identifier."
 
-  for scope_name in openid profile email web-origins acr "$OPERATOR_SCOPE" "$ROLES_SCOPE"; do
+  detach_all_client_scopes "$bff_client_id"
+  for scope_name in openid profile email "$OPERATOR_SCOPE" "$ROLES_SCOPE"; do
     attach_default_scope "$bff_client_id" "$scope_name"
   done
   ensure_operator_role_scope_mapping "$bff_client_id"
   ensure_mapper "clients/$bff_client_id" 'event-control-plane-api-audience' \
     'oidc-audience-mapper' \
     "{\"included.client.audience\":\"$KEYCLOAK_CONTROL_PLANE_API_CLIENT_ID\",\"id.token.claim\":\"false\",\"access.token.claim\":\"true\"}"
+  ensure_mapper "clients/$bff_client_id" 'subject' \
+    'oidc-sub-mapper' \
+    '{"introspection.token.claim":"true","access.token.claim":"true"}'
 
   detach_all_client_scopes "$partner_machine_client_id"
   for scope_name in "$ONBOARDING_CREATE_SCOPE" "$ONBOARDING_READ_SCOPE" \

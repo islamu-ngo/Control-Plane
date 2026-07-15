@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "components": {
+    "dotnet": {
+      "owner": "Control Plane maintainers",
+      "cadence": "monthly patch review",
+      "compatibilityGate": "Release build and all project tests",
+      "rollbackBoundary": "restore the previous application release; database rollback is not assumed",
+      "sdk": "10.0.300"
+    },
+    "aspire": {
+      "owner": "Control Plane maintainers",
+      "cadence": "monthly patch review",
+      "compatibilityGate": "serialized real provider and full AppHost graph tests",
+      "rollbackBoundary": "restore the previous application release and AppHost package set",
+      "hosting": "13.4.6"
+    },
+    "postgresql": {
+      "owner": "platform operations",
+      "cadence": "monthly patch review and planned major lifecycle",
+      "compatibilityGate": "migration, real PostgreSQL, backup, and recovery drill",
+      "rollbackBoundary": "restore from the validated recovery set; database rollback is not assumed",
+      "image": "postgres:18-alpine",
+      "entityFrameworkCore": "10.0.8",
+      "npgsql": "10.0.1"
+    },
+    "keycloak": {
+      "owner": "identity operations",
+      "cadence": "monthly security and patch review",
+      "compatibilityGate": "real Authorization Code PKCE, JWT, bootstrap, refresh, and outage tests",
+      "rollbackBoundary": "restore the prior provider release and provider backup before dependent services resume",
+      "image": "quay.io/keycloak/keycloak:26.5.2"
+    },
+    "cerbos": {
+      "owner": "authorization maintainers",
+      "cadence": "monthly server and SDK review; bundle per approved policy change",
+      "compatibilityGate": "pinned policy compile, real decision matrix, outage, and recovery tests",
+      "rollbackBoundary": "whole-release rollback to the prior image, SDK, and immutable policy bundle",
+      "serverImage": "ghcr.io/cerbos/cerbos@sha256:c3fe64202e3793b7e9c41c5cbfcf390a51fb28ebce0a7d70754155e70db839c4",
+      "Cerbos.Sdk": "1.10.2",
+      "policyBundle": "20260715_1"
+    },
+    "svix": {
+      "owner": "webhook operations",
+      "cadence": "monthly security and patch review",
+      "compatibilityGate": "real application, portal, raw-payload, idempotency, outage, and recovery tests",
+      "rollbackBoundary": "restore the prior provider release and provider database backup; queued publications retain identity",
+      "serverVersion": "1.96.1",
+      "serverImage": "svix/svix-server@sha256:cd3a1c68b65c4ed32552eaaedea6cf323122428db73c43438a832b314e8e0ac8",
+      "protocolEvidenceCommit": "6955c1c4c9e1b0cf268dede91efe3b24a71fb934"
+    },
+    "openapi": {
+      "owner": "API maintainers",
+      "cadence": "with every public contract change",
+      "compatibilityGate": "two deterministic generations and generated-client build",
+      "rollbackBoundary": "restore the previous API and generated-client release together",
+      "schema": "3.1.1",
+      "contract": "v1",
+      "nswag": "14.6.3"
+    }
+  }
+}

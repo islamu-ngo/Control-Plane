@@ -1,5 +1,5 @@
 // ABOUTME: Exercises the private host's health, authentication, logout, proxy trust, and browser headers.
-// ABOUTME: Proves Development degrades safely while Production requires confidential OIDC configuration.
+// ABOUTME: Proves every environment requires canonical confidential OIDC configuration before startup.
 
 using System.Net;
 using System.Security.Claims;
@@ -24,25 +24,29 @@ namespace Event.ControlPlane.Blazor.IntegrationTests;
 public sealed class ControlPlaneHostSecurityTests
 {
     [Test]
-    public async Task UnconfiguredDevelopmentHost_SeparatesLivenessFromReadinessAndLogin()
+    public async Task UnconfiguredDevelopmentHost_FailsBeforeServingRequests()
     {
-        await using var factory = new ControlPlaneApplicationFactory();
-        using var client = factory.CreateHttpsClient();
+        var configuration = new Dictionary<string, string?>
+        {
+            ["BlazorOidc:Authority"] = string.Empty,
+            ["BlazorOidc:ClientId"] = string.Empty,
+            ["BlazorOidc:ClientSecret"] = string.Empty
+        };
+        await using var factory = new ControlPlaneApplicationFactory(overrides: configuration);
+        Exception? failure = null;
 
-        using var alive = await client.GetAsync("/alive");
-        using var ready = await client.GetAsync("/health");
-        using var login = await client.GetAsync(
-            "/auth/login?returnUrl=https%3A%2F%2Fattacker.test%2Fsentinel");
-        var oidcScheme = await factory.Services
-            .GetRequiredService<IAuthenticationSchemeProvider>()
-            .GetSchemeAsync(OpenIdConnectDefaults.AuthenticationScheme);
+        try
+        {
+            _ = factory.Services;
+        }
+        catch (Exception exception)
+        {
+            failure = exception;
+        }
 
-        await Assert.That(alive.StatusCode).IsEqualTo(HttpStatusCode.OK);
-        await Assert.That(ready.StatusCode).IsEqualTo(HttpStatusCode.OK);
-        await Assert.That(await ready.Content.ReadAsStringAsync()).Contains("Degraded");
-        await Assert.That(login.StatusCode).IsEqualTo(HttpStatusCode.ServiceUnavailable);
-        await Assert.That(await login.Content.ReadAsStringAsync()).DoesNotContain("sentinel");
-        await Assert.That(oidcScheme).IsNull();
+        await Assert.That(failure).IsNotNull();
+        await Assert.That(failure!.ToString()).Contains("BlazorOidc:Authority");
+        await Assert.That(failure.ToString()).DoesNotContain("test-only-client-secret");
     }
 
     [Test]
@@ -196,6 +200,29 @@ public sealed class ControlPlaneHostSecurityTests
     }
 
     [Test]
+    public async Task DevelopmentHost_MismatchedClientIdFailsBeforeDiscovery()
+    {
+        var configuration = new Dictionary<string, string?>(ControlPlaneApplicationFactory.ConfiguredOidc)
+        {
+            ["BlazorOidc:ClientId"] = "event-control-plane-partner-automation"
+        };
+        await using var factory = new ControlPlaneApplicationFactory(overrides: configuration);
+        Exception? failure = null;
+
+        try
+        {
+            _ = factory.Services;
+        }
+        catch (Exception exception)
+        {
+            failure = exception;
+        }
+
+        await Assert.That(failure).IsNotNull();
+        await Assert.That(failure!.ToString()).Contains("BlazorOidc:ClientId");
+    }
+
+    [Test]
     public async Task ProductionAuthentication_UsesSecureHostCookieAndHttpsMetadata()
     {
         await using var factory = new ControlPlaneApplicationFactory(
@@ -237,7 +264,8 @@ public sealed class ControlPlaneHostSecurityTests
     [Test]
     public async Task Host_UsesBoundedForwardingTrustAndBlazorCompatibleSecurityHeaders()
     {
-        await using var factory = new ControlPlaneApplicationFactory();
+        await using var factory = new ControlPlaneApplicationFactory(
+            overrides: ControlPlaneApplicationFactory.ConfiguredOidc);
         using var client = factory.CreateHttpsClient();
         using var response = await client.GetAsync("/alive");
         var forwarded = factory.Services.GetRequiredService<IOptions<ForwardedHeadersOptions>>().Value;

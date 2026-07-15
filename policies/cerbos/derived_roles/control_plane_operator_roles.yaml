@@ -1,0 +1,31 @@
+# ABOUTME: Defines active private operator roles shared by Control Plane resource policies.
+# ABOUTME: Requires authenticated active enrollment and the coarse Keycloak operator scope.
+apiVersion: api.cerbos.dev/v1
+derivedRoles:
+  name: control_plane_operator_roles
+  definitions:
+    - name: active_owner
+      parentRoles: ["Owner"]
+      condition:
+        match:
+          expr: request.principal.attr.authenticated == true && request.principal.attr.operator_status == "active" && "control-plane.operator" in request.principal.attr.scopes
+    - name: active_administrator
+      parentRoles: ["Administrator"]
+      condition:
+        match:
+          expr: request.principal.attr.authenticated == true && request.principal.attr.operator_status == "active" && "control-plane.operator" in request.principal.attr.scopes
+    - name: active_operations_engineer
+      parentRoles: ["OperationsEngineer"]
+      condition:
+        match:
+          expr: request.principal.attr.authenticated == true && request.principal.attr.operator_status == "active" && "control-plane.operator" in request.principal.attr.scopes
+    - name: active_support_engineer
+      parentRoles: ["SupportEngineer"]
+      condition:
+        match:
+          expr: request.principal.attr.authenticated == true && request.principal.attr.operator_status == "active" && "control-plane.operator" in request.principal.attr.scopes
+    - name: active_auditor
+      parentRoles: ["Auditor"]
+      condition:
+        match:
+          expr: request.principal.attr.authenticated == true && request.principal.attr.operator_status == "active" && "control-plane.operator" in request.principal.attr.scopes

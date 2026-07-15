@@ -1,5 +1,5 @@
 // ABOUTME: Locks the private Control Plane production realm default and local identity fixture parity.
-// ABOUTME: Exercises networkless input validation and rejects stale BFF or realm-role mapper shapes.
+// ABOUTME: Exercises networkless input validation and locks identity/bootstrap operational documentation.
 
 using System.Diagnostics;
 using System.Text.Json;
@@ -20,7 +20,9 @@ public sealed class ProductionIdentityConfigurationTests
         "Db-A7r9kL2mN4pQ6sT8",
         "Admin-B8s0mN3pQ5rT7vX9",
         "Bff-C9t1nP4qR6sV8xZ0",
-        "Partner-D0v2pQ5rT7wY9zB1"
+        "Partner-D0v2pQ5rT7wY9zB1",
+        "Initialization-E1w3qR6sV8xZ0bC2",
+        "Svix-F2x4rS7tW9yB1cD3"
     ];
 
     [Test]
@@ -72,7 +74,7 @@ public sealed class ProductionIdentityConfigurationTests
         var program = await File.ReadAllTextAsync(
             PathInRepository("src/Event.ControlPlane.AppHost/Program.cs"));
         var violations = CollectRealmParityViolations(
-            PathInRepository("src/Event.ControlPlane.AppHost/Keycloak/event-control-plane-realm.json"));
+            PathInRepository("src/Event.ControlPlane.AppHost/Keycloak/ISLAMU-Control-Plane-Admin-realm.json"));
 
         if (!program.Contains(
                 $"const string KeycloakBlazorClientId = \"{BffClientId}\";",
@@ -81,9 +83,154 @@ public sealed class ProductionIdentityConfigurationTests
             violations.Add("AppHost BFF client ID is not canonical");
         }
 
+        if (!program.Contains("keycloak.GetEndpoint(\"http\")", StringComparison.Ordinal)
+            || !program.Contains("EndpointProperty.Url", StringComparison.Ordinal)
+            || !program.Contains($"/realms/{DedicatedRealm}", StringComparison.Ordinal))
+        {
+            violations.Add("AppHost OIDC authority is not canonical");
+        }
+
         if (program.Contains("event-control-plane-blazor", StringComparison.Ordinal))
         {
             violations.Add("AppHost retains legacy BFF client ID");
+        }
+
+        if (program.Contains("event-control-plane-test", StringComparison.Ordinal)
+            || program.Contains("event-control-plane-missing-scope-test", StringComparison.Ordinal))
+        {
+            violations.Add("AppHost retains direct-grant test client allowlists");
+        }
+
+        var provisioner = await File.ReadAllTextAsync(
+            PathInRepository("docker/keycloak/provision-control-plane-client.sh"));
+        var compose = await File.ReadAllTextAsync(PathInRepository("compose.production.yaml"));
+        if (!provisioner.Contains(
+                "KEYCLOAK_CONTROL_PLANE_CLIENT_ID=\"islamu-event-control-plane\"",
+                StringComparison.Ordinal)
+            || !provisioner.Contains(
+                "KEYCLOAK_CONTROL_PLANE_API_CLIENT_ID=\"event-control-plane-api\"",
+                StringComparison.Ordinal)
+            || !provisioner.Contains(
+                "KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_ID=\"event-control-plane-partner-automation\"",
+                StringComparison.Ordinal)
+            || provisioner.Contains("KEYCLOAK_CONTROL_PLANE_CLIENT_ID:-", StringComparison.Ordinal)
+            || compose.Contains("${KEYCLOAK_CONTROL_PLANE_CLIENT_ID", StringComparison.Ordinal)
+            || compose.Contains("${KEYCLOAK_CONTROL_PLANE_API_CLIENT_ID", StringComparison.Ordinal)
+            || compose.Contains("${KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_ID", StringComparison.Ordinal))
+        {
+            violations.Add("canonical client IDs remain overrideable");
+        }
+
+        var detachIndex = provisioner.IndexOf(
+            "detach_all_client_scopes \"$bff_client_id\"",
+            StringComparison.Ordinal);
+        var attachIndex = provisioner.IndexOf(
+            "for scope_name in openid profile email",
+            StringComparison.Ordinal);
+        if (detachIndex < 0 || attachIndex <= detachIndex)
+        {
+            violations.Add("BFF scopes are not normalized before exact attachment");
+        }
+
+        await Assert.That(string.Join(Environment.NewLine, violations)).IsEqualTo(string.Empty);
+    }
+
+    [Test]
+    public async Task HumanAuthentication_HasNoSupersededLocalOrFallbackPaths()
+    {
+        var violations = new List<string>();
+        var authEndpoint = await File.ReadAllTextAsync(PathInRepository(
+            "src/Event.ControlPlane.Blazor/Endpoints/ControlPlaneAuthEndpointExtensions.cs"));
+        var apiAuthentication = await File.ReadAllTextAsync(PathInRepository(
+            "src/Event.ControlPlane.API/Authentication/ControlPlaneJwtAuthenticationExtensions.cs"));
+        var projectFiles = Directory.GetFiles(
+            PathInRepository("src"),
+            "*.csproj",
+            SearchOption.AllDirectories);
+
+        if (authEndpoint.Contains("FindFirst(\"sid\")", StringComparison.Ordinal)
+            || apiAuthentication.Contains("RequiredSingleClaim(principal, \"sid\")", StringComparison.Ordinal))
+        {
+            violations.Add("session identifiers remain accepted as human identity");
+        }
+
+        if (authEndpoint.Contains("Authentication is not configured.", StringComparison.Ordinal)
+            || authEndpoint.Contains("if (!oidc.IsConfigured)", StringComparison.Ordinal))
+        {
+            violations.Add("login retains an unreachable unconfigured-provider fallback");
+        }
+
+        if (!authEndpoint.Contains(
+                "ChallengeAsync(\n            OpenIdConnectDefaults.AuthenticationScheme",
+                StringComparison.Ordinal)
+            || authEndpoint.Contains("MapPost(\"/auth/login\"", StringComparison.Ordinal)
+            || authEndpoint.Contains("MapGet(\"/auth/bootstrap", StringComparison.Ordinal)
+            || authEndpoint.Contains("/auth/setup", StringComparison.Ordinal))
+        {
+            violations.Add("human login or bootstrap route shape is not Keycloak-only");
+        }
+
+        foreach (var projectFile in projectFiles)
+        {
+            var project = await File.ReadAllTextAsync(projectFile);
+            if (project.Contains("Microsoft.AspNetCore.Identity", StringComparison.Ordinal))
+            {
+                violations.Add($"local human identity package: {Path.GetFileName(projectFile)}");
+            }
+        }
+
+        var registrationOpenApi = await File.ReadAllTextAsync(PathInRepository(
+            "src/Event.ControlPlane.API/OpenApi/ControlPlaneOpenApiExtensions.cs"));
+        var credentialStore = PathInRepository(
+            "src/Event.ControlPlane.Infrastructure/Security/ProtectedCredentialStore.cs");
+        var partnerAuthentication = PathInRepository(
+            "src/Event.ControlPlane.Application/Authorization/PartnerMachineAuthorizationContracts.cs");
+        if (!registrationOpenApi.Contains("RegistrationChallengeScheme", StringComparison.Ordinal)
+            || !File.Exists(credentialStore)
+            || !File.Exists(partnerAuthentication))
+        {
+            violations.Add("machine or protocol credentials were removed with human fallbacks");
+        }
+
+        await Assert.That(string.Join(Environment.NewLine, violations)).IsEqualTo(string.Empty);
+    }
+
+    [Test]
+    public async Task IdentityAndBootstrapDocumentation_DescribesOneFailClosedProductContract()
+    {
+        var documents = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["architecture"] = await File.ReadAllTextAsync(PathInRepository("docs/ARCHITECTURE.md")),
+            ["security"] = await File.ReadAllTextAsync(PathInRepository("docs/SECURITY.md")),
+            ["api"] = await File.ReadAllTextAsync(PathInRepository("docs/API.md")),
+            ["operations"] = await File.ReadAllTextAsync(PathInRepository("docs/OPERATIONS.md")),
+            ["production"] = await File.ReadAllTextAsync(PathInRepository("docs/PRODUCTION_OPERATIONS.md"))
+        };
+        var violations = new List<string>();
+        Require(documents, violations, "architecture", "Managed and external Keycloak topologies use the same product contract.");
+        Require(documents, violations, "security", "## First-owner initialization boundary");
+        Require(documents, violations, "api", "## First-owner initialization");
+        Require(documents, violations, "operations", "MFA policy is owned by Keycloak");
+        Require(documents, violations, "production", "## First-owner initialization ceremony");
+        Require(documents, violations, "production", "## Identity and bootstrap troubleshooting");
+        Require(documents, violations, "production", "Offline final-Owner recovery is not first-owner setup");
+
+        string[] prohibitedFallbackInstructions =
+        [
+            "use the local login",
+            "use a setup login",
+            "use password grant",
+            "fallback login is available"
+        ];
+        foreach (var (name, content) in documents)
+        {
+            foreach (var prohibited in prohibitedFallbackInstructions)
+            {
+                if (content.Contains(prohibited, StringComparison.OrdinalIgnoreCase))
+                {
+                    violations.Add($"{name} suggests prohibited fallback: {prohibited}");
+                }
+            }
         }
 
         await Assert.That(string.Join(Environment.NewLine, violations)).IsEqualTo(string.Empty);
@@ -114,8 +261,8 @@ public sealed class ProductionIdentityConfigurationTests
         }
 
         if (!source.Contains("must be created or restored explicitly", StringComparison.Ordinal)
-            || !source.Contains("KEYCLOAK_REALM=ISLAMU", StringComparison.Ordinal)
-            || !source.Contains("shared mode", StringComparison.Ordinal))
+            || !source.Contains("KEYCLOAK_REALM=\"${KEYCLOAK_REALM:-ISLAMU-Control-Plane-Admin}\"", StringComparison.Ordinal)
+            || !source.Contains("dedicated realm", StringComparison.Ordinal))
         {
             violations.Add("missing realm guidance is incomplete");
         }
@@ -129,13 +276,8 @@ public sealed class ProductionIdentityConfigurationTests
     }
 
     [Test]
-    [Arguments(
-        DedicatedRealm,
-        "https://identity.ops.invalid/realms/ISLAMU-Control-Plane-Admin")]
-    [Arguments(
-        "ISLAMU",
-        "https://identity.ops.invalid/realms/ISLAMU/")]
-    public async Task ProductionValidator_AcceptsMatchingDedicatedOrExplicitSharedRealm(
+    [Arguments(DedicatedRealm, "https://identity.ops.invalid/realms/ISLAMU-Control-Plane-Admin")]
+    public async Task ProductionValidator_AcceptsDedicatedRealm(
         string realm,
         string authority)
     {
@@ -159,7 +301,8 @@ public sealed class ProductionIdentityConfigurationTests
     [Arguments(DedicatedRealm, "https://identity.ops.invalid/realms/ISLAMU-Control-Plane-Admin/extra", "CONTROL_PLANE_OIDC_AUTHORITY")]
     [Arguments(DedicatedRealm, "https://identity.ops.invalid/realms/islamu-control-plane-admin", "CONTROL_PLANE_OIDC_AUTHORITY")]
     [Arguments(DedicatedRealm, "https://identity.ops.invalid/realms/ISLAMU", "CONTROL_PLANE_OIDC_AUTHORITY")]
-    [Arguments("ISLAMU", "https://identity.ops.invalid/realms/ISLAMU-Control-Plane-Admin", "CONTROL_PLANE_OIDC_AUTHORITY")]
+    [Arguments(DedicatedRealm, "https://identity.ops.invalid/realms/ISLAMU-Control-Plane-Admin/", "CONTROL_PLANE_OIDC_AUTHORITY")]
+    [Arguments("ISLAMU", "https://identity.ops.invalid/realms/ISLAMU-Control-Plane-Admin", "KEYCLOAK_REALM")]
     [Arguments(DedicatedRealm, "https://identity.ops.invalid/realms/ISLAMU-Control-Plane-Admin//", "CONTROL_PLANE_OIDC_AUTHORITY")]
     public async Task ProductionValidator_RejectsMalformedOrMismatchedRealmBeforeNetwork(
         string realm,
@@ -175,10 +318,29 @@ public sealed class ProductionIdentityConfigurationTests
     }
 
     [Test]
+    [Arguments("http://svix.ops.invalid", "Svix-F2x4rS7tW9yB1cD3", "SVIX_ENDPOINT")]
+    [Arguments("https://svix.ops.invalid", "short", "SVIX_AUTH_TOKEN")]
+    public async Task ProductionValidator_RejectsMalformedSvixBeforeNetwork(
+        string endpoint,
+        string token,
+        string expectedVariable)
+    {
+        var result = await RunValidatorAsync(
+            DedicatedRealm,
+            "https://identity.ops.invalid/realms/ISLAMU-Control-Plane-Admin",
+            endpoint,
+            token);
+
+        await Assert.That(result.ExitCode).IsNotEqualTo(0);
+        await Assert.That(result.CombinedOutput).Contains(expectedVariable);
+        await AssertSecretsAreAbsent(result.CombinedOutput);
+    }
+
+    [Test]
     public async Task RealmParityCheck_DetectsLegacyClientAndGenericRolesMapper()
     {
         var sourcePath = PathInRepository(
-            "src/Event.ControlPlane.AppHost/Keycloak/event-control-plane-realm.json");
+            "src/Event.ControlPlane.AppHost/Keycloak/ISLAMU-Control-Plane-Admin-realm.json");
         var temporaryPath = Path.Combine(
             Path.GetTempPath(),
             $"control-plane-realm-parity-{Guid.NewGuid():N}.json");
@@ -209,6 +371,10 @@ public sealed class ProductionIdentityConfigurationTests
         using var document = JsonDocument.Parse(File.ReadAllText(path));
         var root = document.RootElement;
         var violations = new List<string>();
+        if (root.GetProperty("realm").GetString() != DedicatedRealm)
+        {
+            violations.Add("realm name");
+        }
         var clients = root.GetProperty("clients").EnumerateArray().ToArray();
         var clientIds = clients
             .Select(client => client.GetProperty("clientId").GetString() ?? string.Empty)
@@ -217,16 +383,12 @@ public sealed class ProductionIdentityConfigurationTests
         string[] expectedClientIds =
         [
             ApiClientId,
-            "event-control-plane-invalid-audience-test",
-            "event-control-plane-invalid-azp-test",
-            "event-control-plane-missing-scope-test",
-            "event-control-plane-test",
             PartnerClientId,
             BffClientId
         ];
         if (!clientIds.SequenceEqual(expectedClientIds.Order(StringComparer.Ordinal), StringComparer.Ordinal))
         {
-            violations.Add("client IDs differ from production plus direct-grant test clients");
+            violations.Add("client IDs differ from the exact API, BFF, and partner clients");
         }
 
         if (clientIds.Contains("event-control-plane-blazor", StringComparer.Ordinal))
@@ -280,36 +442,59 @@ public sealed class ProductionIdentityConfigurationTests
         else
         {
             var bff = bffClients[0];
+            if (bff.GetProperty("publicClient").GetBoolean()
+                || bff.GetProperty("bearerOnly").GetBoolean()
+                || bff.GetProperty("clientAuthenticatorType").GetString() != "client-secret"
+                || !bff.GetProperty("standardFlowEnabled").GetBoolean()
+                || bff.GetProperty("directAccessGrantsEnabled").GetBoolean()
+                || bff.GetProperty("serviceAccountsEnabled").GetBoolean()
+                || bff.GetProperty("attributes")
+                    .GetProperty("pkce.code.challenge.method").GetString() != "S256")
+            {
+                violations.Add("BFF is not confidential Authorization Code plus S256 PKCE only");
+            }
+
             var defaultScopes = bff.GetProperty("defaultClientScopes")
                 .EnumerateArray()
                 .Select(scope => scope.GetString() ?? string.Empty)
                 .ToArray();
-            if (!defaultScopes.Contains(RolesScope, StringComparer.Ordinal)
-                || defaultScopes.Contains("roles", StringComparer.Ordinal))
+            string[] expectedBffScopes =
+            [
+                "openid",
+                "profile",
+                "email",
+                RolesScope,
+                "control-plane.operator"
+            ];
+            if (!defaultScopes.ToHashSet(StringComparer.Ordinal)
+                .SetEquals(expectedBffScopes))
             {
                 violations.Add("BFF role scope attachment");
             }
 
             ValidateAudienceMapper(bff, violations, "BFF");
+            ValidateSubjectMapper(bff, violations);
         }
 
-        var productionClientIds = new HashSet<string>(
-            [ApiClientId, BffClientId, PartnerClientId],
-            StringComparer.Ordinal);
         foreach (var client in clients)
         {
             var clientId = client.GetProperty("clientId").GetString() ?? string.Empty;
             var directGrant = client.TryGetProperty("directAccessGrantsEnabled", out var directGrantProperty)
                 && directGrantProperty.GetBoolean();
-            if (productionClientIds.Contains(clientId) && directGrant)
+            if (directGrant)
             {
-                violations.Add($"production client enables direct grant: {clientId}");
+                violations.Add($"realm client enables direct grant: {clientId}");
             }
+        }
 
-            if (!productionClientIds.Contains(clientId) && !directGrant)
-            {
-                violations.Add($"development client is not direct-grant-only: {clientId}");
-            }
+        var api = clients.SingleOrDefault(client =>
+            client.GetProperty("clientId").GetString() == ApiClientId);
+        if (api.ValueKind == JsonValueKind.Undefined
+            || !api.GetProperty("bearerOnly").GetBoolean()
+            || api.GetProperty("standardFlowEnabled").GetBoolean()
+            || api.GetProperty("serviceAccountsEnabled").GetBoolean())
+        {
+            violations.Add("API client is not bearer-only");
         }
 
         var partnerClients = clients
@@ -321,7 +506,33 @@ public sealed class ProductionIdentityConfigurationTests
         }
         else
         {
-            ValidateAudienceMapper(partnerClients[0], violations, "partner automation");
+            var partner = partnerClients[0];
+            if (partner.GetProperty("publicClient").GetBoolean()
+                || partner.GetProperty("bearerOnly").GetBoolean()
+                || partner.GetProperty("clientAuthenticatorType").GetString() != "client-secret"
+                || partner.GetProperty("standardFlowEnabled").GetBoolean()
+                || !partner.GetProperty("serviceAccountsEnabled").GetBoolean())
+            {
+                violations.Add("partner automation is not confidential client-credentials only");
+            }
+
+            string[] expectedPartnerScopes =
+            [
+                "control-plane.onboarding.create",
+                "control-plane.onboarding.read",
+                "control-plane.onboarding.cancel",
+                "control-plane.customers.create"
+            ];
+            var partnerScopes = partner.GetProperty("defaultClientScopes")
+                .EnumerateArray()
+                .Select(scope => scope.GetString() ?? string.Empty)
+                .ToHashSet(StringComparer.Ordinal);
+            if (!partnerScopes.SetEquals(expectedPartnerScopes))
+            {
+                violations.Add("partner automation scope set");
+            }
+
+            ValidateAudienceMapper(partner, violations, "partner automation");
         }
 
         return violations;
@@ -354,9 +565,38 @@ public sealed class ProductionIdentityConfigurationTests
         }
     }
 
+    private static void ValidateSubjectMapper(JsonElement client, List<string> violations)
+    {
+        var mappers = client.GetProperty("protocolMappers")
+            .EnumerateArray()
+            .Where(mapper => mapper.GetProperty("name").GetString() == "subject")
+            .ToArray();
+        if (mappers.Length != 1
+            || mappers[0].GetProperty("protocolMapper").GetString() != "oidc-sub-mapper"
+            || mappers[0].GetProperty("config")
+                .GetProperty("access.token.claim").GetString() != "true")
+        {
+            violations.Add("BFF stable subject mapper");
+        }
+    }
+
+    private static void Require(
+        IReadOnlyDictionary<string, string> documents,
+        ICollection<string> violations,
+        string document,
+        string requiredText)
+    {
+        if (!documents[document].Contains(requiredText, StringComparison.Ordinal))
+        {
+            violations.Add($"{document} is missing: {requiredText}");
+        }
+    }
+
     private static async Task<ValidationRunResult> RunValidatorAsync(
         string realm,
-        string authority)
+        string authority,
+        string svixEndpoint = "https://svix.ops.invalid",
+        string? svixToken = null)
     {
         var startInfo = new ProcessStartInfo
         {
@@ -374,6 +614,9 @@ public sealed class ProductionIdentityConfigurationTests
         startInfo.Environment["KEYCLOAK_CONTROL_PLANE_CLIENT_SECRET"] = DisposableSecrets[2];
         startInfo.Environment["KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_SECRET"] =
             DisposableSecrets[3];
+        startInfo.Environment["CONTROL_PLANE_INITIALIZATION_SECRET"] = DisposableSecrets[4];
+        startInfo.Environment["SVIX_AUTH_TOKEN"] = svixToken ?? DisposableSecrets[5];
+        startInfo.Environment["SVIX_ENDPOINT"] = svixEndpoint;
         startInfo.Environment["CONTROL_PLANE_API_PUBLIC_URL"] = "https://control-api.ops.invalid";
         startInfo.Environment["CONTROL_PLANE_BLAZOR_PUBLIC_URL"] = "https://control.ops.invalid";
         startInfo.Environment["CONTROL_PLANE_OIDC_AUTHORITY"] = authority;

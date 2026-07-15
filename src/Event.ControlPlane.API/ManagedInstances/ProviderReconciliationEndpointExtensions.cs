@@ -6,6 +6,7 @@ using Event.ControlPlane.API.Authentication;
 using Event.ControlPlane.API.Infrastructure;
 using Event.ControlPlane.API.Platform;
 using Event.ControlPlane.API.Results;
+using Event.ControlPlane.Application.Authorization;
 using Event.ControlPlane.Application.Features.ManagedInstances;
 using Event.ControlPlane.Domain.Infrastructure;
 using MediatR;
@@ -17,6 +18,7 @@ public static class ProviderReconciliationEndpointExtensions
     public static WebApplication MapProviderReconciliationEndpoints(this WebApplication app)
     {
         var group = app.MapGroup("/api/managed-event-instances")
+            .AddEndpointFilter<ControlPlaneHalAuthorizationFilter>()
             .RequireAuthorization(ControlPlaneJwtAuthenticationExtensions.HumanOperatorPolicy)
             .WithTags("Managed Event Instances");
 
@@ -32,7 +34,7 @@ public static class ProviderReconciliationEndpointExtensions
                     ProviderReconciliationResource.From(value)));
             })
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.ReconcileProvider)
+            .WithMutationRelation(ControlPlaneMutationRelations.ReconcileProvider, HttpMethods.Post)
             .WithName("ReconcileManagedInstanceProvider")
             .WithSummary("Persists bounded read-only Coolify desired-versus-observed evidence")
             .Produces<ProviderReconciliationResource>(StatusCodes.Status200OK)
@@ -110,7 +112,10 @@ public sealed record ProviderReconciliationResource(
             ControlPlaneMutationRelations.Add(
                 links,
                 ControlPlaneMutationRelations.ReconcileProvider,
-                $"{root}/provider:reconcile");
+                $"{root}/provider:reconcile",
+                HttpMethods.Post,
+                "provider_reconciliation",
+                resourceFacts: new CerbosResourceFacts(view.Id));
         }
         return new(
             view.Id,
@@ -156,7 +161,10 @@ public sealed record ProviderReconciliationHistoryResource(
             ControlPlaneMutationRelations.Add(
                 links,
                 ControlPlaneMutationRelations.ReconcileProvider,
-                $"{root}/provider:reconcile");
+                $"{root}/provider:reconcile",
+                HttpMethods.Post,
+                "provider_reconciliation",
+                resourceFacts: new CerbosResourceFacts(view.ManagedEventInstanceId));
         }
         return new(
             view.ManagedEventInstanceId,

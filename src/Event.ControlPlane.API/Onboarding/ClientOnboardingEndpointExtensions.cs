@@ -7,6 +7,7 @@ using Event.ControlPlane.API.Customers;
 using Event.ControlPlane.API.Infrastructure;
 using Event.ControlPlane.API.Platform;
 using Event.ControlPlane.API.Results;
+using Event.ControlPlane.Application.Authorization;
 using Event.ControlPlane.Application.Common;
 using Event.ControlPlane.Application.Features.Customers;
 using Event.ControlPlane.Application.Features.Onboarding;
@@ -25,6 +26,7 @@ public static class ClientOnboardingEndpointExtensions
     public static WebApplication MapClientOnboardingEndpoints(this WebApplication app)
     {
         var group = app.MapGroup("/api/client-onboarding")
+            .AddEndpointFilter<ControlPlaneHalAuthorizationFilter>()
             .WithTags("Client Onboarding");
 
         group.MapPost("/preview", async (
@@ -41,7 +43,7 @@ public static class ClientOnboardingEndpointExtensions
             })
             .RequireAuthorization(ControlPlaneJwtAuthenticationExtensions.PartnerOnboardingCreatePolicy)
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.Preview)
+            .WithMutationRelation(ControlPlaneMutationRelations.Preview, HttpMethods.Post)
             .WithName("PreviewClientOnboarding")
             .WithSummary("Previews an exact partner-owned client onboarding request")
             .Produces<ClientOnboardingPreviewResource>(StatusCodes.Status200OK)
@@ -68,7 +70,7 @@ public static class ClientOnboardingEndpointExtensions
             })
             .RequireAuthorization(ControlPlaneJwtAuthenticationExtensions.PartnerOnboardingCreatePolicy)
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.Create)
+            .WithMutationRelation(ControlPlaneMutationRelations.Create, HttpMethods.Post)
             .WithName("CreateClientOnboarding")
             .WithSummary("Creates a durable partner-owned client onboarding order")
             .Produces<ClientOnboardingOrderResource>(StatusCodes.Status202Accepted)
@@ -230,7 +232,7 @@ public static class ClientOnboardingEndpointExtensions
             })
             .RequireAuthorization(ControlPlaneJwtAuthenticationExtensions.PartnerCustomersCreatePolicy)
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.Create)
+            .WithMutationRelation(ControlPlaneMutationRelations.Create, HttpMethods.Post)
             .WithTags("Partner Customers")
             .WithName("CreatePartnerCustomerAccount")
             .WithSummary("Creates a customer for the bound partner automation client")
@@ -271,7 +273,7 @@ public static class ClientOnboardingEndpointExtensions
             })
             .RequireAuthorization(policy)
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(relation)
+            .WithMutationRelation(relation, HttpMethods.Post)
             .WithName(name)
             .WithSummary(summary)
             .Produces<ClientOnboardingOrderResource>(StatusCodes.Status202Accepted)
@@ -297,7 +299,6 @@ public sealed class ClientOnboardingRequest
     public EventDeploymentMode EventDeploymentMode { get; init; } = EventDeploymentMode.SingleTenant;
     public required InfrastructurePlacement? InfrastructurePlacement { get; init; }
     public required Guid? TargetManagedInstanceId { get; init; }
-    public Guid? CallbackSubscriptionId { get; init; }
     public ClientTenantProvisioningRequest? Tenant { get; init; }
     public Guid? PreviewId { get; init; }
     public string? ExpectedPreviewHash { get; init; }
@@ -314,7 +315,6 @@ public sealed class ClientOnboardingRequest
             EventDeploymentMode,
             InfrastructurePlacement,
             TargetManagedInstanceId,
-            CallbackSubscriptionId,
             Tenant?.ToInput(),
             PreviewId,
             ExpectedPreviewHash,
@@ -387,7 +387,6 @@ public sealed record ClientOnboardingPreviewResource(
     EventDeploymentMode EventDeploymentMode,
     InfrastructurePlacement? InfrastructurePlacement,
     Guid? TargetManagedInstanceId,
-    Guid? CallbackSubscriptionId,
     string RequestHash,
     string? EventNormalizedRequestHash,
     string? PreflightHash,
@@ -423,7 +422,6 @@ public sealed record ClientOnboardingPreviewResource(
             preview.EventDeploymentMode,
             preview.InfrastructurePlacement,
             preview.TargetManagedInstanceId,
-            preview.CallbackSubscriptionId,
             preview.RequestHash,
             preview.EventNormalizedRequestHash,
             preview.PreflightHash,
@@ -445,17 +443,21 @@ public sealed record ClientOnboardingPreviewResource(
             preview.InfrastructureConnectionId,
             preview.CapabilityEvidenceHash,
             preview.TargetServerUuid,
-            BuildLinks(preview.CanCreate));
+            BuildLinks(preview));
 
-    private static IReadOnlyDictionary<string, ControlPlaneHalLink> BuildLinks(bool canCreate)
+    private static IReadOnlyDictionary<string, ControlPlaneHalLink> BuildLinks(
+        ClientOnboardingPreviewView preview)
     {
         var links = new Dictionary<string, ControlPlaneHalLink>(StringComparer.Ordinal);
-        if (canCreate)
+        if (preview.CanCreate)
         {
             ControlPlaneMutationRelations.Add(
                 links,
                 ControlPlaneMutationRelations.Create,
-                "/api/client-onboarding");
+                "/api/client-onboarding",
+                HttpMethods.Post,
+                "client_onboarding_order",
+                resourceFacts: new CerbosResourceFacts(CustomerAccountId: preview.CustomerAccountId));
         }
 
         return links;
@@ -476,7 +478,6 @@ public sealed record ClientOnboardingOrderResource(
     string? ExecutionPreflightHash,
     ClientFulfillmentMode FulfillmentMode,
     Guid? TargetManagedInstanceId,
-    Guid? CallbackSubscriptionId,
     ClientOnboardingOrderState State,
     Guid? CurrentOperationId,
     Guid? ResultManagedInstanceId,
@@ -494,7 +495,6 @@ public sealed record ClientOnboardingOrderResource(
     string StatusUrl,
     string EventsUrl,
     string? OperationStatusUrl,
-    string? CallbackDeliveriesUrl,
     IReadOnlyList<string> SafeNextActions,
     string CorrelationId,
     DateTimeOffset CreatedAt,
@@ -531,7 +531,6 @@ public sealed record ClientOnboardingOrderResource(
             order.ExecutionPreflightHash,
             order.FulfillmentMode,
             order.TargetManagedInstanceId,
-            order.CallbackSubscriptionId,
             order.State,
             order.CurrentOperationId,
             order.ResultManagedInstanceId,
@@ -549,7 +548,6 @@ public sealed record ClientOnboardingOrderResource(
             statusUrl,
             eventsUrl,
             order.CurrentOperationId is null ? null : $"{statusUrl}/operation",
-            order.CallbackSubscriptionId is null ? null : $"{statusUrl}/callback-deliveries",
             safeNextActions,
             order.CorrelationId,
             order.CreatedAt,
@@ -576,20 +574,6 @@ public sealed record ClientOnboardingOrderResource(
                 links["operation-status"] = new($"{statusUrl}/operation", "GET");
             }
 
-            if (order.CallbackSubscriptionId is { } callbackSubscriptionId)
-            {
-                links["callback-subscription"] = new(
-                    CallbackSubscriptionResource.Path(callbackSubscriptionId),
-                    "GET");
-                links["callback-deliveries"] = new($"{statusUrl}/callback-deliveries", "GET");
-                if (order.HasDeadLetteredCallbackDelivery)
-                {
-                    links["dead-letters"] = new(
-                        $"{statusUrl}/callback-deliveries?status={ClientOnboardingCallbackDeliveryStatus.DeadLettered}",
-                        "GET");
-                }
-            }
-
             if (order.ResultManagedTenantBindingId is { } bindingId)
             {
                 links["tenant-binding"] = new($"/api/managed-tenant-bindings/{bindingId:D}", "GET");
@@ -608,26 +592,56 @@ public sealed record ClientOnboardingOrderResource(
 
         if (order.CanApprove)
         {
-            ControlPlaneMutationRelations.Add(links, ControlPlaneMutationRelations.Approve, $"{statusUrl}/approve");
+            ControlPlaneMutationRelations.Add(
+                links,
+                ControlPlaneMutationRelations.Approve,
+                $"{statusUrl}/approve",
+                HttpMethods.Post,
+                "client_onboarding_order",
+                resourceFacts: OrderFacts(order));
         }
 
         if (order.CanExecute)
         {
-            ControlPlaneMutationRelations.Add(links, ControlPlaneMutationRelations.Execute, $"{statusUrl}/execute");
+            ControlPlaneMutationRelations.Add(
+                links,
+                ControlPlaneMutationRelations.Execute,
+                $"{statusUrl}/execute",
+                HttpMethods.Post,
+                "client_onboarding_order",
+                resourceFacts: OrderFacts(order));
         }
 
         if (order.CanCancel)
         {
-            ControlPlaneMutationRelations.Add(links, ControlPlaneMutationRelations.Cancel, $"{statusUrl}/cancel");
+            ControlPlaneMutationRelations.Add(
+                links,
+                ControlPlaneMutationRelations.Cancel,
+                $"{statusUrl}/cancel",
+                HttpMethods.Post,
+                "client_onboarding_order",
+                resourceFacts: OrderFacts(order));
         }
 
         if (order.CanRetry)
         {
-            ControlPlaneMutationRelations.Add(links, ControlPlaneMutationRelations.Retry, $"{statusUrl}/retry");
+            ControlPlaneMutationRelations.Add(
+                links,
+                ControlPlaneMutationRelations.Retry,
+                $"{statusUrl}/retry",
+                HttpMethods.Post,
+                "client_onboarding_order",
+                resourceFacts: OrderFacts(order));
         }
 
         return links;
     }
+
+    private static CerbosResourceFacts OrderFacts(ClientOnboardingOrderView order) =>
+        new(
+            order.Id,
+            CustomerAccountId: order.CustomerAccountId,
+            Status: order.State.ToString());
 }
 
 public sealed record ClientOnboardingOperationAttemptResource(

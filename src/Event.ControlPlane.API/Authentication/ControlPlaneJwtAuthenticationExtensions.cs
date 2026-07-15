@@ -5,6 +5,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using Event.ControlPlane.Application.Abstractions;
 using Event.ControlPlane.Application.Authorization;
+using Event.ControlPlane.Domain.Accounts;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
@@ -16,6 +17,8 @@ public static class ControlPlaneJwtAuthenticationExtensions
     public const string HumanOperatorAuthenticationScheme = JwtBearerDefaults.AuthenticationScheme;
     public const string PartnerMachineAuthenticationScheme = "PartnerMachineBearer";
     public const string HumanOperatorPolicy = "control-plane-human-operator";
+    public const string HumanBootstrapPolicy = "control-plane-human-bootstrap";
+    public const string HumanEnrollmentPolicy = "control-plane-human-enrollment";
     public const string PartnerOnboardingCreatePolicy = "control-plane-partner-onboarding-create";
     public const string PartnerOnboardingReadPolicy = "control-plane-partner-onboarding-read";
     public const string PartnerOnboardingCancelPolicy = "control-plane-partner-onboarding-cancel";
@@ -23,6 +26,9 @@ public static class ControlPlaneJwtAuthenticationExtensions
 
     private const string HumanOperatorScope = "control-plane.operator";
     private const string HumanOperatorRole = "control-plane-operator";
+    private const string ApiAudience = "event-control-plane-api";
+    private const string HumanClient = "islamu-event-control-plane";
+    private const string PartnerClient = "event-control-plane-partner-automation";
 
     public static IServiceCollection AddControlPlaneJwtAuthentication(
         this IServiceCollection services,
@@ -36,19 +42,12 @@ public static class ControlPlaneJwtAuthenticationExtensions
             .ToArray();
         if (missingKeys.Length > 0)
         {
-            if (environment.IsDevelopment()
-                && !humanOptions.HasAnyConfiguration
-                && !partnerOptions.HasAnyConfiguration)
-            {
-                return services;
-            }
-
             throw new InvalidOperationException(
                 $"Missing required configuration: {string.Join(", ", missingKeys)}.");
         }
 
-        humanOptions.Validate(environment, maximumAuthorizedParties: 8);
-        partnerOptions.Validate(environment, maximumAuthorizedParties: 256);
+        humanOptions.Validate(environment, ApiAudience, HumanClient);
+        partnerOptions.Validate(environment, ApiAudience, PartnerClient);
         if (!string.Equals(humanOptions.Authority, partnerOptions.Authority, StringComparison.Ordinal)
             || !string.Equals(humanOptions.Audience, partnerOptions.Audience, StringComparison.Ordinal))
         {
@@ -88,6 +87,27 @@ public static class ControlPlaneJwtAuthenticationExtensions
             policy.RequireAuthenticatedUser();
             policy.RequireAssertion(context =>
                 HasActorKind(context, CurrentActorKind.HumanOperator)
+                && HasActiveOperatorProfile(context)
+                && HasScope(context.User, HumanOperatorScope));
+            policy.RequireRole(HumanOperatorRole);
+        });
+        authorization.AddPolicy(HumanBootstrapPolicy, policy =>
+        {
+            policy.AddAuthenticationSchemes(HumanOperatorAuthenticationScheme);
+            policy.RequireAuthenticatedUser();
+            policy.RequireAssertion(context =>
+                HasActorKind(context, CurrentActorKind.HumanOperator)
+                && HasBootstrapOperatorProfile(context)
+                && HasScope(context.User, HumanOperatorScope));
+            policy.RequireRole(HumanOperatorRole);
+        });
+        authorization.AddPolicy(HumanEnrollmentPolicy, policy =>
+        {
+            policy.AddAuthenticationSchemes(HumanOperatorAuthenticationScheme);
+            policy.RequireAuthenticatedUser();
+            policy.RequireAssertion(context =>
+                HasActorKind(context, CurrentActorKind.HumanOperator)
+                && HasEnrollmentOperatorProfile(context)
                 && HasScope(context.User, HumanOperatorScope));
             policy.RequireRole(HumanOperatorRole);
         });
@@ -117,9 +137,8 @@ public static class ControlPlaneJwtAuthenticationExtensions
         or PartnerCustomersCreatePolicy;
 
     internal static string? RequiredSubject(ClaimsPrincipal? principal) =>
-        principal?.FindFirstValue("sub")
-        ?? principal?.FindFirstValue(ClaimTypes.NameIdentifier)
-        ?? principal?.FindFirstValue("sid");
+        RequiredSingleClaim(principal, "sub")
+        ?? RequiredSingleClaim(principal, ClaimTypes.NameIdentifier);
 
     private static void ConfigureJwt(
         JwtBearerOptions jwt,
@@ -147,27 +166,49 @@ public static class ControlPlaneJwtAuthenticationExtensions
         };
         jwt.Events = new JwtBearerEvents
         {
-            OnTokenValidated = context =>
+            OnTokenValidated = async context =>
             {
                 var principal = context.Principal;
+                var subject = RequiredSubject(principal);
                 var authorizedParty = RequiredSingleClaim(principal, "azp");
-                if (RequiredSubject(principal) is null
+                if (subject is null
                     || authorizedParty is null
                     || !options.AuthorizedParties.Contains(authorizedParty, StringComparer.Ordinal)
                     || actorKind == CurrentActorKind.PartnerMachine
                     && RequiredPartnerAccountId(principal) is null)
                 {
                     context.Fail("The authenticated token identity is not allowed.");
-                    return Task.CompletedTask;
+                    return;
                 }
 
                 if (actorKind == CurrentActorKind.HumanOperator)
                 {
                     AddRealmRoles(principal);
+                    try
+                    {
+                        var profile = await context.HttpContext.RequestServices
+                            .GetRequiredService<ICurrentActorEnricher>()
+                            .EnrichHumanAsync(
+                                subject,
+                                RequestedSupportGrantId(context.HttpContext.Request),
+                                context.HttpContext.RequestAborted);
+                        context.HttpContext.Items[RequestContextKeys.CurrentActorProfile] = profile;
+                    }
+                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    {
+                        context.HttpContext.RequestServices
+                            .GetRequiredService<ILoggerFactory>()
+                            .CreateLogger("ControlPlaneJwt")
+                            .LogError(
+                                exception,
+                                "Human operator profile enrichment failed with {FailureType}",
+                                exception.GetType().Name);
+                        context.Fail("The authenticated operator profile is unavailable.");
+                        return;
+                    }
                 }
 
                 context.HttpContext.Items[RequestContextKeys.CurrentActorKind] = actorKind;
-                return Task.CompletedTask;
             },
             OnAuthenticationFailed = context =>
             {
@@ -205,6 +246,41 @@ public static class ControlPlaneJwtAuthenticationExtensions
         context.Resource is HttpContext httpContext
         && httpContext.Items[RequestContextKeys.CurrentActorKind] is CurrentActorKind actorKind
         && actorKind == requiredKind;
+
+    private static bool HasActiveOperatorProfile(AuthorizationHandlerContext context) =>
+        context.Resource is HttpContext httpContext
+        && httpContext.Items[RequestContextKeys.CurrentActorProfile] is CurrentActorProfile
+        {
+            OperatorAccountId.Version: 7,
+            OperatorStatus: OperatorAccountStatus.Active
+        } profile
+        && profile.Roles.Count > 0;
+
+    private static bool HasBootstrapOperatorProfile(AuthorizationHandlerContext context) =>
+        context.Resource is HttpContext httpContext
+        && httpContext.Items[RequestContextKeys.CurrentActorProfile] is CurrentActorProfile
+        {
+            OperatorAccountId.Version: 7
+        } profile
+        && (profile.OperatorStatus == OperatorAccountStatus.Pending
+            || profile.OperatorStatus == OperatorAccountStatus.Active
+            && profile.Roles.Contains(nameof(OperatorRole.Owner)));
+
+    private static bool HasEnrollmentOperatorProfile(AuthorizationHandlerContext context) =>
+        context.Resource is HttpContext httpContext
+        && httpContext.Items[RequestContextKeys.CurrentActorProfile] is CurrentActorProfile
+        {
+            OperatorAccountId.Version: 7,
+            OperatorStatus: OperatorAccountStatus.Pending or OperatorAccountStatus.Active
+        };
+
+    private static Guid? RequestedSupportGrantId(HttpRequest request) =>
+        request.Headers.TryGetValue("X-Support-Grant-ID", out var values)
+        && values.Count == 1
+        && Guid.TryParse(values[0], out var supportGrantId)
+        && supportGrantId.Version == 7
+            ? supportGrantId
+            : null;
 
     private static Guid? RequiredPartnerAccountId(ClaimsPrincipal? principal) =>
         Guid.TryParse(RequiredSingleClaim(principal, "partner_account_id"), out var partnerAccountId)
@@ -270,10 +346,7 @@ internal sealed record ControlPlaneJwtOptions(
     string? Audience,
     string[] AuthorizedParties)
 {
-    public bool HasAnyConfiguration =>
-        !string.IsNullOrWhiteSpace(Authority)
-        || !string.IsNullOrWhiteSpace(Audience)
-        || AuthorizedParties.Length > 0;
+    private const string AuthorityPath = "/realms/ISLAMU-Control-Plane-Admin";
 
     public IReadOnlyList<string> MissingRequiredKeys
     {
@@ -308,21 +381,31 @@ internal sealed record ControlPlaneJwtOptions(
             configuration[$"{sectionName}:Audience"],
             configuration.GetSection($"{sectionName}:AuthorizedParties").Get<string[]>() ?? []);
 
-    public void Validate(IWebHostEnvironment environment, int maximumAuthorizedParties)
+    public void Validate(
+        IWebHostEnvironment environment,
+        string expectedAudience,
+        string expectedAuthorizedParty)
     {
         if (!Uri.TryCreate(Authority, UriKind.Absolute, out var authority)
             || authority.Scheme != Uri.UriSchemeHttps
-                && !(environment.IsDevelopment() && authority.Scheme == Uri.UriSchemeHttp))
+                && !(environment.IsDevelopment() && authority.Scheme == Uri.UriSchemeHttp)
+            || !string.IsNullOrEmpty(authority.UserInfo)
+            || !string.IsNullOrEmpty(authority.Query)
+            || !string.IsNullOrEmpty(authority.Fragment)
+            || authority.AbsolutePath != AuthorityPath)
         {
             throw new InvalidOperationException($"{SectionName}:Authority must be an absolute HTTPS URI.");
         }
 
-        if (Audience!.Length > 200
-            || AuthorizedParties.Length > maximumAuthorizedParties
-            || AuthorizedParties.Any(value => value.Length > 200)
-            || AuthorizedParties.Distinct(StringComparer.Ordinal).Count() != AuthorizedParties.Length)
+        if (!string.Equals(Audience, expectedAudience, StringComparison.Ordinal)
+            || AuthorizedParties.Length != 1
+            || !string.Equals(
+                AuthorizedParties[0],
+                expectedAuthorizedParty,
+                StringComparison.Ordinal))
         {
-            throw new InvalidOperationException($"{SectionName} audience configuration exceeds its bounds.");
+            throw new InvalidOperationException(
+                $"{SectionName}:Audience and {SectionName}:AuthorizedParties must match the canonical client contract.");
         }
     }
 }

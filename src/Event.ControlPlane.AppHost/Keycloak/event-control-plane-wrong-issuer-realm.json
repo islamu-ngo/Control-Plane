@@ -14,12 +14,27 @@
   ],
   "clients": [
     {
-      "clientId": "event-control-plane-test",
+      "clientId": "islamu-event-control-plane",
       "protocol": "openid-connect",
       "enabled": true,
-      "publicClient": true,
-      "standardFlowEnabled": false,
-      "directAccessGrantsEnabled": true,
+      "publicClient": false,
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "wrong-issuer-local-development-only",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:7102/signin-oidc",
+        "https://localhost/signin-oidc"
+      ],
+      "webOrigins": [
+        "http://localhost:7102"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:7102/signout-callback-oidc##https://localhost/signout-callback-oidc"
+      },
       "defaultClientScopes": [
         "openid",
         "profile",

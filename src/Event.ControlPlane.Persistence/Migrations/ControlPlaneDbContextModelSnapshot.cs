@@ -22,6 +22,103 @@ namespace Event.ControlPlane.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Event.ControlPlane.Domain.Accounts.BootstrapProof", b =>
+                {
+                    b.Property<byte[]>("_proofHash")
+                        .HasMaxLength(32)
+                        .HasColumnType("bytea")
+                        .HasColumnName("proof_hash");
+
+                    b.Property<DateTimeOffset?>("ConsumedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consumed_at");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("subject");
+
+                    b.HasKey("_proofHash")
+                        .HasName("pk_bootstrap_proofs");
+
+                    b.HasIndex("Subject", "ExpiresAt")
+                        .HasDatabaseName("ix_bootstrap_proofs_subject_expires_at");
+
+                    b.ToTable("bootstrap_proofs", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_bootstrap_proofs_consumption", "consumed_at IS NULL OR consumed_at < expires_at");
+
+                            t.HasCheckConstraint("ck_bootstrap_proofs_hash_length", "octet_length(proof_hash) = 32");
+                        });
+                });
+
+            modelBuilder.Entity("Event.ControlPlane.Domain.Accounts.ControlPlaneInitialization", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<Guid?>("ClosedByOperatorAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closed_by_operator_account_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("IsClosed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_closed");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("revision");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_control_plane_initialization");
+
+                    b.HasIndex("ClosedByOperatorAccountId")
+                        .HasDatabaseName("ix_control_plane_initialization_closed_by_operator_account_id");
+
+                    b.ToTable("control_plane_initialization", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_control_plane_initialization_closed_state", "(is_closed AND closed_at IS NOT NULL AND closed_by_operator_account_id IS NOT NULL) OR (NOT is_closed AND closed_at IS NULL AND closed_by_operator_account_id IS NULL)");
+
+                            t.HasCheckConstraint("ck_control_plane_initialization_revision", "revision > 0");
+
+                            t.HasCheckConstraint("ck_control_plane_initialization_singleton", "id = 1");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 7, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            IsClosed = false,
+                            Revision = 1L,
+                            UpdatedAt = new DateTimeOffset(new DateTime(2026, 7, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
+                        });
+                });
+
             modelBuilder.Entity("Event.ControlPlane.Domain.Accounts.CustomerAccount", b =>
                 {
                     b.Property<Guid>("Id")
@@ -86,6 +183,81 @@ namespace Event.ControlPlane.Persistence.Migrations
                     b.ToTable("customer_accounts", null, t =>
                         {
                             t.HasCheckConstraint("ck_customer_accounts_revision", "revision > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Event.ControlPlane.Domain.Accounts.OperatorAccount", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("KeycloakSubject")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("keycloak_subject");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("revision");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_operator_accounts");
+
+                    b.HasIndex("KeycloakSubject")
+                        .IsUnique()
+                        .HasDatabaseName("ux_operator_accounts_keycloak_subject");
+
+                    b.ToTable("operator_accounts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_operator_accounts_revision", "revision > 0");
+
+                            t.HasCheckConstraint("ck_operator_accounts_status", "status IN ('Pending', 'Active', 'Disabled')");
+                        });
+                });
+
+            modelBuilder.Entity("Event.ControlPlane.Domain.Accounts.OperatorRoleAssignment", b =>
+                {
+                    b.Property<Guid>("OperatorAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("operator_account_id");
+
+                    b.Property<string>("Role")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("role");
+
+                    b.Property<DateTimeOffset>("AssignedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("assigned_at");
+
+                    b.HasKey("OperatorAccountId", "Role")
+                        .HasName("pk_operator_role_assignments");
+
+                    b.ToTable("operator_role_assignments", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_operator_role_assignments_role", "role IN ('Owner', 'Administrator', 'OperationsEngineer', 'SupportEngineer', 'Auditor')");
                         });
                 });
 
@@ -1351,243 +1523,6 @@ namespace Event.ControlPlane.Persistence.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Event.ControlPlane.Domain.Onboarding.CallbackSubscription", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
-
-                    b.Property<Guid>("CustomerAccountId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("customer_account_id");
-
-                    b.Property<string>("Endpoint")
-                        .IsRequired()
-                        .HasMaxLength(2048)
-                        .HasColumnType("character varying(2048)")
-                        .HasColumnName("endpoint");
-
-                    b.Property<Guid>("PartnerAccountId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("partner_account_id");
-
-                    b.Property<DateTimeOffset?>("RevokedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("revoked_at");
-
-                    b.Property<DateTimeOffset?>("RotatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("rotated_at");
-
-                    b.Property<Guid>("SigningKeyId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("signing_key_id");
-
-                    b.Property<int>("SigningKeyVersion")
-                        .HasColumnType("integer")
-                        .HasColumnName("signing_key_version");
-
-                    b.Property<string>("SigningSecretReference")
-                        .IsRequired()
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
-                        .HasColumnName("signing_secret_reference");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasColumnName("status");
-
-                    b.Property<DateTimeOffset>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("updated_at");
-
-                    b.Property<uint>("xmin")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("xid")
-                        .HasColumnName("xmin");
-
-                    b.HasKey("Id")
-                        .HasName("pk_callback_subscriptions");
-
-                    b.HasIndex("CustomerAccountId")
-                        .HasDatabaseName("ix_callback_subscriptions_customer_account_id");
-
-                    b.HasIndex("PartnerAccountId", "CustomerAccountId", "Status")
-                        .HasDatabaseName("ix_callback_subscriptions_partner_account_id_customer_account_");
-
-                    b.ToTable("callback_subscriptions", null, t =>
-                        {
-                            t.HasCheckConstraint("ck_callback_subscriptions_revoked", "(status = 'Revoked') = (revoked_at IS NOT NULL)");
-
-                            t.HasCheckConstraint("ck_callback_subscriptions_secret_reference", "signing_secret_reference ~ '^callback:[0-9a-f]{32}$'");
-
-                            t.HasCheckConstraint("ck_callback_subscriptions_signing_key_version", "signing_key_version > 0");
-                        });
-                });
-
-            modelBuilder.Entity("Event.ControlPlane.Domain.Onboarding.ClientOnboardingCallbackDelivery", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<int>("AttemptCount")
-                        .HasColumnType("integer")
-                        .HasColumnName("attempt_count");
-
-                    b.Property<DateTimeOffset?>("ClaimExpiresAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("claim_expires_at");
-
-                    b.Property<string>("ClaimOwner")
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
-                        .HasColumnName("claim_owner");
-
-                    b.Property<string>("CorrelationId")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
-                        .HasColumnName("correlation_id");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
-
-                    b.Property<Guid>("CustomerAccountId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("customer_account_id");
-
-                    b.Property<DateTimeOffset?>("DeadLetteredAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("dead_lettered_at");
-
-                    b.Property<DateTimeOffset?>("DeliveredAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("delivered_at");
-
-                    b.Property<Guid>("EventId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("event_id");
-
-                    b.Property<string>("EventType")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)")
-                        .HasColumnName("event_type");
-
-                    b.Property<string>("FailureCode")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)")
-                        .HasColumnName("failure_code");
-
-                    b.Property<DateTimeOffset?>("LastAttemptAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("last_attempt_at");
-
-                    b.Property<Guid?>("LastSigningKeyId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("last_signing_key_id");
-
-                    b.Property<int?>("LastSigningKeyVersion")
-                        .HasColumnType("integer")
-                        .HasColumnName("last_signing_key_version");
-
-                    b.Property<int>("MaxAttempts")
-                        .HasColumnType("integer")
-                        .HasColumnName("max_attempts");
-
-                    b.Property<DateTimeOffset?>("NextAttemptAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("next_attempt_at");
-
-                    b.Property<DateTimeOffset>("OccurredAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("occurred_at");
-
-                    b.Property<Guid>("OnboardingOrderId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("onboarding_order_id");
-
-                    b.Property<Guid>("PartnerAccountId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("partner_account_id");
-
-                    b.Property<string>("Payload")
-                        .IsRequired()
-                        .HasMaxLength(8192)
-                        .HasColumnType("jsonb")
-                        .HasColumnName("payload");
-
-                    b.Property<string>("PayloadHash")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
-                        .HasColumnName("payload_hash");
-
-                    b.Property<string>("State")
-                        .IsRequired()
-                        .HasMaxLength(40)
-                        .HasColumnType("character varying(40)")
-                        .HasColumnName("state");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasColumnName("status");
-
-                    b.Property<Guid>("SubscriptionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("subscription_id");
-
-                    b.Property<uint>("xmin")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("xid")
-                        .HasColumnName("xmin");
-
-                    b.HasKey("Id")
-                        .HasName("pk_client_onboarding_callback_deliveries");
-
-                    b.HasIndex("CustomerAccountId")
-                        .HasDatabaseName("ix_client_onboarding_callback_deliveries_customer_account_id");
-
-                    b.HasIndex("EventId")
-                        .IsUnique()
-                        .HasDatabaseName("ix_client_onboarding_callback_deliveries_event_id");
-
-                    b.HasIndex("OnboardingOrderId")
-                        .HasDatabaseName("ix_client_onboarding_callback_deliveries_onboarding_order_id");
-
-                    b.HasIndex("SubscriptionId")
-                        .HasDatabaseName("ix_client_onboarding_callback_deliveries_subscription_id");
-
-                    b.HasIndex("PartnerAccountId", "OnboardingOrderId", "Status", "CreatedAt")
-                        .HasDatabaseName("ix_client_onboarding_callback_deliveries_partner_account_id_on");
-
-                    b.HasIndex("Status", "NextAttemptAt", "ClaimExpiresAt", "CreatedAt")
-                        .HasDatabaseName("ix_client_onboarding_callback_deliveries_status_next_attempt_a");
-
-                    b.ToTable("client_onboarding_callback_deliveries", null, t =>
-                        {
-                            t.HasCheckConstraint("ck_client_onboarding_callback_deliveries_attempts", "attempt_count >= 0 AND max_attempts > 0 AND max_attempts <= 10 AND attempt_count <= max_attempts");
-
-                            t.HasCheckConstraint("ck_client_onboarding_callback_deliveries_claim", "(status = 'Processing') = (claim_owner IS NOT NULL AND claim_expires_at IS NOT NULL)");
-
-                            t.HasCheckConstraint("ck_client_onboarding_callback_deliveries_payload_hash", "payload_hash ~ '^[0-9a-f]{64}$'");
-
-                            t.HasCheckConstraint("ck_client_onboarding_callback_deliveries_terminal", "(status = 'Delivered') = (delivered_at IS NOT NULL) AND (status = 'DeadLettered') = (dead_lettered_at IS NOT NULL)");
-                        });
-                });
-
             modelBuilder.Entity("Event.ControlPlane.Domain.Onboarding.ClientOnboardingDedicatedPreview", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1720,10 +1655,6 @@ namespace Event.ControlPlane.Persistence.Migrations
                     b.Property<DateTimeOffset?>("ApprovedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("approved_at");
-
-                    b.Property<Guid?>("CallbackSubscriptionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("callback_subscription_id");
 
                     b.Property<DateTimeOffset?>("CancelledAt")
                         .HasColumnType("timestamp with time zone")
@@ -1887,9 +1818,6 @@ namespace Event.ControlPlane.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_client_onboarding_orders");
-
-                    b.HasIndex("CallbackSubscriptionId")
-                        .HasDatabaseName("ix_client_onboarding_orders_callback_subscription_id");
 
                     b.HasIndex("ClientOnboardingPreviewId")
                         .HasDatabaseName("ix_client_onboarding_orders_client_onboarding_preview_id");
@@ -2968,6 +2896,220 @@ namespace Event.ControlPlane.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Event.ControlPlane.Domain.Webhooks.OutboundWebhookPublication", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("AmbiguousSinceAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ambiguous_since_at");
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempt_count");
+
+                    b.Property<byte[]>("CanonicalPayload")
+                        .IsRequired()
+                        .HasMaxLength(65536)
+                        .HasColumnType("bytea")
+                        .HasColumnName("canonical_payload");
+
+                    b.Property<DateTimeOffset?>("ClaimExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("claim_expires_at");
+
+                    b.Property<string>("ClaimOwner")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("claim_owner");
+
+                    b.Property<DateTimeOffset?>("ClaimedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("claimed_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CustomerAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_account_id");
+
+                    b.Property<DateTimeOffset?>("DeadLetteredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("dead_lettered_at");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("event_type");
+
+                    b.Property<string>("FailureCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("failure_code");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<DateTimeOffset?>("LastAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_attempt_at");
+
+                    b.Property<DateTimeOffset?>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_id");
+
+                    b.Property<string>("OwnerType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("owner_type");
+
+                    b.Property<Guid>("PartnerAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("partner_account_id");
+
+                    b.Property<string>("PayloadHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("payload_hash");
+
+                    b.Property<int>("PayloadLength")
+                        .HasColumnType("integer")
+                        .HasColumnName("payload_length");
+
+                    b.Property<string>("ProviderApplicationReference")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("provider_application_reference");
+
+                    b.Property<string>("ProviderMessageReference")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("provider_message_reference");
+
+                    b.Property<DateTimeOffset?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("published_at");
+
+                    b.Property<DateTimeOffset?>("ReconcileUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reconcile_until");
+
+                    b.Property<int>("SchemaVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("schema_version");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("status");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_outbound_webhook_publications");
+
+                    b.HasIndex("CustomerAccountId")
+                        .HasDatabaseName("ix_outbound_webhook_publications_customer_account_id");
+
+                    b.HasIndex("OwnerType", "OwnerId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_outbound_webhook_publications_owner_idempotency");
+
+                    b.HasIndex("PartnerAccountId", "Status", "CreatedAt")
+                        .HasDatabaseName("ix_outbound_webhook_publications_partner_account_id_status_cre");
+
+                    b.HasIndex("Status", "NextAttemptAt", "ClaimExpiresAt", "CreatedAt")
+                        .HasDatabaseName("ix_outbound_webhook_publications_due");
+
+                    b.HasIndex("Status", "NextAttemptAt", "ReconcileUntil", "CreatedAt")
+                        .HasDatabaseName("ix_outbound_webhook_publications_reconcile");
+
+                    b.ToTable("outbound_webhook_publications", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_outbound_webhook_publications_ambiguity", "status <> 'Ambiguous' OR (ambiguous_since_at IS NOT NULL AND reconcile_until IS NOT NULL AND next_attempt_at IS NOT NULL AND provider_application_reference IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_outbound_webhook_publications_attempt_count", "attempt_count >= 0");
+
+                            t.HasCheckConstraint("ck_outbound_webhook_publications_claim", "(status = 'Claimed') = (claim_owner IS NOT NULL AND claimed_at IS NOT NULL AND claim_expires_at IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_outbound_webhook_publications_payload_integrity", "payload_length > 0 AND payload_length <= 65536 AND payload_hash ~ '^[0-9a-f]{64}$' AND payload_length = octet_length(canonical_payload) AND payload_hash = encode(sha256(canonical_payload), 'hex')");
+
+                            t.HasCheckConstraint("ck_outbound_webhook_publications_terminal", "(status = 'Published') = (published_at IS NOT NULL AND provider_application_reference IS NOT NULL AND provider_message_reference IS NOT NULL) AND (status = 'DeadLettered') = (dead_lettered_at IS NOT NULL AND failure_code IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("Event.ControlPlane.Domain.Webhooks.PartnerWebhookApplication", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("PartnerAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("partner_account_id");
+
+                    b.Property<string>("ProviderApplicationReference")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("provider_application_reference");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_partner_webhook_applications");
+
+                    b.HasIndex("PartnerAccountId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_partner_webhook_applications_partner");
+
+                    b.HasIndex("ProviderApplicationReference")
+                        .IsUnique()
+                        .HasDatabaseName("ux_partner_webhook_applications_provider_reference");
+
+                    b.ToTable("partner_webhook_applications", (string)null);
+                });
+
+            modelBuilder.Entity("Event.ControlPlane.Domain.Accounts.ControlPlaneInitialization", b =>
+                {
+                    b.HasOne("Event.ControlPlane.Domain.Accounts.OperatorAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ClosedByOperatorAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_control_plane_initialization_operator_accounts_closed_by_op");
+                });
+
             modelBuilder.Entity("Event.ControlPlane.Domain.Accounts.CustomerAccount", b =>
                 {
                     b.HasOne("Event.ControlPlane.Domain.Accounts.PartnerAccount", null)
@@ -2976,6 +3118,16 @@ namespace Event.ControlPlane.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_customer_accounts_partner_accounts_partner_account_id");
+                });
+
+            modelBuilder.Entity("Event.ControlPlane.Domain.Accounts.OperatorRoleAssignment", b =>
+                {
+                    b.HasOne("Event.ControlPlane.Domain.Accounts.OperatorAccount", null)
+                        .WithMany("RoleAssignments")
+                        .HasForeignKey("OperatorAccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_operator_role_assignments_operator_accounts_operator_accoun");
                 });
 
             modelBuilder.Entity("Event.ControlPlane.Domain.Accounts.PartnerAccount", b =>
@@ -3503,54 +3655,6 @@ namespace Event.ControlPlane.Persistence.Migrations
                         .HasConstraintName("fk_provider_reconciliation_snapshots_partner_accounts_partner_");
                 });
 
-            modelBuilder.Entity("Event.ControlPlane.Domain.Onboarding.CallbackSubscription", b =>
-                {
-                    b.HasOne("Event.ControlPlane.Domain.Accounts.CustomerAccount", null)
-                        .WithMany()
-                        .HasForeignKey("CustomerAccountId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_callback_subscriptions_customer_accounts_customer_account_id");
-
-                    b.HasOne("Event.ControlPlane.Domain.Accounts.PartnerAccount", null)
-                        .WithMany()
-                        .HasForeignKey("PartnerAccountId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_callback_subscriptions_partner_accounts_partner_account_id");
-                });
-
-            modelBuilder.Entity("Event.ControlPlane.Domain.Onboarding.ClientOnboardingCallbackDelivery", b =>
-                {
-                    b.HasOne("Event.ControlPlane.Domain.Accounts.CustomerAccount", null)
-                        .WithMany()
-                        .HasForeignKey("CustomerAccountId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_client_onboarding_callback_deliveries_customer_accounts_cus");
-
-                    b.HasOne("Event.ControlPlane.Domain.Onboarding.ClientOnboardingOrder", null)
-                        .WithMany()
-                        .HasForeignKey("OnboardingOrderId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_client_onboarding_callback_deliveries_client_onboarding_ord");
-
-                    b.HasOne("Event.ControlPlane.Domain.Accounts.PartnerAccount", null)
-                        .WithMany()
-                        .HasForeignKey("PartnerAccountId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_client_onboarding_callback_deliveries_partner_accounts_part");
-
-                    b.HasOne("Event.ControlPlane.Domain.Onboarding.CallbackSubscription", null)
-                        .WithMany()
-                        .HasForeignKey("SubscriptionId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_client_onboarding_callback_deliveries_callback_subscription");
-                });
-
             modelBuilder.Entity("Event.ControlPlane.Domain.Onboarding.ClientOnboardingDedicatedPreview", b =>
                 {
                     b.HasOne("Event.ControlPlane.Domain.Accounts.CustomerAccount", null)
@@ -3598,12 +3702,6 @@ namespace Event.ControlPlane.Persistence.Migrations
 
             modelBuilder.Entity("Event.ControlPlane.Domain.Onboarding.ClientOnboardingOrder", b =>
                 {
-                    b.HasOne("Event.ControlPlane.Domain.Onboarding.CallbackSubscription", null)
-                        .WithMany()
-                        .HasForeignKey("CallbackSubscriptionId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_client_onboarding_orders_callback_subscriptions_callback_su");
-
                     b.HasOne("Event.ControlPlane.Domain.Onboarding.ClientOnboardingTenantPreview", null)
                         .WithMany()
                         .HasForeignKey("ClientOnboardingPreviewId")
@@ -4222,6 +4320,37 @@ namespace Event.ControlPlane.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_support_grants_partner_accounts_partner_account_id");
+                });
+
+            modelBuilder.Entity("Event.ControlPlane.Domain.Webhooks.OutboundWebhookPublication", b =>
+                {
+                    b.HasOne("Event.ControlPlane.Domain.Accounts.CustomerAccount", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_outbound_webhook_publications_customer_accounts_customer_ac");
+
+                    b.HasOne("Event.ControlPlane.Domain.Accounts.PartnerAccount", null)
+                        .WithMany()
+                        .HasForeignKey("PartnerAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_outbound_webhook_publications_partner_accounts_partner_acco");
+                });
+
+            modelBuilder.Entity("Event.ControlPlane.Domain.Webhooks.PartnerWebhookApplication", b =>
+                {
+                    b.HasOne("Event.ControlPlane.Domain.Accounts.PartnerAccount", null)
+                        .WithMany()
+                        .HasForeignKey("PartnerAccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_partner_webhook_applications_partner_accounts_partner_accou");
+                });
+
+            modelBuilder.Entity("Event.ControlPlane.Domain.Accounts.OperatorAccount", b =>
+                {
+                    b.Navigation("RoleAssignments");
                 });
 
             modelBuilder.Entity("Event.ControlPlane.Domain.Observability.Incident", b =>

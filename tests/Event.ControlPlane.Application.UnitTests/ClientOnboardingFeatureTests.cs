@@ -10,6 +10,7 @@ using Event.ControlPlane.Application.Infrastructure;
 using Event.ControlPlane.Application.Persistence;
 using Event.ControlPlane.Application.Security;
 using Event.ControlPlane.Application.Specifications;
+using Event.ControlPlane.Application.Webhooks;
 using Event.ControlPlane.Domain.Accounts;
 using Event.ControlPlane.Domain.Deployments;
 using Event.ControlPlane.Domain.Evidence;
@@ -18,6 +19,7 @@ using Event.ControlPlane.Domain.Onboarding;
 using Event.ControlPlane.Domain.Operations;
 using Event.ControlPlane.Domain.Observability;
 using Event.ControlPlane.Domain.Registration;
+using Event.ControlPlane.Domain.Webhooks;
 using FluentValidation;
 
 namespace Event.ControlPlane.Application.UnitTests;
@@ -80,7 +82,6 @@ public sealed class ClientOnboardingFeatureTests
                 EventDeploymentMode.MultiTenant),
             ProfileId,
             Binding(81),
-            null,
             new string('a', 64),
             "foreign-machine",
             Now);
@@ -268,7 +269,6 @@ public sealed class ClientOnboardingFeatureTests
                 EventDeploymentMode.MultiTenant),
             ProfileId,
             Binding(91),
-            null,
             new string('b', 64),
             "machine",
             Now);
@@ -317,7 +317,7 @@ public sealed class ClientOnboardingFeatureTests
     }
 
     [Test]
-    public async Task OrderView_AffordancesRequireExactPartnerMachineScopes()
+    public async Task OrderView_CandidatesDependOnLifecycleNotLocalScopeDecisions()
     {
         var readOnly = Fixture(new HashSet<string>(StringComparer.Ordinal)
         {
@@ -330,8 +330,8 @@ public sealed class ClientOnboardingFeatureTests
             CancellationToken.None);
 
         await Assert.That(created.Value!.CanRead).IsTrue();
-        await Assert.That(created.Value.CanApprove).IsFalse();
-        await Assert.That(created.Value.CanCancel).IsFalse();
+        await Assert.That(created.Value.CanApprove).IsTrue();
+        await Assert.That(created.Value.CanCancel).IsTrue();
 
         var fullyScoped = Fixture();
         var fullRequest = await fullyScoped.CreateRequestAsync(TargetOneId, "preview-full-scope");
@@ -340,8 +340,8 @@ public sealed class ClientOnboardingFeatureTests
             CancellationToken.None);
 
         await Assert.That(fullCreated.Value!.CanRead).IsTrue();
-        await Assert.That(fullCreated.Value.CanApprove).IsTrue();
-        await Assert.That(fullCreated.Value.CanCancel).IsTrue();
+        await Assert.That(fullCreated.Value.CanApprove).IsEqualTo(created.Value.CanApprove);
+        await Assert.That(fullCreated.Value.CanCancel).IsEqualTo(created.Value.CanCancel);
     }
 
     [Test]
@@ -439,9 +439,7 @@ public sealed class ClientOnboardingFeatureTests
             CompatibleInstance(TargetTwoId, CustomerId),
             CompatibleInstance(ForeignCustomerTargetId, OtherCustomerId));
         var orders = new OnboardingOrderRepository();
-        var callbackSubscriptions = new CallbackSubscriptionRepository();
-        var callbackDeliveries = new CallbackDeliveryRepository();
-        var outbox = new OutboxRepository();
+        var publications = new PublicationRepository();
         var operations = new ProvisioningOperationRepository(orders);
         var previews = new TenantPreviewRepository();
         var eventClient = new EventManagementClientSpy();
@@ -465,8 +463,6 @@ public sealed class ClientOnboardingFeatureTests
             profiles,
             instances,
             orders,
-            callbackSubscriptions,
-            callbackDeliveries,
             operations,
             capacity,
             idempotency,
@@ -484,11 +480,7 @@ public sealed class ClientOnboardingFeatureTests
             new UuidGenerator(),
             clock,
             new ClientOnboardingRequestCanonicalizer(),
-            new ClientOnboardingCallbackEnqueuer(
-                callbackSubscriptions,
-                callbackDeliveries,
-                outbox,
-                new UuidGenerator()),
+            new ControlPlaneWebhookPublicationEnqueuer(publications),
             previews,
             new MachineCredentialRepository(),
             new SnapshotRepository(),
@@ -1079,66 +1071,52 @@ public sealed class ClientOnboardingFeatureTests
                 or ProvisioningOperationStatus.Running;
     }
 
-    private sealed class CallbackSubscriptionRepository : ICallbackSubscriptionRepository
+    private sealed class PublicationRepository : IOutboundWebhookPublicationRepository
     {
-        public Task<CallbackSubscription?> GetAsync(
-            Guid partnerAccountId,
-            Guid subscriptionId,
-            CancellationToken cancellationToken) =>
-            Task.FromResult<CallbackSubscription?>(null);
+        private readonly Dictionary<Guid, (OutboundWebhookPublication Publication, byte[] Payload)> _items = [];
 
-        public Task<IReadOnlyList<CallbackSubscription>> ListAsync(
-            Guid partnerAccountId,
-            Guid customerAccountId,
-            int maximumCount,
-            CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<CallbackSubscription>>([]);
+        public Task<OutboundWebhookPublication?> GetByIdAsync(Guid id, CancellationToken cancellationToken) =>
+            Task.FromResult<OutboundWebhookPublication?>(_items.GetValueOrDefault(id).Publication);
 
-        public Task AddAsync(
-            CallbackSubscription subscription,
+        public Task<OutboundWebhookPublication?> GetByIdempotencyKeyAsync(
+            string ownerType,
+            Guid ownerId,
+            string idempotencyKey,
             CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-    }
+            Task.FromResult(_items.Values.Select(item => item.Publication).SingleOrDefault(item =>
+                item.OwnerType == ownerType && item.OwnerId == ownerId && item.IdempotencyKey == idempotencyKey));
 
-    private sealed class CallbackDeliveryRepository : IClientOnboardingCallbackDeliveryRepository
-    {
-        public Task<ClientOnboardingCallbackDelivery?> GetAsync(
-            Guid partnerAccountId,
-            Guid deliveryId,
-            CancellationToken cancellationToken) =>
-            Task.FromResult<ClientOnboardingCallbackDelivery?>(null);
+        public Task<byte[]?> GetCanonicalPayloadAsync(Guid id, CancellationToken cancellationToken) =>
+            Task.FromResult(_items.TryGetValue(id, out var item) ? item.Payload : null);
 
-        public Task<ClientOnboardingCallbackDelivery?> GetByEventIdAsync(
-            Guid eventId,
-            CancellationToken cancellationToken) =>
-            Task.FromResult<ClientOnboardingCallbackDelivery?>(null);
-
-        public Task<IReadOnlyList<ClientOnboardingCallbackDelivery>> ListByOrderAsync(
-            Guid partnerAccountId,
-            Guid onboardingOrderId,
-            ClientOnboardingCallbackDeliveryStatus? status,
-            int maximumCount,
-            CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<ClientOnboardingCallbackDelivery>>([]);
-
-        public Task<IReadOnlyList<ClientOnboardingCallbackDelivery>> ListDueAsync(
+        public Task<IReadOnlyList<OutboundWebhookPublication>> ListDueAsync(
             DateTimeOffset dueAt,
             int maximumCount,
             CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<ClientOnboardingCallbackDelivery>>([]);
+            Task.FromResult<IReadOnlyList<OutboundWebhookPublication>>([]);
 
-        public Task<ClientOnboardingCallbackDelivery?> TryClaimAsync(
+        public Task<IReadOnlyList<OutboundWebhookPublication>> ListAmbiguousDueAsync(
+            DateTimeOffset dueAt,
+            int maximumCount,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<OutboundWebhookPublication>>([]);
+
+        public Task<OutboundWebhookPublication?> TryClaimAsync(
             Guid id,
             string claimOwner,
             DateTimeOffset claimedAt,
             TimeSpan leaseDuration,
             CancellationToken cancellationToken) =>
-            Task.FromResult<ClientOnboardingCallbackDelivery?>(null);
+            Task.FromResult<OutboundWebhookPublication?>(null);
 
         public Task AddAsync(
-            ClientOnboardingCallbackDelivery delivery,
-            CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+            OutboundWebhookPublication publication,
+            ReadOnlyMemory<byte> canonicalPayload,
+            CancellationToken cancellationToken)
+        {
+            _items.Add(publication.Id, (publication, canonicalPayload.ToArray()));
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class OutboxRepository : IOutboxRepository

@@ -28,8 +28,8 @@ internal sealed class ControlPlaneApplicationFactory(
     internal static IReadOnlyDictionary<string, string?> ConfiguredOidc { get; } =
         new Dictionary<string, string?>
         {
-            ["BlazorOidc:Authority"] = "https://identity.test/realms/control-plane",
-            ["BlazorOidc:ClientId"] = "control-plane-tests",
+            ["BlazorOidc:Authority"] = "https://identity.test/realms/ISLAMU-Control-Plane-Admin",
+            ["BlazorOidc:ClientId"] = "islamu-event-control-plane",
             ["BlazorOidc:ClientSecret"] = "test-only-client-secret",
             ["ControlPlaneApi:BaseUrl"] = "https://api.test/",
             ["BffSession:KeyDirectory"] = BffKeyDirectory,
@@ -39,15 +39,7 @@ internal sealed class ControlPlaneApplicationFactory(
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(environment);
-        var values = new Dictionary<string, string?>
-        {
-            ["BlazorOidc:Authority"] = string.Empty,
-            ["BlazorOidc:ClientId"] = string.Empty,
-            ["BlazorOidc:ClientSecret"] = string.Empty,
-            ["ControlPlaneApi:BaseUrl"] = "https://api.test/",
-            ["BffSession:KeyDirectory"] = BffKeyDirectory,
-            ["BffSession:SessionDirectory"] = BffSessionDirectory
-        };
+        var values = new Dictionary<string, string?>(ConfiguredOidc);
 
         foreach (var pair in overrides ?? new Dictionary<string, string?>())
         {

@@ -1,0 +1,11 @@
+# ABOUTME: Governs read-only operational evidence export for private operators.
+# ABOUTME: Treats evidence export as an audited query available to active auditors.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: "operational_evidence"
+  version: "20260715_1"
+  importDerivedRoles: ["control_plane_operator_roles"]
+  rules:
+    - actions: ["export"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_owner", "active_administrator", "active_auditor"]

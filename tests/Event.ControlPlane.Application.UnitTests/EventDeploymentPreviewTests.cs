@@ -485,7 +485,6 @@ public sealed class EventDeploymentPreviewTests
                     1,
                     new string('d', 64),
                     new string('e', 64)),
-            null,
             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "operator-123",
             Now);

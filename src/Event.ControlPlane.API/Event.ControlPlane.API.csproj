@@ -33,4 +33,9 @@
     <ProjectReference Include="..\Event.ControlPlane.Infrastructure\Event.ControlPlane.Infrastructure.csproj" />
     <ProjectReference Include="..\Event.ControlPlane.ServiceDefaults\Event.ControlPlane.ServiceDefaults.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Event.ControlPlane.API.IntegrationTests" />
+    <InternalsVisibleTo Include="Event.ControlPlane.PlatformDependencies.IntegrationTests" />
+  </ItemGroup>
 </Project>

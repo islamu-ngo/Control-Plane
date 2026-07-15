@@ -15,12 +15,18 @@ using Event.ControlPlane.Domain.Onboarding;
 using Event.ControlPlane.Domain.Registration;
 using Event.ControlPlane.Domain.Support;
 using Microsoft.EntityFrameworkCore;
+using System.Security.Cryptography;
+using Event.ControlPlane.Domain.Webhooks;
+using Event.ControlPlane.Persistence.Configurations;
 using Npgsql;
 
 namespace Event.ControlPlane.Persistence.Repositories;
 
 internal sealed class ControlPlaneRepositories(ControlPlaneDbContext dbContext) :
     IPartnerAccountRepository,
+    IOperatorAccountRepository,
+    IControlPlaneInitializationRepository,
+    IBootstrapProofRepository,
     ICustomerAccountRepository,
     IInfrastructureConnectionRepository,
     IEventDeploymentRepository,
@@ -31,8 +37,8 @@ internal sealed class ControlPlaneRepositories(ControlPlaneDbContext dbContext) 
     IClientOnboardingTenantPreviewRepository,
     IClientOnboardingDedicatedPreviewRepository,
     IManagedTenantBindingRepository,
-    ICallbackSubscriptionRepository,
-    IClientOnboardingCallbackDeliveryRepository,
+    IPartnerWebhookApplicationRepository,
+    IOutboundWebhookPublicationRepository,
     IManagedInstanceProviderResourceBindingRepository,
     IProvisioningOperationRepository,
     IDeploymentProviderResourceRepository,
@@ -87,6 +93,114 @@ internal sealed class ControlPlaneRepositories(ControlPlaneDbContext dbContext) 
 
     public async Task AddAsync(PartnerAccount partnerAccount, CancellationToken cancellationToken) =>
         await dbContext.PartnerAccounts.AddAsync(partnerAccount, cancellationToken);
+
+    async Task IOperatorAccountRepository.AcquireSubjectLockAsync(
+        string keycloakSubject,
+        CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("Operator subject locks require an active database transaction.");
+        }
+
+        await dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({keycloakSubject}, {0x43504F5045524154L}))",
+            cancellationToken);
+    }
+
+    Task<OperatorAccount?> IOperatorAccountRepository.GetByIdAsync(
+        Guid id,
+        CancellationToken cancellationToken) =>
+        dbContext.OperatorAccounts
+            .Include(entity => entity.RoleAssignments)
+            .SingleOrDefaultAsync(entity => entity.Id == id, cancellationToken);
+
+    Task<OperatorAccount?> IOperatorAccountRepository.GetByKeycloakSubjectAsync(
+        string keycloakSubject,
+        CancellationToken cancellationToken) =>
+        dbContext.OperatorAccounts
+            .AsNoTracking()
+            .Include(entity => entity.RoleAssignments)
+            .SingleOrDefaultAsync(
+                entity => entity.KeycloakSubject == keycloakSubject,
+                cancellationToken);
+
+    Task<bool> IOperatorAccountRepository.HasActiveOwnerAsync(CancellationToken cancellationToken) =>
+        dbContext.OperatorAccounts
+            .AsNoTracking()
+            .AnyAsync(
+                entity => entity.Status == OperatorAccountStatus.Active
+                    && entity.RoleAssignments.Any(assignment => assignment.Role == OperatorRole.Owner),
+                cancellationToken);
+
+    Task<bool> IOperatorAccountRepository.HasActiveOwnerOtherThanAsync(
+        Guid operatorAccountId,
+        CancellationToken cancellationToken) =>
+        dbContext.OperatorAccounts
+            .AsNoTracking()
+            .AnyAsync(
+                entity => entity.Id != operatorAccountId
+                    && entity.Status == OperatorAccountStatus.Active
+                    && entity.RoleAssignments.Any(assignment => assignment.Role == OperatorRole.Owner),
+                cancellationToken);
+
+    Task<PaginatedResult<OperatorAccount>> IOperatorAccountRepository.ListAsync(
+        IQuerySpecification<OperatorAccount> specification,
+        CancellationToken cancellationToken) =>
+        dbContext.OperatorAccounts
+            .AsNoTracking()
+            .Include(entity => entity.RoleAssignments)
+            .ToPageAsync(specification, cancellationToken);
+
+    async Task IOperatorAccountRepository.AddAsync(
+        OperatorAccount operatorAccount,
+        CancellationToken cancellationToken) =>
+        await dbContext.OperatorAccounts.AddAsync(operatorAccount, cancellationToken);
+
+    Task<ControlPlaneInitialization?> IControlPlaneInitializationRepository.GetAsync(
+        CancellationToken cancellationToken) =>
+        dbContext.ControlPlaneInitialization
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                entity => entity.Id == ControlPlaneInitialization.SingletonId,
+                cancellationToken);
+
+    async Task<ControlPlaneInitialization> IControlPlaneInitializationRepository.GetForUpdateAsync(
+        CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException(
+                "The Control Plane initialization lock requires an active database transaction.");
+        }
+
+        return await dbContext.ControlPlaneInitialization
+            .FromSqlRaw(
+                "SELECT control_plane_initialization.*, xmin FROM control_plane_initialization WHERE id = {0} FOR UPDATE",
+                ControlPlaneInitialization.SingletonId)
+            .SingleAsync(cancellationToken);
+    }
+
+    async Task<BootstrapProof?> IBootstrapProofRepository.GetByHashForUpdateAsync(
+        byte[] proofHash,
+        CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException(
+                "Bootstrap proof locks require an active database transaction.");
+        }
+
+        return await dbContext.BootstrapProofs
+            .FromSqlInterpolated(
+                $"SELECT * FROM bootstrap_proofs WHERE proof_hash = {proofHash} FOR UPDATE")
+            .SingleOrDefaultAsync(cancellationToken);
+    }
+
+    async Task IBootstrapProofRepository.AddAsync(
+        BootstrapProof proof,
+        CancellationToken cancellationToken) =>
+        await dbContext.BootstrapProofs.AddAsync(proof, cancellationToken);
 
     Task<CustomerAccount?> ICustomerAccountRepository.GetByIdAsync(Guid id, CancellationToken cancellationToken) =>
         dbContext.CustomerAccounts.SingleOrDefaultAsync(entity => entity.Id == id, cancellationToken);
@@ -608,105 +722,120 @@ internal sealed class ControlPlaneRepositories(ControlPlaneDbContext dbContext) 
         CancellationToken cancellationToken) =>
         await dbContext.ManagedTenantBindings.AddAsync(binding, cancellationToken);
 
-    Task<CallbackSubscription?> ICallbackSubscriptionRepository.GetAsync(
+    public Task<PartnerWebhookApplication?> GetByPartnerAccountIdAsync(
         Guid partnerAccountId,
-        Guid subscriptionId,
         CancellationToken cancellationToken) =>
-        dbContext.CallbackSubscriptions.SingleOrDefaultAsync(
-            entity => entity.Id == subscriptionId
-                && entity.PartnerAccountId == partnerAccountId,
+        dbContext.PartnerWebhookApplications.SingleOrDefaultAsync(
+            application => application.PartnerAccountId == partnerAccountId,
             cancellationToken);
 
-    public async Task<IReadOnlyList<CallbackSubscription>> ListAsync(
-        Guid partnerAccountId,
-        Guid customerAccountId,
-        int maximumCount,
-        CancellationToken cancellationToken)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumCount);
-        return await dbContext.CallbackSubscriptions
-            .AsNoTracking()
-            .Where(entity => entity.PartnerAccountId == partnerAccountId
-                && entity.CustomerAccountId == customerAccountId)
-            .OrderByDescending(entity => entity.CreatedAt)
-            .Take(maximumCount)
-            .ToListAsync(cancellationToken);
-    }
+    public Task<PartnerWebhookApplication?> GetByProviderReferenceAsync(
+        string providerApplicationReference,
+        CancellationToken cancellationToken) =>
+        dbContext.PartnerWebhookApplications.SingleOrDefaultAsync(
+            application => application.ProviderApplicationReference == providerApplicationReference,
+            cancellationToken);
 
     public async Task AddAsync(
-        CallbackSubscription subscription,
+        PartnerWebhookApplication application,
         CancellationToken cancellationToken) =>
-        await dbContext.CallbackSubscriptions.AddAsync(subscription, cancellationToken);
+        await dbContext.PartnerWebhookApplications.AddAsync(application, cancellationToken);
 
-    Task<ClientOnboardingCallbackDelivery?> IClientOnboardingCallbackDeliveryRepository.GetAsync(
-        Guid partnerAccountId,
-        Guid deliveryId,
-        CancellationToken cancellationToken) =>
-        dbContext.ClientOnboardingCallbackDeliveries.SingleOrDefaultAsync(
-            entity => entity.Id == deliveryId
-                && entity.PartnerAccountId == partnerAccountId,
-            cancellationToken);
-
-    public Task<ClientOnboardingCallbackDelivery?> GetByEventIdAsync(
-        Guid eventId,
-        CancellationToken cancellationToken) =>
-        dbContext.ClientOnboardingCallbackDeliveries.SingleOrDefaultAsync(
-            entity => entity.EventId == eventId,
-            cancellationToken);
-
-    public async Task<IReadOnlyList<ClientOnboardingCallbackDelivery>> ListByOrderAsync(
-        Guid partnerAccountId,
-        Guid onboardingOrderId,
-        ClientOnboardingCallbackDeliveryStatus? status,
-        int maximumCount,
+    Task<OutboundWebhookPublication?> IOutboundWebhookPublicationRepository.GetByIdAsync(
+        Guid id,
         CancellationToken cancellationToken)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumCount);
-        var query = dbContext.ClientOnboardingCallbackDeliveries
-            .AsNoTracking()
-            .Where(entity => entity.PartnerAccountId == partnerAccountId
-                && entity.OnboardingOrderId == onboardingOrderId);
-        if (status is { } requiredStatus)
-        {
-            query = query.Where(entity => entity.Status == requiredStatus);
-        }
-
-        return await query
-            .OrderByDescending(entity => entity.CreatedAt)
-            .Take(maximumCount)
-            .ToListAsync(cancellationToken);
+        var local = dbContext.OutboundWebhookPublications.Local.SingleOrDefault(
+            publication => publication.Id == id);
+        return local is null
+            ? dbContext.OutboundWebhookPublications.SingleOrDefaultAsync(
+                publication => publication.Id == id,
+                cancellationToken)
+            : Task.FromResult<OutboundWebhookPublication?>(local);
     }
 
-    async Task<IReadOnlyList<ClientOnboardingCallbackDelivery>>
-        IClientOnboardingCallbackDeliveryRepository.ListDueAsync(
+    public Task<OutboundWebhookPublication?> GetByIdempotencyKeyAsync(
+        string ownerType,
+        Guid ownerId,
+        string idempotencyKey,
+        CancellationToken cancellationToken)
+    {
+        var local = dbContext.OutboundWebhookPublications.Local.SingleOrDefault(
+            publication => publication.OwnerType == ownerType
+                && publication.OwnerId == ownerId
+                && publication.IdempotencyKey == idempotencyKey);
+        return local is null
+            ? dbContext.OutboundWebhookPublications.SingleOrDefaultAsync(
+                publication => publication.OwnerType == ownerType
+                    && publication.OwnerId == ownerId
+                    && publication.IdempotencyKey == idempotencyKey,
+                cancellationToken)
+            : Task.FromResult<OutboundWebhookPublication?>(local);
+    }
+
+    public Task<byte[]?> GetCanonicalPayloadAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var local = dbContext.OutboundWebhookPublications.Local.SingleOrDefault(
+            publication => publication.Id == id);
+        return local is null
+            ? dbContext.OutboundWebhookPublications
+                .AsNoTracking()
+                .Where(publication => publication.Id == id)
+                .Select(publication => EF.Property<byte[]>(
+                    publication,
+                    OutboundWebhookPublicationConfiguration.CanonicalPayloadPropertyName))
+                .SingleOrDefaultAsync(cancellationToken)!
+            : Task.FromResult<byte[]?>(dbContext.Entry(local)
+                .Property<byte[]>(OutboundWebhookPublicationConfiguration.CanonicalPayloadPropertyName)
+                .CurrentValue);
+    }
+
+    async Task<IReadOnlyList<OutboundWebhookPublication>>
+        IOutboundWebhookPublicationRepository.ListDueAsync(
             DateTimeOffset dueAt,
             int maximumCount,
             CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumCount);
-        return await dbContext.ClientOnboardingCallbackDeliveries
+        return await dbContext.OutboundWebhookPublications
             .AsNoTracking()
-            .Where(entity => entity.Status == ClientOnboardingCallbackDeliveryStatus.Pending
-                || entity.Status == ClientOnboardingCallbackDeliveryStatus.Failed
-                    && (entity.NextAttemptAt == null || entity.NextAttemptAt <= dueAt)
-                || entity.Status == ClientOnboardingCallbackDeliveryStatus.Processing
-                    && entity.ClaimExpiresAt <= dueAt)
-            .OrderBy(entity => entity.CreatedAt)
+            .Where(publication => publication.Status == OutboundWebhookPublicationStatus.Pending
+                || publication.Status == OutboundWebhookPublicationStatus.RetryScheduled
+                    && publication.NextAttemptAt <= dueAt
+                || publication.Status == OutboundWebhookPublicationStatus.Claimed
+                    && publication.ClaimExpiresAt <= dueAt)
+            .OrderBy(publication => publication.CreatedAt)
             .Take(maximumCount)
             .ToListAsync(cancellationToken);
     }
 
-    public async Task<ClientOnboardingCallbackDelivery?> TryClaimAsync(
+    public async Task<IReadOnlyList<OutboundWebhookPublication>> ListAmbiguousDueAsync(
+        DateTimeOffset dueAt,
+        int maximumCount,
+        CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumCount);
+        return await dbContext.OutboundWebhookPublications
+            .AsNoTracking()
+            .Where(publication => publication.Status == OutboundWebhookPublicationStatus.Ambiguous
+                && publication.NextAttemptAt <= dueAt)
+            .OrderBy(publication => publication.NextAttemptAt)
+            .ThenBy(publication => publication.CreatedAt)
+            .Take(maximumCount)
+            .ToListAsync(cancellationToken);
+    }
+
+    async Task<OutboundWebhookPublication?> IOutboundWebhookPublicationRepository.TryClaimAsync(
         Guid id,
         string claimOwner,
         DateTimeOffset claimedAt,
         TimeSpan leaseDuration,
         CancellationToken cancellationToken)
     {
-        var delivery = await dbContext.ClientOnboardingCallbackDeliveries.SingleOrDefaultAsync(
-            entity => entity.Id == id,
+        var publication = await dbContext.OutboundWebhookPublications.SingleOrDefaultAsync(
+            candidate => candidate.Id == id,
             cancellationToken);
-        if (delivery is null || !delivery.TryClaim(claimOwner, claimedAt, leaseDuration))
+        if (publication is null || !publication.TryClaim(claimOwner, claimedAt, leaseDuration))
         {
             return null;
         }
@@ -714,19 +843,36 @@ internal sealed class ControlPlaneRepositories(ControlPlaneDbContext dbContext) 
         try
         {
             await dbContext.SaveChangesAsync(cancellationToken);
-            return delivery;
+            return publication;
         }
         catch (DbUpdateConcurrencyException)
         {
-            dbContext.Entry(delivery).State = EntityState.Detached;
+            dbContext.Entry(publication).State = EntityState.Detached;
             return null;
         }
     }
 
     public async Task AddAsync(
-        ClientOnboardingCallbackDelivery delivery,
-        CancellationToken cancellationToken) =>
-        await dbContext.ClientOnboardingCallbackDeliveries.AddAsync(delivery, cancellationToken);
+        OutboundWebhookPublication publication,
+        ReadOnlyMemory<byte> canonicalPayload,
+        CancellationToken cancellationToken)
+    {
+        var payload = canonicalPayload.ToArray();
+        var payloadHash = Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();
+        if (payload.Length != publication.PayloadLength
+            || !string.Equals(payloadHash, publication.PayloadHash, StringComparison.Ordinal))
+        {
+            throw new ArgumentException(
+                "Canonical payload bytes do not match the publication fingerprint.",
+                nameof(canonicalPayload));
+        }
+
+        var entry = await dbContext.OutboundWebhookPublications.AddAsync(
+            publication,
+            cancellationToken);
+        entry.Property<byte[]>(OutboundWebhookPublicationConfiguration.CanonicalPayloadPropertyName)
+            .CurrentValue = payload;
+    }
 
     public async Task AddAsync(
         ManagedInstanceProviderResourceBinding binding,
@@ -995,6 +1141,13 @@ internal sealed class ControlPlaneRepositories(ControlPlaneDbContext dbContext) 
     Task<SupportGrant?> ISupportGrantRepository.GetByIdAsync(Guid id, CancellationToken cancellationToken) =>
         dbContext.SupportGrants.SingleOrDefaultAsync(entity => entity.Id == id, cancellationToken);
 
+    Task<SupportGrant?> ISupportGrantRepository.GetByIdNoTrackingAsync(
+        Guid id,
+        CancellationToken cancellationToken) =>
+        dbContext.SupportGrants
+            .AsNoTracking()
+            .SingleOrDefaultAsync(entity => entity.Id == id, cancellationToken);
+
     public Task<PaginatedResult<SupportGrant>> ListAsync(
         IQuerySpecification<SupportGrant> specification,
         CancellationToken cancellationToken) =>
@@ -1095,32 +1248,6 @@ internal sealed class ControlPlaneRepositories(ControlPlaneDbContext dbContext) 
                 deploymentId = await ResolveOnboardingDeploymentAsync(
                     resourceOrder,
                     cancellationToken);
-                break;
-            case "client-onboarding-callback-delivery" when resourceId is { } id:
-                var delivery = await dbContext.ClientOnboardingCallbackDeliveries
-                    .AsNoTracking()
-                    .SingleAsync(entity => entity.Id == id, cancellationToken);
-                customerAccountId = delivery.CustomerAccountId;
-                var deliveryOrder = await dbContext.ClientOnboardingOrders
-                    .AsNoTracking()
-                    .SingleAsync(
-                        entity => entity.Id == delivery.OnboardingOrderId,
-                        cancellationToken);
-                if (deliveryOrder.CustomerAccountId != delivery.CustomerAccountId)
-                {
-                    throw new InvalidOperationException(
-                        "The audit callback and onboarding customer attribution disagree.");
-                }
-
-                deploymentId = await ResolveOnboardingDeploymentAsync(
-                    deliveryOrder,
-                    cancellationToken);
-                break;
-            case "callback-subscription" when resourceId is { } id:
-                var subscription = await dbContext.CallbackSubscriptions
-                    .AsNoTracking()
-                    .SingleAsync(entity => entity.Id == id, cancellationToken);
-                customerAccountId = subscription.CustomerAccountId;
                 break;
             case "support-grant" when resourceId is { } id:
                 var grant = await dbContext.SupportGrants

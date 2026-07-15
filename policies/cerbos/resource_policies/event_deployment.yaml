@@ -1,0 +1,11 @@
+# ABOUTME: Governs read-only deployment visibility for operations and audit roles.
+# ABOUTME: Relies on owner-scoped resource loading before policy evaluation.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: "event_deployment"
+  version: "20260715_1"
+  importDerivedRoles: ["control_plane_operator_roles"]
+  rules:
+    - actions: ["read", "list"]
+      effect: EFFECT_ALLOW
+      derivedRoles: ["active_owner", "active_administrator", "active_operations_engineer", "active_auditor"]

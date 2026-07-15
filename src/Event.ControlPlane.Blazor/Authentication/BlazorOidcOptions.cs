@@ -8,6 +8,8 @@ namespace Event.ControlPlane.Blazor.Authentication;
 public sealed class BlazorOidcOptions
 {
     public const string SectionName = "BlazorOidc";
+    public const string CanonicalClientId = "islamu-event-control-plane";
+    public const string CanonicalAuthorityPath = "/realms/ISLAMU-Control-Plane-Admin";
 
     public string? Authority { get; init; }
     public string? ClientId { get; init; }
@@ -31,6 +33,25 @@ public sealed class BlazorOidcOptions
 
     public static BlazorOidcOptions FromConfiguration(IConfiguration configuration) =>
         configuration.GetSection(SectionName).Get<BlazorOidcOptions>() ?? new BlazorOidcOptions();
+
+    public void Validate()
+    {
+        if (!string.Equals(ClientId, CanonicalClientId, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                $"{SectionName}:ClientId must be {CanonicalClientId}.");
+        }
+
+        if (!Uri.TryCreate(Authority, UriKind.Absolute, out var authority)
+            || authority.AbsolutePath != CanonicalAuthorityPath
+            || ClientSecret!.Length is < 16 or > 2048
+            || !string.Equals(ClientSecret, ClientSecret.Trim(), StringComparison.Ordinal)
+            || CallbackPath != "/signin-oidc"
+            || SignedOutCallbackPath != "/signout-callback-oidc")
+        {
+            throw new InvalidOperationException($"{SectionName} configuration does not match the confidential BFF contract.");
+        }
+    }
 
     private static void AddIfBlank(ICollection<string> missing, string name, string? value)
     {

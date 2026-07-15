@@ -93,6 +93,16 @@ public static class ControlPlaneServiceDefaultsExtensions
     private static Task WriteStatusAsync(HttpContext context, HealthReport report)
     {
         context.Response.ContentType = "application/json";
-        return context.Response.WriteAsJsonAsync(new { status = report.Status.ToString() });
+        report.Entries.TryGetValue("cerbos-authorization", out HealthReportEntry cerbos);
+        string? expectedPolicyBundleVersion = cerbos.Data?.GetValueOrDefault(
+            "expectedPolicyBundleVersion") as string;
+        string? loadedPolicyBundleVersion = cerbos.Data?.GetValueOrDefault(
+            "loadedPolicyBundleVersion") as string;
+        return context.Response.WriteAsJsonAsync(new
+        {
+            status = report.Status.ToString(),
+            expectedPolicyBundleVersion,
+            loadedPolicyBundleVersion
+        });
     }
 }

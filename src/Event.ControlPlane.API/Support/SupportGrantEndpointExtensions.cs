@@ -6,6 +6,7 @@ using Event.ControlPlane.API.Authentication;
 using Event.ControlPlane.API.Infrastructure;
 using Event.ControlPlane.API.Platform;
 using Event.ControlPlane.API.Results;
+using Event.ControlPlane.Application.Authorization;
 using Event.ControlPlane.Application.Common;
 using Event.ControlPlane.Application.Features.Support;
 using Event.ControlPlane.Domain.Support;
@@ -20,6 +21,7 @@ public static class SupportGrantEndpointExtensions
     public static WebApplication MapSupportGrantEndpoints(this WebApplication app)
     {
         var group = app.MapGroup("/api/support-grants")
+            .AddEndpointFilter<ControlPlaneHalAuthorizationFilter>()
             .RequireAuthorization(ControlPlaneJwtAuthenticationExtensions.HumanOperatorPolicy)
             .WithTags("Support Grants");
 
@@ -34,7 +36,7 @@ public static class SupportGrantEndpointExtensions
                     SupportGrantResource.From(value)));
             })
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.Create)
+            .WithMutationRelation(ControlPlaneMutationRelations.Create, HttpMethods.Post)
             .WithName("CreateSupportGrant")
             .WithSummary("Creates one time-bounded managed-instance support grant")
             .Produces<SupportGrantResource>(StatusCodes.Status201Created)
@@ -105,7 +107,7 @@ public static class SupportGrantEndpointExtensions
                 return result.ToHttpResult(value => TypedResults.Ok(SupportGrantResource.From(value)));
             })
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.Revoke)
+            .WithMutationRelation(ControlPlaneMutationRelations.Revoke, HttpMethods.Post)
             .WithName("RevokeSupportGrant")
             .WithSummary("Revokes one active support grant")
             .Produces<SupportGrantResource>(StatusCodes.Status200OK)
@@ -125,7 +127,12 @@ public static class SupportGrantEndpointExtensions
         {
             ["self"] = new("/api/support-grants", "GET")
         };
-        ControlPlaneMutationRelations.Add(links, ControlPlaneMutationRelations.Create, "/api/support-grants");
+        ControlPlaneMutationRelations.Add(
+            links,
+            ControlPlaneMutationRelations.Create,
+            "/api/support-grants",
+            HttpMethods.Post,
+            "support_grant");
         return links;
     }
 }
@@ -192,7 +199,14 @@ public sealed record SupportGrantResource(
             ControlPlaneMutationRelations.Add(
                 links,
                 ControlPlaneMutationRelations.Revoke,
-                $"{root}/revoke");
+                $"{root}/revoke",
+                HttpMethods.Post,
+                "support_grant",
+                resourceFacts: new CerbosResourceFacts(
+                    grant.Id,
+                    grant.PartnerAccountId,
+                    grant.CustomerAccountId,
+                    Status: grant.Status.ToString()));
         }
 
         return new(

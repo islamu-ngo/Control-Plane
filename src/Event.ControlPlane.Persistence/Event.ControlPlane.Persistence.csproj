@@ -21,4 +21,9 @@
     <ProjectReference Include="..\Event.ControlPlane.Application\Event.ControlPlane.Application.csproj" />
     <ProjectReference Include="..\Event.ControlPlane.Domain\Event.ControlPlane.Domain.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Event.ControlPlane.Persistence.IntegrationTests" />
+    <InternalsVisibleTo Include="Event.ControlPlane.PlatformDependencies.IntegrationTests" />
+  </ItemGroup>
 </Project>

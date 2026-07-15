@@ -5,6 +5,7 @@ using Event.ControlPlane.API.Authentication;
 using Event.ControlPlane.API.Infrastructure;
 using Event.ControlPlane.API.Platform;
 using Event.ControlPlane.API.Results;
+using Event.ControlPlane.Application.Authorization;
 using Event.ControlPlane.Application.Features.Partners;
 using MediatR;
 using System.Text.Json.Serialization;
@@ -19,6 +20,7 @@ public static class PartnerEndpointExtensions
     {
         var developmentBootstrapEnabled = app.Environment.IsDevelopment();
         var group = app.MapGroup("/api/partners")
+            .AddEndpointFilter<ControlPlaneHalAuthorizationFilter>()
             .RequireAuthorization(ControlPlaneJwtAuthenticationExtensions.HumanOperatorPolicy)
             .WithTags("Partners");
 
@@ -53,7 +55,7 @@ public static class PartnerEndpointExtensions
                     return result.ToHttpResult(TypedResults.Ok);
                 })
                 .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-                .WithMutationRelation(ControlPlaneMutationRelations.Bootstrap)
+                .WithMutationRelation(ControlPlaneMutationRelations.Bootstrap, HttpMethods.Post)
                 .WithName("BootstrapPartnerAccount")
                 .WithSummary("Bootstraps a Development-only installation partner account")
                 .WithDescription(
@@ -102,7 +104,7 @@ public static class PartnerEndpointExtensions
                 return result.ToHttpResult(TypedResults.Ok);
             })
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.UpdateCapacity)
+            .WithMutationRelation(ControlPlaneMutationRelations.UpdateCapacity, HttpMethods.Post)
             .WithName("UpdateControlPlaneCapacityPolicy")
             .WithSummary("Updates finite private fleet ceilings for the active partner")
             .Produces<PartnerAccountView>(StatusCodes.Status200OK)
@@ -148,7 +150,9 @@ public sealed record PartnerAccountContextResource(
                 ControlPlaneMutationRelations.Add(
                     links,
                     ControlPlaneMutationRelations.Bootstrap,
-                    "/api/partners/bootstrap");
+                    "/api/partners/bootstrap",
+                    HttpMethods.Post,
+                    "partner_account");
             }
         }
         else
@@ -157,7 +161,11 @@ public sealed record PartnerAccountContextResource(
             ControlPlaneMutationRelations.Add(
                 links,
                 ControlPlaneMutationRelations.UpdateCapacity,
-                "/api/partners/capacity-policy");
+                "/api/partners/capacity-policy",
+                HttpMethods.Post,
+                "partner_account",
+                resourceFacts: new CerbosResourceFacts(
+                    PartnerAccountId: context.Partner.Id));
         }
         return new PartnerAccountContextResource(context.Partner, links);
     }

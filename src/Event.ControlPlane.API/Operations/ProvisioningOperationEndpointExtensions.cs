@@ -7,6 +7,7 @@ using Event.ControlPlane.API.Infrastructure;
 using Event.ControlPlane.API.Platform;
 using Event.ControlPlane.API.Results;
 using Event.ControlPlane.API.Support;
+using Event.ControlPlane.Application.Authorization;
 using Event.ControlPlane.Application.Features.Operations;
 using Event.ControlPlane.Domain.Operations;
 using Event.ControlPlane.Application.Features.Support;
@@ -20,6 +21,7 @@ public static class ProvisioningOperationEndpointExtensions
     public static WebApplication MapProvisioningOperationEndpoints(this WebApplication app)
     {
         var group = app.MapGroup("/api/operations")
+            .AddEndpointFilter<ControlPlaneHalAuthorizationFilter>()
             .RequireAuthorization(ControlPlaneJwtAuthenticationExtensions.HumanOperatorPolicy)
             .WithTags("Provisioning Operations");
 
@@ -67,7 +69,7 @@ public static class ProvisioningOperationEndpointExtensions
                     ProvisioningOperationResource.From(value)));
             })
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.Cancel)
+            .WithMutationRelation(ControlPlaneMutationRelations.Cancel, HttpMethods.Post)
             .WithName("CancelProvisioningOperation")
             .WithSummary("Cancels an operation only while its operation-specific pre-effect policy permits")
             .Produces<ProvisioningOperationResource>(StatusCodes.Status202Accepted)
@@ -132,7 +134,12 @@ public sealed record ProvisioningOperationResource(
             ControlPlaneMutationRelations.Add(
                 links,
                 ControlPlaneMutationRelations.Cancel,
-                $"/api/operations/{operation.Id}/cancel");
+                $"/api/operations/{operation.Id}/cancel",
+                HttpMethods.Post,
+                "provisioning_operation",
+                resourceFacts: new CerbosResourceFacts(
+                    operation.Id,
+                    Status: operation.Status.ToString()));
         }
 
         return new(

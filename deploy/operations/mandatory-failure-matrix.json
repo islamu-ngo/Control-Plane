@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "contract": "mandatory-v1",
+  "dependencies": {
+    "postgresql": {
+      "outage": "startup-and-worker-gates-refuse-state-mutation",
+      "recovery": "migration-gate-then-same-release-restart",
+      "failureMode": "unhealthy-no-claim",
+      "evidence": "FullAppHostGraphTests + OutboundWebhookPublicationPostgreSqlTests secret-safe"
+    },
+    "keycloak": {
+      "outage": "login-and-refresh-fail-closed",
+      "recovery": "same-process-new-login-after-provider-restart",
+      "failureMode": "no-local-login-no-token-fallback",
+      "evidence": "KeycloakSecurityContractTests provider-outage and revoked-refresh secret-safe"
+    },
+    "cerbos": {
+      "outage": "deny-no-links-503-no-cached-success",
+      "recovery": "same-process-recovery",
+      "failureMode": "unavailable-and-stale-policy-version-deny",
+      "evidence": "RealCerbosAuthorizationAssertions + AuthorizationFailureSemanticsTests secret-safe"
+    },
+    "svix": {
+      "outage": "durable-publications-queue-and-workers-stop-claiming",
+      "recovery": "same-process-recovery-with-identical-event-and-idempotency",
+      "failureMode": "lost-response-ambiguous-never-new-identity",
+      "evidence": "RealSvixAssertions + SvixMessagePublisherTests + OutboundWebhookPublicationProcessorTests secret-safe"
+    },
+    "coolify": {
+      "outage": "readiness-degraded-and-operation-worker-refuses-claims",
+      "recovery": "provider-reconciliation-before-redispatch",
+      "failureMode": "ambiguous-effect-no-blind-retry",
+      "evidence": "CrossStackHealthSemanticsTests + TenantOnboardingExecutionTests + CoolifyClientTests secret-safe"
+    },
+    "credentials": {
+      "outage": "startup-validation-or-protected-read-fails-closed",
+      "recovery": "provider-specific-rotation-and-verified-rollback",
+      "failureMode": "no-plaintext-no-secret-bearing-diagnostics",
+      "evidence": "SecretRotationTests + RegistrationBootstrapSecretStoreTests + SvixMessagePublisherTests secret-safe"
+    }
+  },
+  "prohibitedBehavior": [
+    "provider-substitution",
+    "local-decision-downgrade",
+    "cached-success",
+    "new-identity-retry",
+    "secret-bearing-log"
+  ]
+}

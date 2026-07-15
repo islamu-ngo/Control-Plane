@@ -1,0 +1,306 @@
+// ABOUTME: Verifies the sole Svix publisher preserves canonical bytes and maps bounded provider outcomes.
+// ABOUTME: Covers protected credentials, idempotent create, reconciliation, timeout ambiguity, and redaction.
+
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using Event.ControlPlane.Application.Webhooks;
+using Event.ControlPlane.Infrastructure.Webhooks;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Event.ControlPlane.Infrastructure.IntegrationTests;
+
+public sealed class SvixMessagePublisherTests
+{
+    [Test]
+    public async Task Publish_SendsRawCanonicalPayloadWithStableIdentityAndProtectedToken()
+    {
+        var handler = new RecordingHandler(_ =>
+            Task.FromResult(Json(HttpStatusCode.OK, "{\"id\":\"msg_123\"}")));
+        using TestPublisher test = Create(handler);
+        byte[] payload = Encoding.UTF8.GetBytes("{\"eventId\":\"0198abcdefabcdefabcdefabcdefabcd\",\"value\":1}");
+        var request = new SvixPublishRequest(
+            "app_partner",
+            Guid.CreateVersion7(),
+            "client_onboarding.accepted",
+            payload,
+            "event-key",
+            TimeSpan.FromHours(24));
+
+        SvixPublishResult result = await test.Publisher.PublishAsync(request, CancellationToken.None);
+
+        await Assert.That(result.Outcome).IsEqualTo(SvixPublishOutcome.Created);
+        await Assert.That(result.MessageReference).IsEqualTo("msg_123");
+        await Assert.That(handler.Requests).Count().IsEqualTo(1);
+        CapturedRequest sent = handler.Requests.Single();
+        await Assert.That(sent.Uri.AbsolutePath).IsEqualTo("/api/v1/app/app_partner/msg");
+        await Assert.That(sent.Authorization).IsEqualTo("Bearer svix_test_token_123456");
+        await Assert.That(sent.IdempotencyKey).IsEqualTo("event-key");
+        await Assert.That(sent.Body).Contains("\"eventType\":\"client_onboarding.accepted\"");
+        await Assert.That(sent.Body).Contains($"\"eventId\":\"{request.EventId:D}\"");
+        await Assert.That(sent.Body).Contains("\"payloadRetentionPeriod\":1");
+        await Assert.That(sent.Body).Contains("\"rawPayload\":\"{\\u0022eventId\\u0022");
+        byte[] ciphertext = await File.ReadAllBytesAsync(test.CredentialPath);
+        await Assert.That(Encoding.UTF8.GetString(ciphertext)).DoesNotContain("svix_test_token_123456");
+    }
+
+    [Test]
+    public async Task Publish_MapsExplicitAndAmbiguousFailuresWithoutLeakingProviderBodies()
+    {
+        var responses = new Queue<Func<HttpRequestMessage, Task<HttpResponseMessage>>>(
+        [
+            _ => Task.FromResult(Json(HttpStatusCode.Conflict, "{\"detail\":\"exists\"}")),
+            _ => Task.FromResult(Json(HttpStatusCode.BadRequest, "{\"detail\":\"secret-provider-body\"}")),
+            _ => Task.FromResult(Json(HttpStatusCode.ServiceUnavailable, "{}")),
+            async _ =>
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan);
+                return Json(HttpStatusCode.OK, "{}");
+            }
+        ]);
+        var handler = new RecordingHandler(request => responses.Dequeue()(request));
+        using TestPublisher test = Create(handler, TimeSpan.FromMilliseconds(20));
+        SvixPublishRequest request = Request();
+
+        SvixPublishResult existing = await test.Publisher.PublishAsync(request, CancellationToken.None);
+        SvixPublishResult permanent = await test.Publisher.PublishAsync(request, CancellationToken.None);
+        SvixPublishResult unavailable = await test.Publisher.PublishAsync(request, CancellationToken.None);
+        SvixPublishResult ambiguous = await test.Publisher.PublishAsync(request, CancellationToken.None);
+
+        await Assert.That(existing.Outcome).IsEqualTo(SvixPublishOutcome.AlreadyCreated);
+        await Assert.That(permanent.Outcome).IsEqualTo(SvixPublishOutcome.PermanentFailure);
+        await Assert.That(permanent.FailureCode).IsEqualTo("svix_request_rejected");
+        await Assert.That(permanent.ToString()).DoesNotContain("secret-provider-body");
+        await Assert.That(unavailable.Outcome).IsEqualTo(SvixPublishOutcome.Unavailable);
+        await Assert.That(ambiguous.Outcome).IsEqualTo(SvixPublishOutcome.Ambiguous);
+    }
+
+    [Test]
+    public async Task Reconcile_UsesEventIdentityAndMapsFoundAbsentAndUnavailable()
+    {
+        var responses = new Queue<HttpResponseMessage>(
+        [
+            Json(HttpStatusCode.OK, "{\"id\":\"msg_found\"}"),
+            Json(HttpStatusCode.NotFound, "{}"),
+            Json(HttpStatusCode.TooManyRequests, "{}")
+        ]);
+        var handler = new RecordingHandler(_ => Task.FromResult(responses.Dequeue()));
+        using TestPublisher test = Create(handler);
+        var request = new SvixReconcileRequest("app_partner", Guid.CreateVersion7());
+
+        SvixReconciliationResult found = await test.Publisher.ReconcileAsync(request, CancellationToken.None);
+        SvixReconciliationResult absent = await test.Publisher.ReconcileAsync(request, CancellationToken.None);
+        SvixReconciliationResult unavailable = await test.Publisher.ReconcileAsync(request, CancellationToken.None);
+
+        await Assert.That(found.Outcome).IsEqualTo(SvixReconciliationOutcome.Found);
+        await Assert.That(found.MessageReference).IsEqualTo("msg_found");
+        await Assert.That(absent.Outcome).IsEqualTo(SvixReconciliationOutcome.NotFound);
+        await Assert.That(unavailable.Outcome).IsEqualTo(SvixReconciliationOutcome.Unavailable);
+        await Assert.That(handler.Requests.All(item => item.Uri.AbsolutePath.EndsWith($"/{request.EventId:D}", StringComparison.Ordinal))).IsTrue();
+    }
+
+    [Test]
+    public async Task ApplicationAndPortal_UseStableOwnerMappingAndScopedShortLivedAccess()
+    {
+        var responses = new Queue<HttpResponseMessage>(
+        [
+            Json(HttpStatusCode.OK, "{\"id\":\"app_partner\"}"),
+            Json(HttpStatusCode.OK, "{\"url\":\"https://app.svix.com/login#token\"}")
+        ]);
+        var handler = new RecordingHandler(_ => Task.FromResult(responses.Dequeue()));
+        using TestPublisher test = Create(handler);
+        Guid partnerId = Guid.CreateVersion7();
+
+        SvixApplicationResult application = await test.Publisher.EnsureApplicationAsync(
+            new SvixEnsureApplicationRequest(
+                partnerId,
+                $"partner-{partnerId:N}",
+                $"Partner {partnerId:D}",
+                partnerId.ToString("D")),
+            CancellationToken.None);
+        SvixPortalAccessResult portal = await test.Publisher.CreatePortalAccessAsync(
+            new SvixPortalAccessRequest(
+                application.ApplicationReference!,
+                TimeSpan.FromMinutes(15),
+                ["ViewBase", "ManageEndpoint", "ManageEndpointSecret"]),
+            CancellationToken.None);
+
+        await Assert.That(application.Outcome).IsEqualTo(SvixApplicationOutcome.Ready);
+        await Assert.That(portal.Outcome).IsEqualTo(SvixPortalAccessOutcome.Created);
+        await Assert.That(handler.Requests[0].Uri.AbsolutePath).IsEqualTo("/api/v1/app/");
+        await Assert.That(handler.Requests[0].IdempotencyKey).IsEqualTo(partnerId.ToString("D"));
+        await Assert.That(handler.Requests[0].Body).Contains($"\"uid\":\"partner-{partnerId:N}\"");
+        await Assert.That(handler.Requests[1].Uri.AbsolutePath)
+            .IsEqualTo("/api/v1/auth/app-portal-access/app_partner/");
+        await Assert.That(handler.Requests[1].Body).Contains("\"expiry\":900");
+        await Assert.That(handler.Requests[1].Body).Contains("\"ManageEndpointSecret\"");
+        await Assert.That(handler.Requests.All(request => request.Authorization == "Bearer svix_test_token_123456")).IsTrue();
+    }
+
+    [Test]
+    public async Task ProtectedToken_ReconcilesDeploymentRotationAndSupportsRollback()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"control-plane-svix-rotation-{Guid.CreateVersion7():N}");
+        var keyDirectory = Directory.CreateDirectory(Path.Combine(root, "keys"));
+        var credentialDirectory = Directory.CreateDirectory(Path.Combine(root, "credentials"));
+        IDataProtectionProvider provider = DataProtectionProvider.Create(keyDirectory);
+        try
+        {
+            var original = new ProtectedSvixAuthTokenStore(
+                provider,
+                credentialDirectory,
+                "svix_original_token_123456");
+            string originalValue = await original.UseAsync(
+                (token, _) => Task.FromResult(token.ToString()),
+                CancellationToken.None);
+
+            var replacement = new ProtectedSvixAuthTokenStore(
+                provider,
+                credentialDirectory,
+                "svix_replacement_token_654321");
+            string replacementValue = await replacement.UseAsync(
+                (token, _) => Task.FromResult(token.ToString()),
+                CancellationToken.None);
+
+            var rollback = new ProtectedSvixAuthTokenStore(
+                provider,
+                credentialDirectory,
+                "svix_original_token_123456");
+            string rollbackValue = await rollback.UseAsync(
+                (token, _) => Task.FromResult(token.ToString()),
+                CancellationToken.None);
+
+            await Assert.That(originalValue).IsEqualTo("svix_original_token_123456");
+            await Assert.That(replacementValue).IsEqualTo("svix_replacement_token_654321");
+            await Assert.That(rollbackValue).IsEqualTo("svix_original_token_123456");
+            string ciphertext = Encoding.UTF8.GetString(
+                await File.ReadAllBytesAsync(Path.Combine(credentialDirectory.FullName, "svix-auth.credential")));
+            await Assert.That(ciphertext).DoesNotContain("svix_original_token_123456");
+            await Assert.That(ciphertext).DoesNotContain("svix_replacement_token_654321");
+
+            var invalid = new ProtectedSvixAuthTokenStore(provider, credentialDirectory, "short");
+            await Assert.That(async () => await invalid.UseAsync(
+                    (token, _) => Task.FromResult(token.Length),
+                    CancellationToken.None))
+                .Throws<InvalidOperationException>();
+            string preservedValue = await rollback.UseAsync(
+                (token, _) => Task.FromResult(token.ToString()),
+                CancellationToken.None);
+            await Assert.That(preservedValue).IsEqualTo("svix_original_token_123456");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task ProtectedToken_CorruptionFailsClosedWithoutReplacingCiphertext()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"control-plane-svix-corrupt-{Guid.CreateVersion7():N}");
+        var keyDirectory = Directory.CreateDirectory(Path.Combine(root, "keys"));
+        var credentialDirectory = Directory.CreateDirectory(Path.Combine(root, "credentials"));
+        string credentialPath = Path.Combine(credentialDirectory.FullName, "svix-auth.credential");
+        try
+        {
+            IDataProtectionProvider provider = DataProtectionProvider.Create(keyDirectory);
+            var initialized = new ProtectedSvixAuthTokenStore(
+                provider,
+                credentialDirectory,
+                "svix_original_token_123456");
+            _ = await initialized.UseAsync((token, _) => Task.FromResult(token.Length), CancellationToken.None);
+            byte[] corrupted = Encoding.UTF8.GetBytes("corrupted-protected-credential");
+            await File.WriteAllBytesAsync(credentialPath, corrupted);
+
+            var reopened = new ProtectedSvixAuthTokenStore(
+                provider,
+                credentialDirectory,
+                "svix_original_token_123456");
+            await Assert.That(async () => await reopened.UseAsync(
+                    (token, _) => Task.FromResult(token.Length),
+                    CancellationToken.None))
+                .Throws<CryptographicException>();
+            await Assert.That(await File.ReadAllBytesAsync(credentialPath)).IsEquivalentTo(corrupted);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static TestPublisher Create(
+        HttpMessageHandler handler,
+        TimeSpan? timeout = null)
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"control-plane-svix-{Guid.CreateVersion7():N}");
+        var keyDirectory = Directory.CreateDirectory(Path.Combine(root, "keys"));
+        var credentialDirectory = Directory.CreateDirectory(Path.Combine(root, "credentials"));
+        var store = new ProtectedSvixAuthTokenStore(
+            DataProtectionProvider.Create(keyDirectory),
+            credentialDirectory,
+            "svix_test_token_123456");
+        var options = new SvixOptions
+        {
+            Endpoint = "https://api.svix.test",
+            RequestTimeout = timeout ?? TimeSpan.FromSeconds(1),
+            MaximumResponseBytes = 4_096
+        };
+        var publisher = new SvixMessagePublisher(
+            new HttpClient(handler) { BaseAddress = new Uri(options.Endpoint) },
+            store,
+            options,
+            NullLogger<SvixMessagePublisher>.Instance);
+        return new TestPublisher(publisher, root, Path.Combine(credentialDirectory.FullName, "svix-auth.credential"));
+    }
+
+    private static SvixPublishRequest Request() => new(
+        "app_partner",
+        Guid.CreateVersion7(),
+        "client_onboarding.accepted",
+        "{}"u8.ToArray(),
+        Guid.CreateVersion7().ToString("D"),
+        TimeSpan.FromHours(24));
+
+    private static HttpResponseMessage Json(HttpStatusCode status, string body) => new(status)
+    {
+        Content = new StringContent(body, Encoding.UTF8, "application/json")
+    };
+
+    private sealed record CapturedRequest(
+        Uri Uri,
+        string? Authorization,
+        string? IdempotencyKey,
+        string Body);
+
+    private sealed class RecordingHandler(
+        Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler
+    {
+        public List<CapturedRequest> Requests { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            string body = request.Content is null
+                ? string.Empty
+                : await request.Content.ReadAsStringAsync(cancellationToken);
+            Requests.Add(new CapturedRequest(
+                request.RequestUri!,
+                request.Headers.Authorization?.ToString(),
+                request.Headers.TryGetValues("Idempotency-Key", out IEnumerable<string>? values)
+                    ? values.Single()
+                    : null,
+                body));
+            return await respond(request).WaitAsync(cancellationToken);
+        }
+    }
+
+    private sealed record TestPublisher(
+        SvixMessagePublisher Publisher,
+        string Root,
+        string CredentialPath) : IDisposable
+    {
+        public void Dispose() => Directory.Delete(Root, recursive: true);
+    }
+}

@@ -1,0 +1,21 @@
+# ABOUTME: Configures the private Cerbos PDP to load one immutable versioned disk bundle.
+# ABOUTME: Disables policy watching and runtime administration so releases own activation and rollback.
+server:
+  httpListenAddr: ":3592"
+  grpcListenAddr: ":3593"
+  adminAPI:
+    enabled: false
+  cors:
+    disabled: true
+
+engine:
+  defaultPolicyVersion: "20260715_1"
+
+storage:
+  driver: disk
+  disk:
+    directory: /policies
+    watchForChanges: false
+
+telemetry:
+  disabled: true

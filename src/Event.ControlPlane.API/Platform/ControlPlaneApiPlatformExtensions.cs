@@ -4,6 +4,7 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Event.ControlPlane.API.Infrastructure;
 using Event.ControlPlane.Application.Abstractions;
 using System.Threading.RateLimiting;
 using Event.ControlPlane.API.ProblemDetails;
@@ -36,7 +37,9 @@ public static class ControlPlaneApiPlatformExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.AddControllers();
+        services.AddControllers()
+            .AddMvcOptions(options =>
+                options.Filters.Add<ControlPlaneHalAuthorizationMvcFilter>());
         services.AddControlPlaneApiVersioning();
         services.Configure<HostOptions>(options =>
             options.ShutdownTimeout = TimeSpan.FromMinutes(2));

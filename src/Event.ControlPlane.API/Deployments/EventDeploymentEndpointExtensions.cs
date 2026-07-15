@@ -7,6 +7,7 @@ using Event.ControlPlane.API.Infrastructure;
 using Event.ControlPlane.API.Platform;
 using Event.ControlPlane.API.Results;
 using Event.ControlPlane.API.Operations;
+using Event.ControlPlane.Application.Authorization;
 using Event.ControlPlane.Application.Common;
 using Event.ControlPlane.Application.Features.Deployments;
 using Event.ControlPlane.Application.Features.Fleet;
@@ -22,6 +23,7 @@ public static class EventDeploymentEndpointExtensions
     public static WebApplication MapEventDeploymentEndpoints(this WebApplication app)
     {
         var group = app.MapGroup("/api/event-deployments")
+            .AddEndpointFilter<ControlPlaneHalAuthorizationFilter>()
             .RequireAuthorization(ControlPlaneJwtAuthenticationExtensions.HumanOperatorPolicy)
             .WithTags("Event Deployments");
 
@@ -69,7 +71,7 @@ public static class EventDeploymentEndpointExtensions
                     EventDeploymentPreviewResource.From(value)));
             })
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.CreatePreview)
+            .WithMutationRelation(ControlPlaneMutationRelations.CreatePreview, HttpMethods.Post)
             .WithName("CreateEventDeploymentPreview")
             .WithSummary("Creates an Event deployment draft and deterministic preview")
             .Produces<EventDeploymentPreviewResource>(StatusCodes.Status201Created)
@@ -97,7 +99,7 @@ public static class EventDeploymentEndpointExtensions
                     EventDeploymentPreviewResource.From(value)));
             })
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.Preview)
+            .WithMutationRelation(ControlPlaneMutationRelations.Preview, HttpMethods.Post)
             .WithName("UpdateEventDeploymentPreview")
             .WithSummary("Creates a new deterministic preview revision for an Event deployment")
             .Produces<EventDeploymentPreviewResource>(StatusCodes.Status200OK)
@@ -126,7 +128,7 @@ public static class EventDeploymentEndpointExtensions
                     EventDeploymentRevisionResource.From(value)));
             })
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.Approve)
+            .WithMutationRelation(ControlPlaneMutationRelations.Approve, HttpMethods.Post)
             .WithName("ApproveEventDeploymentRevision")
             .WithSummary("Approves the current unblocked Event deployment preview revision")
             .Produces<EventDeploymentRevisionResource>(StatusCodes.Status200OK)
@@ -157,7 +159,7 @@ public static class EventDeploymentEndpointExtensions
                     ProvisioningOperationResource.From(value)));
             })
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.Provision)
+            .WithMutationRelation(ControlPlaneMutationRelations.Provision, HttpMethods.Post)
             .WithName("ProvisionEventDeploymentRevision")
             .WithSummary("Schedules the current exact approved deployment revision")
             .Produces<ProvisioningOperationResource>(StatusCodes.Status202Accepted)
@@ -237,7 +239,9 @@ public static class EventDeploymentEndpointExtensions
         ControlPlaneMutationRelations.Add(
             links,
             ControlPlaneMutationRelations.CreatePreview,
-            "/api/event-deployments/preview");
+            "/api/event-deployments/preview",
+            HttpMethods.Post,
+            "event_deployment_preview");
         return links;
     }
 }
@@ -372,7 +376,13 @@ public sealed record EventDeploymentResource(
             ControlPlaneMutationRelations.Add(
                 links,
                 ControlPlaneMutationRelations.Preview,
-                $"/api/event-deployments/{deployment.Id}/preview");
+                $"/api/event-deployments/{deployment.Id}/preview",
+                HttpMethods.Post,
+                "event_deployment_preview",
+                resourceFacts: new CerbosResourceFacts(
+                    deployment.Id,
+                    CustomerAccountId: deployment.CustomerAccountId,
+                    Status: deployment.Status.ToString()));
         }
 
         return new(
@@ -416,7 +426,12 @@ public sealed record EventDeploymentRevisionResource(
             ControlPlaneMutationRelations.Add(
                 links,
                 ControlPlaneMutationRelations.Approve,
-                $"/api/event-deployments/{revision.DeploymentId}/revisions/{revision.Revision}/approve");
+                $"/api/event-deployments/{revision.DeploymentId}/revisions/{revision.Revision}/approve",
+                HttpMethods.Post,
+                "event_deployment_revision",
+                resourceFacts: new CerbosResourceFacts(
+                    revision.Id,
+                    Status: revision.Status.ToString()));
         }
         else if (revision.Status == EventDeploymentRevisionStatus.Approved
                  && revision.CanProvision)
@@ -424,7 +439,12 @@ public sealed record EventDeploymentRevisionResource(
             ControlPlaneMutationRelations.Add(
                 links,
                 ControlPlaneMutationRelations.Provision,
-                $"/api/event-deployments/{revision.DeploymentId}/revisions/{revision.Revision}/provision");
+                $"/api/event-deployments/{revision.DeploymentId}/revisions/{revision.Revision}/provision",
+                HttpMethods.Post,
+                "event_deployment_revision",
+                resourceFacts: new CerbosResourceFacts(
+                    revision.Id,
+                    Status: revision.Status.ToString()));
         }
 
         return new(

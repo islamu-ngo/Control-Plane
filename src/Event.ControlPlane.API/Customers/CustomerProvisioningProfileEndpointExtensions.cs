@@ -6,6 +6,7 @@ using Event.ControlPlane.API.Authentication;
 using Event.ControlPlane.API.Infrastructure;
 using Event.ControlPlane.API.Platform;
 using Event.ControlPlane.API.Results;
+using Event.ControlPlane.Application.Authorization;
 using Event.ControlPlane.Application.Features.Customers;
 using Event.ControlPlane.Domain.Deployments;
 using Event.ControlPlane.Domain.Onboarding;
@@ -18,6 +19,7 @@ public static class CustomerProvisioningProfileEndpointExtensions
     public static WebApplication MapCustomerProvisioningProfileEndpoints(this WebApplication app)
     {
         var group = app.MapGroup("/api/customers/{customerAccountId:guid}/provisioning-profiles")
+            .AddEndpointFilter<ControlPlaneHalAuthorizationFilter>()
             .RequireAuthorization(ControlPlaneJwtAuthenticationExtensions.HumanOperatorPolicy)
             .WithTags("Customer Provisioning Profiles");
 
@@ -37,7 +39,7 @@ public static class CustomerProvisioningProfileEndpointExtensions
                     CustomerProvisioningProfileRevisionResource.From(value)));
             })
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.Create)
+            .WithMutationRelation(ControlPlaneMutationRelations.Create, HttpMethods.Post)
             .WithName("CreateCustomerProvisioningProfile")
             .WithSummary("Creates the first immutable customer provisioning profile revision")
             .Produces<CustomerProvisioningProfileRevisionResource>(StatusCodes.Status201Created)
@@ -111,7 +113,7 @@ public static class CustomerProvisioningProfileEndpointExtensions
                     CustomerProvisioningProfileRevisionResource.From(value)));
             })
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.Clone)
+            .WithMutationRelation(ControlPlaneMutationRelations.Clone, HttpMethods.Post)
             .WithName("CloneCustomerProvisioningProfile")
             .WithSummary("Creates a new immutable revision from an exact source hash")
             .Produces<CustomerProvisioningProfileRevisionResource>(StatusCodes.Status201Created)
@@ -140,7 +142,7 @@ public static class CustomerProvisioningProfileEndpointExtensions
                     CustomerProvisioningProfileRevisionResource.From(value)));
             })
             .RequireRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)
-            .WithMutationRelation(ControlPlaneMutationRelations.Approve)
+            .WithMutationRelation(ControlPlaneMutationRelations.Approve, HttpMethods.Post)
             .WithName("ApproveCustomerProvisioningProfile")
             .WithSummary("Approves the exact hash of an immutable customer profile revision")
             .Produces<CustomerProvisioningProfileRevisionResource>(StatusCodes.Status200OK)
@@ -330,7 +332,13 @@ public sealed record CustomerProvisioningProfileRevisionCollectionResource(
         };
         if (revisions.Count == 0)
         {
-            ControlPlaneMutationRelations.Add(links, ControlPlaneMutationRelations.Create, root);
+            ControlPlaneMutationRelations.Add(
+                links,
+                ControlPlaneMutationRelations.Create,
+                root,
+                HttpMethods.Post,
+                "customer_provisioning_profile_revision",
+                resourceFacts: new CerbosResourceFacts(CustomerAccountId: customerAccountId));
         }
 
         return new(
@@ -366,14 +374,26 @@ public sealed record CustomerProvisioningProfileRevisionResource(
         ControlPlaneMutationRelations.Add(
             links,
             ControlPlaneMutationRelations.Clone,
-            $"{root}/{revision.Revision}/clone");
+            $"{root}/{revision.Revision}/clone",
+            HttpMethods.Post,
+            "customer_provisioning_profile_revision",
+            resourceFacts: new CerbosResourceFacts(
+                revision.Id,
+                CustomerAccountId: revision.CustomerAccountId,
+                Status: revision.Status.ToString()));
         if (revision.Status == CustomerProvisioningProfileRevisionStatus.Draft
             && revision.Profile.SchemaVersion == CustomerProvisioningProfile.CurrentSchemaVersion)
         {
             ControlPlaneMutationRelations.Add(
                 links,
                 ControlPlaneMutationRelations.Approve,
-                $"{root}/{revision.Revision}/approve");
+                $"{root}/{revision.Revision}/approve",
+                HttpMethods.Post,
+                "customer_provisioning_profile_revision",
+                resourceFacts: new CerbosResourceFacts(
+                    revision.Id,
+                    CustomerAccountId: revision.CustomerAccountId,
+                    Status: revision.Status.ToString()));
         }
 
         return new(

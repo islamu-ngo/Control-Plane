@@ -1,0 +1,13 @@
+# ABOUTME: Governs one-time managed-instance registration challenge completion.
+# ABOUTME: Requires the explicit registration-challenge principal classification.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: "managed_instance_registration"
+  version: "20260715_1"
+  rules:
+    - actions: ["complete_registration"]
+      effect: EFFECT_ALLOW
+      roles: ["RegistrationChallenge"]
+      condition:
+        match:
+          expr: request.principal.attr.authenticated == true && has(request.principal.attr.subject)

@@ -1,0 +1,443 @@
+# ABOUTME: Proves positive and negative Control Plane policy decisions across all authority classes.
+# ABOUTME: Covers lifecycle, cross-owner, disabled, support-grant, partner, registration, and bootstrap denial.
+name: ControlPlanePrivateAuthorization
+options:
+  defaultPolicyVersion: "20260715_1"
+principals:
+  owner:
+    id: owner-subject
+    roles: ["Owner"]
+    attr:
+      authenticated: true
+      operator_status: active
+      scopes: ["control-plane.operator"]
+  administrator:
+    id: administrator-subject
+    roles: ["Administrator"]
+    attr:
+      authenticated: true
+      operator_status: active
+      scopes: ["control-plane.operator"]
+  operations:
+    id: operations-subject
+    roles: ["OperationsEngineer"]
+    attr:
+      authenticated: true
+      operator_status: active
+      scopes: ["control-plane.operator"]
+  auditor:
+    id: auditor-subject
+    roles: ["Auditor"]
+    attr:
+      authenticated: true
+      operator_status: active
+      scopes: ["control-plane.operator"]
+  disabled_owner:
+    id: disabled-owner-subject
+    roles: ["Owner"]
+    attr:
+      authenticated: true
+      operator_status: disabled
+      scopes: ["control-plane.operator"]
+  support_active:
+    id: support-active-subject
+    roles: ["SupportEngineer"]
+    attr:
+      authenticated: true
+      operator_status: active
+      partner_account_id: 018f0000-0000-7000-8000-000000000001
+      support_grant_id: 018f0000-0000-7000-8000-000000000010
+      scopes: ["control-plane.operator"]
+  support_expired:
+    id: support-expired-subject
+    roles: ["SupportEngineer"]
+    attr:
+      authenticated: true
+      operator_status: active
+      partner_account_id: 018f0000-0000-7000-8000-000000000001
+      scopes: ["control-plane.operator"]
+  support_revoked:
+    id: support-revoked-subject
+    roles: ["SupportEngineer"]
+    attr:
+      authenticated: true
+      operator_status: active
+      partner_account_id: 018f0000-0000-7000-8000-000000000001
+      scopes: ["control-plane.operator"]
+  partner:
+    id: partner-client
+    roles: ["PartnerMachine"]
+    attr:
+      authenticated: true
+      partner_account_id: 018f0000-0000-7000-8000-000000000001
+      scopes: ["control-plane.onboarding.create", "control-plane.onboarding.read", "control-plane.onboarding.cancel", "control-plane.customers.create"]
+  partner_without_scope:
+    id: partner-client-limited
+    roles: ["PartnerMachine"]
+    attr:
+      authenticated: true
+      partner_account_id: 018f0000-0000-7000-8000-000000000001
+      scopes: ["control-plane.onboarding.read"]
+  enrollment:
+    id: pending-subject
+    roles: ["OperatorEnrollment"]
+    attr:
+      authenticated: true
+      operator_status: pending
+      scopes: ["control-plane.operator"]
+  registration:
+    id: registration-challenge
+    roles: ["RegistrationChallenge"]
+    attr:
+      authenticated: true
+      subject: registration-challenge
+  bootstrap:
+    id: bootstrap-subject
+    roles: ["BootstrapHuman"]
+    attr:
+      authenticated: true
+      operator_status: pending
+      scopes: ["control-plane.operator"]
+resources:
+  operator_pending:
+    id: 018f0000-0000-7000-8000-000000000020
+    kind: operator_account
+    attr:
+      resource_id: 018f0000-0000-7000-8000-000000000020
+      status: pending
+  operator_active:
+    id: 018f0000-0000-7000-8000-000000000021
+    kind: operator_account
+    attr:
+      resource_id: 018f0000-0000-7000-8000-000000000021
+      status: active
+  deployment:
+    id: 018f0000-0000-7000-8000-000000000030
+    kind: event_deployment_revision
+    attr:
+      resource_id: 018f0000-0000-7000-8000-000000000030
+      partner_account_id: 018f0000-0000-7000-8000-000000000001
+      customer_account_id: 018f0000-0000-7000-8000-000000000002
+      workspace_id: workspace-one
+      status: approved
+  managed_instance:
+    id: 018f0000-0000-7000-8000-000000000040
+    kind: managed_event_instance
+    attr:
+      resource_id: 018f0000-0000-7000-8000-000000000040
+      partner_account_id: 018f0000-0000-7000-8000-000000000001
+      customer_account_id: 018f0000-0000-7000-8000-000000000002
+      workspace_id: workspace-one
+      status: active
+  other_partner_instance:
+    id: 018f0000-0000-7000-8000-000000000041
+    kind: managed_event_instance
+    attr:
+      resource_id: 018f0000-0000-7000-8000-000000000041
+      partner_account_id: 018f0000-0000-7000-8000-000000000099
+      customer_account_id: 018f0000-0000-7000-8000-000000000098
+      workspace_id: workspace-other
+      status: active
+  active_support_grant:
+    id: 018f0000-0000-7000-8000-000000000010
+    kind: support_grant
+    attr:
+      resource_id: 018f0000-0000-7000-8000-000000000010
+      partner_account_id: 018f0000-0000-7000-8000-000000000001
+      customer_account_id: 018f0000-0000-7000-8000-000000000002
+      workspace_id: workspace-one
+      status: active
+  revoked_support_grant:
+    id: 018f0000-0000-7000-8000-000000000011
+    kind: support_grant
+    attr:
+      resource_id: 018f0000-0000-7000-8000-000000000011
+      partner_account_id: 018f0000-0000-7000-8000-000000000001
+      customer_account_id: 018f0000-0000-7000-8000-000000000002
+      workspace_id: workspace-one
+      status: revoked
+  partner_customer:
+    id: 018f0000-0000-7000-8000-000000000002
+    kind: partner_customer_account
+    attr:
+      partner_account_id: 018f0000-0000-7000-8000-000000000001
+      customer_account_id: 018f0000-0000-7000-8000-000000000002
+  other_partner_customer:
+    id: 018f0000-0000-7000-8000-000000000098
+    kind: partner_customer_account
+    attr:
+      partner_account_id: 018f0000-0000-7000-8000-000000000099
+      customer_account_id: 018f0000-0000-7000-8000-000000000098
+  registration_target:
+    id: 018f0000-0000-7000-8000-000000000050
+    kind: managed_instance_registration
+    attr:
+      resource_id: 018f0000-0000-7000-8000-000000000050
+  initialization_open:
+    id: control_plane_initialization
+    kind: control_plane_initialization
+    attr:
+      status: open
+  initialization_closed:
+    id: control_plane_initialization
+    kind: control_plane_initialization
+    attr:
+      status: closed
+tests:
+  - name: Operator lifecycle and Owner administration
+    input:
+      principals: ["owner", "administrator", "disabled_owner", "enrollment"]
+      resources: ["operator_pending", "operator_active"]
+      actions: ["read_self", "activate", "enable", "disable", "grant_role", "revoke_role"]
+    expected:
+      - principal: owner
+        resource: operator_pending
+        actions:
+          read_self: EFFECT_DENY
+          activate: EFFECT_ALLOW
+          enable: EFFECT_DENY
+          disable: EFFECT_DENY
+          grant_role: EFFECT_DENY
+          revoke_role: EFFECT_DENY
+      - principal: owner
+        resource: operator_active
+        actions:
+          read_self: EFFECT_DENY
+          activate: EFFECT_DENY
+          enable: EFFECT_DENY
+          disable: EFFECT_ALLOW
+          grant_role: EFFECT_ALLOW
+          revoke_role: EFFECT_ALLOW
+      - principal: administrator
+        resource: operator_pending
+        actions:
+          read_self: EFFECT_DENY
+          activate: EFFECT_DENY
+          enable: EFFECT_DENY
+          disable: EFFECT_DENY
+          grant_role: EFFECT_DENY
+          revoke_role: EFFECT_DENY
+      - principal: disabled_owner
+        resource: operator_active
+        actions:
+          read_self: EFFECT_DENY
+          activate: EFFECT_DENY
+          enable: EFFECT_DENY
+          disable: EFFECT_DENY
+          grant_role: EFFECT_DENY
+          revoke_role: EFFECT_DENY
+      - principal: enrollment
+        resource: operator_pending
+        actions:
+          read_self: EFFECT_ALLOW
+          activate: EFFECT_DENY
+          enable: EFFECT_DENY
+          disable: EFFECT_DENY
+          grant_role: EFFECT_DENY
+          revoke_role: EFFECT_DENY
+      - principal: enrollment
+        resource: operator_active
+        actions:
+          read_self: EFFECT_ALLOW
+          activate: EFFECT_DENY
+          enable: EFFECT_DENY
+          disable: EFFECT_DENY
+          grant_role: EFFECT_DENY
+          revoke_role: EFFECT_DENY
+  - name: Fixed human roles remain bounded
+    input:
+      principals: ["owner", "administrator", "operations", "auditor", "disabled_owner"]
+      resources: ["deployment", "managed_instance"]
+      actions: ["read", "approve", "provision", "refresh_status", "restart", "issue_registration_challenge"]
+    expected:
+      - principal: owner
+        resource: deployment
+        actions:
+          read: EFFECT_ALLOW
+          approve: EFFECT_ALLOW
+          provision: EFFECT_ALLOW
+          refresh_status: EFFECT_DENY
+          restart: EFFECT_DENY
+          issue_registration_challenge: EFFECT_DENY
+      - principal: owner
+        resource: managed_instance
+        actions:
+          read: EFFECT_ALLOW
+          approve: EFFECT_DENY
+          provision: EFFECT_DENY
+          refresh_status: EFFECT_ALLOW
+          restart: EFFECT_ALLOW
+          issue_registration_challenge: EFFECT_ALLOW
+      - principal: administrator
+        resource: deployment
+        actions:
+          read: EFFECT_ALLOW
+          approve: EFFECT_ALLOW
+          provision: EFFECT_ALLOW
+          refresh_status: EFFECT_DENY
+          restart: EFFECT_DENY
+          issue_registration_challenge: EFFECT_DENY
+      - principal: operations
+        resource: deployment
+        actions:
+          read: EFFECT_ALLOW
+          approve: EFFECT_ALLOW
+          provision: EFFECT_ALLOW
+          refresh_status: EFFECT_DENY
+          restart: EFFECT_DENY
+          issue_registration_challenge: EFFECT_DENY
+      - principal: auditor
+        resource: deployment
+        actions:
+          read: EFFECT_ALLOW
+          approve: EFFECT_DENY
+          provision: EFFECT_DENY
+          refresh_status: EFFECT_DENY
+          restart: EFFECT_DENY
+          issue_registration_challenge: EFFECT_DENY
+      - principal: auditor
+        resource: managed_instance
+        actions:
+          read: EFFECT_ALLOW
+          approve: EFFECT_DENY
+          provision: EFFECT_DENY
+          refresh_status: EFFECT_DENY
+          restart: EFFECT_DENY
+          issue_registration_challenge: EFFECT_DENY
+      - principal: operations
+        resource: managed_instance
+        actions:
+          read: EFFECT_ALLOW
+          approve: EFFECT_DENY
+          provision: EFFECT_DENY
+          refresh_status: EFFECT_ALLOW
+          restart: EFFECT_ALLOW
+          issue_registration_challenge: EFFECT_DENY
+      - principal: administrator
+        resource: managed_instance
+        actions:
+          read: EFFECT_ALLOW
+          approve: EFFECT_DENY
+          provision: EFFECT_DENY
+          refresh_status: EFFECT_ALLOW
+          restart: EFFECT_ALLOW
+          issue_registration_challenge: EFFECT_ALLOW
+      - principal: disabled_owner
+        resource: managed_instance
+        actions:
+          read: EFFECT_DENY
+          approve: EFFECT_DENY
+          provision: EFFECT_DENY
+          refresh_status: EFFECT_DENY
+          restart: EFFECT_DENY
+          issue_registration_challenge: EFFECT_DENY
+  - name: Support grants require active projection and exact owner
+    input:
+      principals: ["support_active", "support_expired", "support_revoked"]
+      resources: ["managed_instance", "other_partner_instance", "active_support_grant", "revoked_support_grant"]
+      actions: ["read", "refresh_status", "restart", "use_instance_action", "use_operation_read"]
+    expected:
+      - principal: support_active
+        resource: managed_instance
+        actions:
+          read: EFFECT_ALLOW
+          refresh_status: EFFECT_ALLOW
+          restart: EFFECT_DENY
+          use_instance_action: EFFECT_DENY
+          use_operation_read: EFFECT_DENY
+      - principal: support_active
+        resource: other_partner_instance
+        actions:
+          read: EFFECT_DENY
+          refresh_status: EFFECT_DENY
+          restart: EFFECT_DENY
+          use_instance_action: EFFECT_DENY
+          use_operation_read: EFFECT_DENY
+      - principal: support_active
+        resource: active_support_grant
+        actions:
+          read: EFFECT_DENY
+          refresh_status: EFFECT_DENY
+          restart: EFFECT_DENY
+          use_instance_action: EFFECT_ALLOW
+          use_operation_read: EFFECT_ALLOW
+      - principal: support_active
+        resource: revoked_support_grant
+        actions:
+          read: EFFECT_DENY
+          refresh_status: EFFECT_DENY
+          restart: EFFECT_DENY
+          use_instance_action: EFFECT_DENY
+          use_operation_read: EFFECT_DENY
+      - principal: support_expired
+        resource: managed_instance
+        actions:
+          read: EFFECT_DENY
+          refresh_status: EFFECT_DENY
+          restart: EFFECT_DENY
+          use_instance_action: EFFECT_DENY
+          use_operation_read: EFFECT_DENY
+      - principal: support_revoked
+        resource: active_support_grant
+        actions:
+          read: EFFECT_DENY
+          refresh_status: EFFECT_DENY
+          restart: EFFECT_DENY
+          use_instance_action: EFFECT_DENY
+          use_operation_read: EFFECT_DENY
+  - name: Partner machines require scope and exact owner
+    input:
+      principals: ["partner", "partner_without_scope"]
+      resources: ["partner_customer", "other_partner_customer"]
+      actions: ["create"]
+    expected:
+      - principal: partner
+        resource: partner_customer
+        actions:
+          create: EFFECT_ALLOW
+      - principal: partner
+        resource: other_partner_customer
+        actions:
+          create: EFFECT_DENY
+      - principal: partner_without_scope
+        resource: partner_customer
+        actions:
+          create: EFFECT_DENY
+  - name: Registration and initialization are explicit machine and bootstrap flows
+    input:
+      principals: ["registration", "bootstrap", "owner"]
+      resources: ["registration_target", "initialization_open", "initialization_closed"]
+      actions: ["complete_registration", "read", "issue_proof", "claim_first_owner", "rotate_secret"]
+    expected:
+      - principal: registration
+        resource: registration_target
+        actions:
+          complete_registration: EFFECT_ALLOW
+          read: EFFECT_DENY
+          issue_proof: EFFECT_DENY
+          claim_first_owner: EFFECT_DENY
+          rotate_secret: EFFECT_DENY
+      - principal: bootstrap
+        resource: initialization_open
+        actions:
+          complete_registration: EFFECT_DENY
+          read: EFFECT_ALLOW
+          issue_proof: EFFECT_ALLOW
+          claim_first_owner: EFFECT_ALLOW
+          rotate_secret: EFFECT_ALLOW
+      - principal: bootstrap
+        resource: initialization_closed
+        actions:
+          complete_registration: EFFECT_DENY
+          read: EFFECT_ALLOW
+          issue_proof: EFFECT_DENY
+          claim_first_owner: EFFECT_DENY
+          rotate_secret: EFFECT_DENY
+      - principal: owner
+        resource: initialization_open
+        actions:
+          complete_registration: EFFECT_DENY
+          read: EFFECT_DENY
+          issue_proof: EFFECT_DENY
+          claim_first_owner: EFFECT_DENY
+          rotate_secret: EFFECT_DENY
