@@ -38,4 +38,34 @@ public sealed class HttpCurrentActorTests
         await Assert.That(actor.Roles).DoesNotContain("control-plane-operator");
         await Assert.That(actor.Roles).DoesNotContain("forged-application-role");
     }
+
+    [Test]
+    public async Task RegistrationActor_ExposesOnlyItsPersistedVersionSevenChallengeIdentity()
+    {
+        Guid challengeId = Guid.Parse("01983000-0000-7000-8000-000000000011");
+        var context = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+                [
+                    new Claim("sub", $"registration-challenge:{challengeId:D}"),
+                    new Claim("registration_challenge_id", challengeId.ToString("D"))
+                ],
+                "RegistrationChallenge"))
+        };
+        context.Items[RequestContextKeys.CurrentActorKind] =
+            CurrentActorKind.RegistrationChallenge;
+        var actor = new HttpCurrentActor(new HttpContextAccessor { HttpContext = context });
+
+        await Assert.That(actor.IsAuthenticated).IsTrue();
+        await Assert.That(actor.Kind).IsEqualTo(CurrentActorKind.RegistrationChallenge);
+        await Assert.That(actor.RegistrationChallengeId).IsEqualTo(challengeId);
+        await Assert.That(actor.PartnerAccountId).IsNull();
+        await Assert.That(actor.OperatorAccountId).IsNull();
+        await Assert.That(actor.SupportGrantId).IsNull();
+        await Assert.That(actor.Roles).IsEmpty();
+        await Assert.That(actor.Scopes).IsEmpty();
+
+        context.Items[RequestContextKeys.CurrentActorKind] = CurrentActorKind.HumanOperator;
+        await Assert.That(actor.RegistrationChallengeId).IsNull();
+    }
 }

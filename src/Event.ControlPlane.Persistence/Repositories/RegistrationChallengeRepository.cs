@@ -18,6 +18,20 @@ internal sealed class RegistrationChallengeRepository(ControlPlaneDbContext dbCo
                 && entity.Status == RegistrationChallengeStatus.Active,
             cancellationToken);
 
+    public async Task<RegistrationChallenge?> GetAuthenticatableByInstanceIdAsync(
+        Guid managedEventInstanceId,
+        CancellationToken cancellationToken)
+    {
+        RegistrationChallenge? active = await GetActiveByInstanceIdAsync(
+            managedEventInstanceId,
+            cancellationToken);
+        return active ?? await dbContext.RegistrationChallenges
+            .Where(entity => entity.ManagedEventInstanceId == managedEventInstanceId
+                && entity.Status == RegistrationChallengeStatus.Consumed)
+            .OrderByDescending(entity => entity.ConsumedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
     Task<RegistrationChallenge?> IRegistrationChallengeRepository.GetByIdAsync(
         Guid id,
         CancellationToken cancellationToken) =>

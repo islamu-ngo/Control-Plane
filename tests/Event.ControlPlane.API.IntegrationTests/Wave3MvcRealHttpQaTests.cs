@@ -20,7 +20,9 @@ using Event.ControlPlane.Application.Features.Deployments;
 using Event.ControlPlane.Application.Features.Evidence;
 using Event.ControlPlane.Application.Features.InfrastructureConnections;
 using Event.ControlPlane.Application.Features.Operations;
+using Event.ControlPlane.Application.Persistence;
 using Event.ControlPlane.Application.Webhooks;
+using Event.ControlPlane.Domain.Registration;
 using MediatR;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
@@ -364,6 +366,9 @@ public sealed class Wave3MvcRealHttpQaTests
         builder.Services.AddSingleton<ICurrentActor, Task11CurrentActor>();
         builder.Services.AddSingleton<ICerbosDecisionClient>(
             new Task11RecordingDecisionClient(Task11DecisionMode.Allow));
+        builder.Services.AddSingleton<IRegistrationChallengeRepository>(
+            new Wave3ChallengeRepository());
+        builder.Services.AddSingleton<IClock>(new Wave3Clock());
         builder.Services.AddControllers()
             .AddApplicationPart(typeof(ControlPlaneApiPlatformExtensions).Assembly);
 
@@ -382,6 +387,25 @@ public sealed class Wave3MvcRealHttpQaTests
         WebApplication App,
         HttpClient Client,
         Wave3SenderProxy Sender);
+
+    private sealed class Wave3ChallengeRepository : IRegistrationChallengeRepository
+    {
+        public Task<RegistrationChallenge?> GetByIdAsync(Guid id, CancellationToken cancellationToken) =>
+            Task.FromResult<RegistrationChallenge?>(null);
+
+        public Task<RegistrationChallenge?> GetActiveByInstanceIdAsync(
+            Guid managedEventInstanceId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<RegistrationChallenge?>(null);
+
+        public Task AddAsync(RegistrationChallenge challenge, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class Wave3Clock : IClock
+    {
+        public DateTimeOffset UtcNow => DateTimeOffset.UtcNow;
+    }
 }
 
 public class Wave3SenderProxy : DispatchProxy

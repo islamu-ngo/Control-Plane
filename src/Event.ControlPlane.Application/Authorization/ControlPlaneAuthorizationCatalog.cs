@@ -6,6 +6,7 @@ using Event.ControlPlane.Application.Features.Deployments;
 using Event.ControlPlane.Application.Features.Evidence;
 using Event.ControlPlane.Application.Features.Fleet;
 using Event.ControlPlane.Application.Features.InfrastructureConnections;
+using Event.ControlPlane.Application.Features.Initialization;
 using Event.ControlPlane.Application.Features.ManagedInstances;
 using Event.ControlPlane.Application.Features.Onboarding;
 using Event.ControlPlane.Application.Features.Operations;
@@ -164,10 +165,10 @@ public static class ControlPlaneAuthorizationCatalog
         Human<ListCoolifyServersQuery>("infrastructure_connection", "discover_servers", resource: PartnerEntity),
 
         RegistrationChallenge<CompleteManagedInstanceRegistrationCommand>("managed_instance_registration", "complete_registration", "complete-registration", Entity),
-        Direct("initialization.read", "control_plane_initialization", "read", ControlPlaneAuthorizationClassification.BootstrapHuman),
-        Direct("initialization.issue_proof", "control_plane_initialization", "issue_proof", ControlPlaneAuthorizationClassification.BootstrapHuman, "issue-bootstrap-proof"),
-        Direct("initialization.claim_first_owner", "control_plane_initialization", "claim_first_owner", ControlPlaneAuthorizationClassification.BootstrapHuman, "claim-first-owner"),
-        Direct("initialization.rotate_secret", "control_plane_initialization", "rotate_secret", ControlPlaneAuthorizationClassification.BootstrapHuman, "rotate-bootstrap-secret")
+        Bootstrap<GetControlPlaneInitializationQuery>("initialization.read", "read"),
+        Bootstrap<IssueBootstrapProofCommand>("initialization.issue_proof", "issue_proof", "issue-bootstrap-proof"),
+        Bootstrap<ClaimFirstOwnerCommand>("initialization.claim_first_owner", "claim_first_owner", "claim-first-owner"),
+        Bootstrap<RotateBootstrapSecretCommand>("initialization.rotate_secret", "rotate_secret", "rotate-bootstrap-secret")
     ];
 
     private const ControlPlaneResourceAttributes Entity = ControlPlaneResourceAttributes.ResourceId;
@@ -249,18 +250,16 @@ public static class ControlPlaneAuthorizationCatalog
             resource,
             relation);
 
-    private static ControlPlaneAuthorizationCatalogEntry Direct(
+    private static ControlPlaneAuthorizationCatalogEntry Bootstrap<TRequest>(
         string operation,
-        string resourceKind,
         string action,
-        ControlPlaneAuthorizationClassification classification,
         string? relation = null) =>
         new(
             operation,
-            null,
-            resourceKind,
+            typeof(TRequest),
+            "control_plane_initialization",
             action,
-            classification,
+            ControlPlaneAuthorizationClassification.BootstrapHuman,
             EnrollmentPrincipal,
             ControlPlaneResourceAttributes.Status,
             relation);

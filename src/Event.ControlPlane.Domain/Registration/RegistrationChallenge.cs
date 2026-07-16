@@ -227,10 +227,7 @@ public sealed class RegistrationChallenge
             return RegistrationChallengeResult.Rejected;
         }
 
-        Span<byte> normalizedCandidate = stackalloc byte[ChallengeHashLength];
-        candidateHash[..Math.Min(candidateHash.Length, ChallengeHashLength)].CopyTo(normalizedCandidate);
-        var matches = candidateHash.Length == ChallengeHashLength
-            & CryptographicOperations.FixedTimeEquals(normalizedCandidate, _challengeHash);
+        bool matches = Matches(candidateHash);
 
         AttemptCount++;
         if (matches)
@@ -246,6 +243,24 @@ public sealed class RegistrationChallenge
         }
 
         return RegistrationChallengeResult.Rejected;
+    }
+
+    public bool IsAuthenticatable(
+        ReadOnlySpan<byte> candidateHash,
+        DateTimeOffset attemptedAt)
+    {
+        UtcTime.RequireNotBefore(attemptedAt, CreatedAt, nameof(attemptedAt));
+        return Status is RegistrationChallengeStatus.Active or RegistrationChallengeStatus.Consumed
+            && attemptedAt < ExpiresAt
+            && Matches(candidateHash);
+    }
+
+    private bool Matches(ReadOnlySpan<byte> candidateHash)
+    {
+        Span<byte> normalizedCandidate = stackalloc byte[ChallengeHashLength];
+        candidateHash[..Math.Min(candidateHash.Length, ChallengeHashLength)].CopyTo(normalizedCandidate);
+        return candidateHash.Length == ChallengeHashLength
+            & CryptographicOperations.FixedTimeEquals(normalizedCandidate, _challengeHash);
     }
 
     private void EnsureCleanupReasonIsValid(

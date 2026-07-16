@@ -12,6 +12,10 @@ public interface IRegistrationChallengeRepository
     Task<RegistrationChallenge?> GetActiveByInstanceIdAsync(
         Guid managedEventInstanceId,
         CancellationToken cancellationToken);
+    Task<RegistrationChallenge?> GetAuthenticatableByInstanceIdAsync(
+        Guid managedEventInstanceId,
+        CancellationToken cancellationToken) =>
+        GetActiveByInstanceIdAsync(managedEventInstanceId, cancellationToken);
     Task<IReadOnlyList<RegistrationChallenge>> ListCleanupDueAsync(
         DateTimeOffset dueAt,
         int maximumCount,

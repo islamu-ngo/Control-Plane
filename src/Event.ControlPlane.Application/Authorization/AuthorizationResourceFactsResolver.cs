@@ -6,6 +6,7 @@ using Event.ControlPlane.Application.Features.Customers;
 using Event.ControlPlane.Application.Features.Deployments;
 using Event.ControlPlane.Application.Features.Fleet;
 using Event.ControlPlane.Application.Features.InfrastructureConnections;
+using Event.ControlPlane.Application.Features.Initialization;
 using Event.ControlPlane.Application.Features.ManagedInstances;
 using Event.ControlPlane.Application.Features.Onboarding;
 using Event.ControlPlane.Application.Features.Operations;
@@ -42,6 +43,7 @@ public sealed class AuthorizationResourceFactsResolver(
     IClientOnboardingOrderRepository onboardingOrders,
     IManagedTenantBindingRepository tenantBindings,
     IProvisioningOperationRepository provisioningOperations,
+    IControlPlaneInitializationRepository initialization,
     IRegistrationChallengeRepository registrationChallenges,
     ISupportGrantRepository supportGrants)
 {
@@ -80,7 +82,9 @@ public sealed class AuthorizationResourceFactsResolver(
         typeof(GetCoolifyConnectionQuery), typeof(ListInfrastructureConnectionsQuery),
         typeof(ListCoolifyProjectsQuery), typeof(ListCoolifyEnvironmentsQuery),
         typeof(ListCoolifyServicesQuery), typeof(ListCoolifyRunningDeploymentsQuery),
-        typeof(ListCoolifyServersQuery), typeof(CompleteManagedInstanceRegistrationCommand)
+        typeof(ListCoolifyServersQuery), typeof(CompleteManagedInstanceRegistrationCommand),
+        typeof(GetControlPlaneInitializationQuery), typeof(IssueBootstrapProofCommand),
+        typeof(ClaimFirstOwnerCommand), typeof(RotateBootstrapSecretCommand)
     };
 
     public static void ValidateCoverage()
@@ -179,6 +183,10 @@ public sealed class AuthorizationResourceFactsResolver(
             ListCoolifyRunningDeploymentsQuery value => ConnectionAsync(value.ConnectionId, cancellationToken),
             ListCoolifyServersQuery value => ConnectionAsync(value.ConnectionId, cancellationToken),
             CompleteManagedInstanceRegistrationCommand value => RegistrationAsync(value, cancellationToken),
+            GetControlPlaneInitializationQuery => InitializationAsync(cancellationToken),
+            IssueBootstrapProofCommand => InitializationAsync(cancellationToken),
+            ClaimFirstOwnerCommand => InitializationAsync(cancellationToken),
+            RotateBootstrapSecretCommand => InitializationAsync(cancellationToken),
             _ => throw new InvalidOperationException($"No authorization resource facts resolver exists for '{request.GetType().FullName}'.")
         };
 
@@ -461,9 +469,24 @@ public sealed class AuthorizationResourceFactsResolver(
         CompleteManagedInstanceRegistrationCommand request,
         CancellationToken cancellationToken)
     {
-        var challenge = await registrationChallenges.GetByIdAsync(request.RegistrationAttemptId, cancellationToken);
+        if (actor.Kind != CurrentActorKind.RegistrationChallenge
+            || actor.RegistrationChallengeId is not { } challengeId)
+        {
+            return null;
+        }
+
+        var challenge = await registrationChallenges.GetByIdAsync(challengeId, cancellationToken);
         return challenge is null || challenge.ManagedEventInstanceId != request.ManagedEventInstanceId
             ? null
             : new(request.ManagedEventInstanceId);
+    }
+
+    private async Task<CerbosResourceFacts?> InitializationAsync(
+        CancellationToken cancellationToken)
+    {
+        ControlPlaneInitialization? state = await initialization.GetAsync(cancellationToken);
+        return state is null
+            ? null
+            : new(Status: state.IsClosed ? "closed" : "open");
     }
 }

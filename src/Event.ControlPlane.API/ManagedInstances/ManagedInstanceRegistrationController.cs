@@ -10,7 +10,6 @@ using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.ApplicationModels;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using MvcProblemDetails = Microsoft.AspNetCore.Mvc.ProblemDetails;
@@ -46,14 +45,15 @@ public sealed class ManagedInstanceRegistrationController(ISender sender) : Cont
     {
         if (managedEventInstanceId != request.ManagedInstanceId)
         {
-            return BadRequest(new MvcProblemDetails
+            return new ControlPlaneHttpActionResult(global::Microsoft.AspNetCore.Http.Results.Problem(new MvcProblemDetails
             {
                 Status = StatusCodes.Status400BadRequest,
                 Title = "Managed instance identifier mismatch",
                 Type = "urn:event-control-plane:problem:managed_instance_id_mismatch",
                 Detail = "The route and request managed instance identifiers must match.",
+                Instance = Request.Path,
                 Extensions = { ["code"] = "managed_instance_id_mismatch" }
-            });
+            }));
         }
 
         var result = await sender.Send(request.ToCommand(registrationToken), cancellationToken);
@@ -65,16 +65,4 @@ public sealed class ManagedInstanceRegistrationController(ISender sender) : Cont
 public static class ManagedInstanceRegistrationHeaders
 {
     public const string Challenge = "X-Registration-Challenge";
-}
-
-[AttributeUsage(AttributeTargets.Method)]
-internal sealed class RegistrationChallengeAuthenticationAttribute : Attribute, IActionModelConvention
-{
-    public void Apply(ActionModel action)
-    {
-        foreach (SelectorModel selector in action.Selectors)
-        {
-            selector.EndpointMetadata.Add(new RegistrationChallengeAuthenticationMetadata());
-        }
-    }
 }

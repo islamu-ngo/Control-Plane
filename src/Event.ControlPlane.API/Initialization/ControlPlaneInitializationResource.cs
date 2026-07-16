@@ -3,6 +3,7 @@
 
 using System.Text.Json.Serialization;
 using Event.ControlPlane.API.Infrastructure;
+using Event.ControlPlane.Application.Authorization;
 
 namespace Event.ControlPlane.API.Initialization;
 
@@ -19,24 +20,28 @@ public sealed record ControlPlaneInitializationResource(
         };
         if (isOpen)
         {
+            var facts = new CerbosResourceFacts(Status: "open");
             ControlPlaneMutationRelations.Add(
                 links,
                 ControlPlaneMutationRelations.IssueBootstrapProof,
                 "/api/initialization/proof",
                 HttpMethods.Post,
-                "control_plane_initialization");
+                "control_plane_initialization",
+                resourceFacts: facts);
             ControlPlaneMutationRelations.Add(
                 links,
                 ControlPlaneMutationRelations.ClaimFirstOwner,
                 "/api/initialization/owner",
                 HttpMethods.Post,
-                "control_plane_initialization");
+                "control_plane_initialization",
+                resourceFacts: facts);
             ControlPlaneMutationRelations.Add(
                 links,
                 ControlPlaneMutationRelations.RotateBootstrapSecret,
                 "/api/initialization/secret",
                 HttpMethods.Post,
-                "control_plane_initialization");
+                "control_plane_initialization",
+                resourceFacts: facts);
         }
 
         return new ControlPlaneInitializationResource(isOpen, links);

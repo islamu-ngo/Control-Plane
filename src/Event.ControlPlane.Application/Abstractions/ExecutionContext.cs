@@ -10,6 +10,7 @@ public enum CurrentActorKind
     Unknown,
     HumanOperator,
     PartnerMachine,
+    RegistrationChallenge,
     EventMachine,
     Service
 }
@@ -23,6 +24,7 @@ public interface ICurrentActor
     IReadOnlySet<string> Roles { get; }
     IReadOnlySet<string> Scopes { get; }
     Guid? SupportGrantId { get; }
+    Guid? RegistrationChallengeId => null;
     Guid? OperatorAccountId => null;
     OperatorAccountStatus? OperatorStatus => null;
 }

@@ -30,6 +30,9 @@ internal sealed class HttpCurrentActor(IHttpContextAccessor httpContextAccessor)
         : Claims(ClaimTypes.Role, "role");
     public IReadOnlySet<string> Scopes => ScopeClaims();
     public Guid? SupportGrantId => Profile?.SupportGrantId;
+    public Guid? RegistrationChallengeId => Kind == CurrentActorKind.RegistrationChallenge
+        ? GuidClaim("registration_challenge_id")
+        : null;
     public Guid? OperatorAccountId => Profile?.OperatorAccountId;
     public OperatorAccountStatus? OperatorStatus => Profile?.OperatorStatus;
 

@@ -185,6 +185,7 @@ internal static class RealCerbosAuthorizationAssertions
             new ClientOnboardingOrderRepository(context),
             new ManagedTenantBindingRepository(context),
             new ProvisioningOperationRepository(context),
+            new NullInitializationRepository(),
             new RegistrationChallengeRepository(context),
             new SupportGrantRepository(context));
         CerbosResourceFacts? facts = await resolver.LoadAsync(
@@ -192,6 +193,15 @@ internal static class RealCerbosAuthorizationAssertions
             CancellationToken.None);
 
         await Assert.That(facts).IsNull();
+    }
+
+    private sealed class NullInitializationRepository : IControlPlaneInitializationRepository
+    {
+        public Task<ControlPlaneInitialization?> GetAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<ControlPlaneInitialization?>(null);
+
+        public Task<ControlPlaneInitialization> GetForUpdateAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     private static async Task AssertOutageAndRecoveryAsync(
