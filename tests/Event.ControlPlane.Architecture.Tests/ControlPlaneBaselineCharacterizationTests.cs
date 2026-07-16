@@ -26,6 +26,7 @@ public sealed class ControlPlaneBaselineCharacterizationTests
         {
             ["src/Event.ControlPlane.Domain/Accounts/BootstrapProof.cs"] = "aggregate and its lifecycle enum",
             ["src/Event.ControlPlane.Domain/Deployments/DeploymentAxes.cs"] = "paired deployment-axis enums",
+            ["src/Event.ControlPlane.Domain/Deployments/EventDeploymentSpecification.cs"] = "immutable deployment specification with its settings, axes, and compatibility guards",
             ["src/Event.ControlPlane.Domain/Deployments/EventDeploymentRevision.cs"] = "revision and its lifecycle enum",
             ["src/Event.ControlPlane.Domain/Evidence/AuditEntry.cs"] = "audit entry and its tightly coupled action and outcome enums",
             ["src/Event.ControlPlane.Domain/Infrastructure/InfrastructureConnection.cs"] = "aggregate and provider/state enums",
@@ -50,8 +51,21 @@ public sealed class ControlPlaneBaselineCharacterizationTests
             ["src/Event.ControlPlane.Domain/Registration/RegistrationChallenge.cs"] = "challenge and its tightly coupled registration enums",
             ["src/Event.ControlPlane.Domain/Support/SupportGrant.cs"] = "grant and tightly coupled audit/state types",
             ["src/Event.ControlPlane.Domain/Webhooks/OutboundWebhookPublication.cs"] = "publication and delivery state",
+            ["src/Event.ControlPlane.Application/Abstractions/ExecutionContext.cs"] = "execution-context ports with their actor profile and request-context keys",
+            ["src/Event.ControlPlane.Application/Authorization/AuthorizationContracts.cs"] = "authorization request marker and its boundary exception",
+            ["src/Event.ControlPlane.Application/Authorization/AuthorizationResourceFactsResolver.cs"] = "catalog facts contributor adapter and its coordinating resolver",
+            ["src/Event.ControlPlane.Application/Authorization/CerbosAuthorizationContext.cs"] = "resource-facts contribution result and provider-neutral context mapper",
+            ["src/Event.ControlPlane.Application/Authorization/CerbosAuthorizationContracts.cs"] = "Cerbos decision port with its request, result, and outcome contracts",
+            ["src/Event.ControlPlane.Application/Authorization/CerbosHalAuthorizationService.cs"] = "batched HAL decision service with its candidate and result contracts",
+            ["src/Event.ControlPlane.Application/Authorization/PartnerMachineAuthorizationContracts.cs"] = "partner-machine permission, scope, and authorized-request contract",
+            ["src/Event.ControlPlane.Application/Common/Pagination.cs"] = "pagination request and result pair",
+            ["src/Event.ControlPlane.Application/Features/Customers/CustomerOperationsSummaryFeature.cs"] = "single customer-operations summary query slice with its views and validator",
             ["src/Event.ControlPlane.Application/Features/Deployments/ActivePartnerDeploymentAccess.cs"] = "access service and private access contexts",
+            ["src/Event.ControlPlane.Application/Features/Deployments/DeploymentPreviewContracts.cs"] = "cohesive deployment-preview request and response contract family",
             ["src/Event.ControlPlane.Application/Features/Deployments/EventDeploymentPreviewBuilder.cs"] = "builder and private observation input",
+            ["src/Event.ControlPlane.Application/Features/Deployments/EventDeploymentPreviewValidators.cs"] = "deployment-preview validator family with its shared identifier rule",
+            ["src/Event.ControlPlane.Application/Features/Fleet/PartnerFleetListFeature.cs"] = "three fleet-list query slices sharing paging, specification, and result helpers",
+            ["src/Event.ControlPlane.Application/Features/Initialization/ControlPlaneBootstrapService.cs"] = "bootstrap service with its operation-specific statuses and results",
             ["src/Event.ControlPlane.Application/Features/InfrastructureConnections/Requests/Commands/InfrastructureConnectionCommands.cs"] = "cohesive infrastructure-connection command family",
             ["src/Event.ControlPlane.Application/Features/InfrastructureConnections/Requests/Queries/CoolifyDiscoveryQueries.cs"] = "cohesive Coolify discovery query family",
             ["src/Event.ControlPlane.Application/Features/InfrastructureConnections/Validators/InfrastructureConnectionCommandValidators.cs"] = "cohesive infrastructure-connection validator family",
@@ -59,20 +73,34 @@ public sealed class ControlPlaneBaselineCharacterizationTests
             ["src/Event.ControlPlane.Application/Features/ManagedInstances/Contracts/ManagedEventInstanceContracts.cs"] = "cohesive managed-instance contract family",
             ["src/Event.ControlPlane.Application/Features/ManagedInstances/Contracts/ManagedInstanceRegistrationContracts.cs"] = "cohesive registration contract family",
             ["src/Event.ControlPlane.Application/Features/ManagedInstances/Contracts/ProviderReconciliationContracts.cs"] = "cohesive reconciliation contract family",
+            ["src/Event.ControlPlane.Application/Features/ManagedInstances/ManagedEventInstanceListFeature.cs"] = "single managed-instance list query slice with its view and validator",
+            ["src/Event.ControlPlane.Application/Features/ManagedInstances/ManagedEventInstanceStatusFeature.cs"] = "single managed-instance status command slice with its view and validator",
             ["src/Event.ControlPlane.Application/Features/ManagedInstances/Requests/Commands/ManagedEventInstanceCommands.cs"] = "cohesive managed-instance command family",
             ["src/Event.ControlPlane.Application/Features/ManagedInstances/Requests/Commands/ManagedInstanceRegistrationCommands.cs"] = "cohesive registration command family",
             ["src/Event.ControlPlane.Application/Features/ManagedInstances/Validators/ManagedEventInstanceValidators.cs"] = "cohesive managed-instance validator family",
             ["src/Event.ControlPlane.Application/Features/ManagedInstances/Validators/ManagedInstanceRegistrationValidators.cs"] = "registration validators and their private credential validator",
             ["src/Event.ControlPlane.Application/Features/ManagedInstances/Validators/ProviderReconciliationValidators.cs"] = "cohesive reconciliation validator family",
             ["src/Event.ControlPlane.Application/Features/Onboarding/ClientOnboardingContracts.cs"] = "hard-anchored onboarding transport contract family",
+            ["src/Event.ControlPlane.Application/Features/Onboarding/ClientOnboardingTenantProvisioning.cs"] = "tenant-provisioning service and its preflight evidence",
             ["src/Event.ControlPlane.Application/Features/Onboarding/Contracts/ClientOnboardingHandlerContexts.cs"] = "cohesive private handler context family",
             ["src/Event.ControlPlane.Application/Features/Onboarding/Requests/Commands/ClientOnboardingCommands.cs"] = "cohesive onboarding command family",
             ["src/Event.ControlPlane.Application/Features/Onboarding/Requests/Queries/ClientOnboardingQueries.cs"] = "cohesive onboarding query family",
             ["src/Event.ControlPlane.Application/Features/Onboarding/Services/ClientOnboardingRequestCanonicalizer.cs"] = "canonicalizer and its private canonical input",
+            ["src/Event.ControlPlane.Application/Features/Onboarding/ManagedTenantBindingFeature.cs"] = "single managed-tenant-binding query slice with its view",
+            ["src/Event.ControlPlane.Application/Features/Operations/ManagedInstanceLifecycleSafety.cs"] = "lifecycle policy, evaluated gate, and evaluator",
+            ["src/Event.ControlPlane.Application/Features/Operations/ManagedInstanceOperationFeature.cs"] = "paired restart and redeploy command slice with shared handler and validators",
             ["src/Event.ControlPlane.Application/Features/Operations/Contracts/ProvisioningOperationContracts.cs"] = "cohesive provisioning-operation contract family",
             ["src/Event.ControlPlane.Application/Features/Operations/ProvisioningOperationProcessor.cs"] = "intentional partial workflow processor and step outcome",
             ["src/Event.ControlPlane.Application/Features/Operations/Requests/Commands/ProvisioningOperationCommands.cs"] = "cohesive provisioning-operation command family",
             ["src/Event.ControlPlane.Application/Features/Operations/Validators/ProvisioningOperationValidators.cs"] = "cohesive provisioning-operation validator family",
+            ["src/Event.ControlPlane.Application/Features/Operators/LastOwnerRecoveryService.cs"] = "last-owner recovery service with its request, status, and result contracts",
+            ["src/Event.ControlPlane.Application/Persistence/IdempotencyService.cs"] = "idempotency service with its decision and result contracts",
+            ["src/Event.ControlPlane.Application/Specifications/QuerySpecifications.cs"] = "query specification interface, ordering value, and immutable implementation",
+            ["src/Event.ControlPlane.Application/Webhooks/ControlPlaneWebhookEventCatalog.cs"] = "closed webhook catalog with its exact definition, envelope, and data contracts",
+            ["src/Event.ControlPlane.Application/Webhooks/ControlPlaneWebhookPublicationEnqueuer.cs"] = "publication enqueuer and its canonical payload",
+            ["src/Event.ControlPlane.Application/Webhooks/ISvixMessagePublisher.cs"] = "sole Svix port with its protocol request, result, and outcome contracts",
+            ["src/Event.ControlPlane.Application/Webhooks/PartnerWebhookPortalFeature.cs"] = "single webhook-portal command slice with its response view",
+            ["src/Event.ControlPlane.Application/Webhooks/SvixAmbiguousAcceptanceContract.cs"] = "ambiguous-acceptance action, decision, and mapping contract",
             ["src/Event.ControlPlane.Infrastructure/Coolify/CoolifyAuthenticationHandler.cs"] = "handler and handler-specific options",
             ["src/Event.ControlPlane.Infrastructure/Coolify/CoolifyClient.cs"] = "client and provider-specific exception",
             ["src/Event.ControlPlane.Infrastructure/Coolify/CoolifyResponseLimitHandler.cs"] = "handler and handler-specific options",
@@ -92,8 +120,8 @@ public sealed class ControlPlaneBaselineCharacterizationTests
             .IsEqualTo("746d3d9bb95db8e10958346b38760300a9c644897b986d6af74164c6be654fa8");
         await Assert.That(CompletedStructuralSplitBaselines.Where(inventory.ContainsKey))
             .IsEmpty();
-        await Assert.That(DocumentedHandwrittenExceptions.Keys.Where(path => !inventory.ContainsKey(path)))
-            .IsEmpty();
+        await Assert.That(inventory.Keys)
+            .IsEquivalentTo(DocumentedHandwrittenExceptions.Keys);
         await Assert.That(DocumentedHandwrittenExceptions.Values.All(reason => !string.IsNullOrWhiteSpace(reason)))
             .IsTrue();
         await Assert.That(inventory.Keys.Any(path => path.Contains("/Migrations/", StringComparison.Ordinal)))
