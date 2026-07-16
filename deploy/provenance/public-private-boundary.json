@@ -35,12 +35,12 @@
     "generatedArtifacts": [
       {
         "path": "src/Event.ControlPlane.API/schemas/openapi.json",
-        "sha256": "4a48d35ad3214c7c568ee41777d8b30f2bf1ffa9197e489b91def687543c0ca7",
-        "bytes": 356408
+        "sha256": "571a195121d9d5fe28118ce9b419d6ca96b15b3729c0d0f661e3367db71a4484",
+        "bytes": 358514
       },
       {
         "path": "src/Event.ControlPlane.Blazor/Clients/ControlPlaneApiClient.g.cs",
-        "sha256": "209aa84de2786c0369c6414c03d33c0aa429a8568f5882c947eb5021550a298a",
+        "sha256": "1ac61484fa650a55c89eb5e054c2da9199ff63c02450a6639b95f0544b139cfc",
         "bytes": 987313
       },
       {
