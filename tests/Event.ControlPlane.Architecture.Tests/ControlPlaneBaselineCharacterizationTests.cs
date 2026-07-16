@@ -14,7 +14,7 @@ public sealed class ControlPlaneBaselineCharacterizationTests
         RepositoryRoot,
         "tests/Event.ControlPlane.Architecture.Tests/Fixtures/task-1-control-plane-structure-mvc-alignment.hashes.txt");
 
-    private static readonly string[] PlannedStructuralSplitBaselines =
+    private static readonly string[] CompletedStructuralSplitBaselines =
     [
         "src/Event.ControlPlane.Persistence/Configurations/AccountConfigurations.cs",
         "src/Event.ControlPlane.Persistence/Repositories/ControlPlaneRepositories.cs",
@@ -87,10 +87,10 @@ public sealed class ControlPlaneBaselineCharacterizationTests
             '\n',
             inventory.Select(item => $"{item.Value} {item.Key}")) + "\n";
 
-        await Assert.That(inventory).Count().IsEqualTo(93);
+        await Assert.That(inventory).Count().IsEqualTo(81);
         await Assert.That(HashBytes(Encoding.UTF8.GetBytes(canonicalInventory)))
-            .IsEqualTo("934fc608bc4f27eac56730e037f807308359b9436ec132d368da660571997309");
-        await Assert.That(PlannedStructuralSplitBaselines.Where(path => !inventory.ContainsKey(path)))
+            .IsEqualTo("b5df9c90171417caa6b55b3cd4910fa375f8586cab189b180bcd2a61507b0cde");
+        await Assert.That(CompletedStructuralSplitBaselines.Where(inventory.ContainsKey))
             .IsEmpty();
         await Assert.That(DocumentedHandwrittenExceptions.Keys.Where(path => !inventory.ContainsKey(path)))
             .IsEmpty();
@@ -104,9 +104,9 @@ public sealed class ControlPlaneBaselineCharacterizationTests
     }
 
     [Test]
-    public async Task BusinessEndpointExtensionModules_AreExactlySeventeenAndExcludeHostLayerEndpoint()
+    public async Task SeventeenBusinessEndpointModulesAndEighteenMappings_AreReplacedByMvc()
     {
-        var expected = new[]
+        var obsoleteModules = new[]
         {
             "src/Event.ControlPlane.API/Authentication/OperatorAuthorityEndpointExtensions.cs",
             "src/Event.ControlPlane.API/Customers/CustomerEndpointExtensions.cs",
@@ -126,6 +126,16 @@ public sealed class ControlPlaneBaselineCharacterizationTests
             "src/Event.ControlPlane.API/Partners/PartnerEndpointExtensions.cs",
             "src/Event.ControlPlane.API/Support/SupportGrantEndpointExtensions.cs"
         };
+        var obsoleteMappings = new[]
+        {
+            "MapOperatorAuthorityEndpoint", "MapOperatorAdministrationEndpoints",
+            "MapControlPlaneInitializationEndpoints", "MapPartnerEndpoints", "MapCustomerEndpoints",
+            "MapFleetEndpoints", "MapEvidenceEndpoints", "MapCustomerProvisioningProfileEndpoints",
+            "MapPartnerCustomerEndpoints", "MapClientOnboardingEndpoints", "MapWebhookPortalEndpoints",
+            "MapEventDeploymentEndpoints", "MapManagedEventInstanceEndpoints",
+            "MapProviderReconciliationEndpoints", "MapProvisioningOperationEndpoints",
+            "MapSupportGrantEndpoints", "MapCoolifyConnectionEndpoints", "MapCoolifyDiscoveryEndpoints"
+        };
 
         var inventory = Directory.EnumerateFiles(
                 Path.Combine(RepositoryRoot, "src/Event.ControlPlane.API"),
@@ -134,10 +144,19 @@ public sealed class ControlPlaneBaselineCharacterizationTests
             .Select(RelativePath)
             .Order(StringComparer.Ordinal)
             .ToArray();
+        var program = await File.ReadAllTextAsync(Path.Combine(
+            RepositoryRoot,
+            "src/Event.ControlPlane.API/Program.cs"));
 
-        await Assert.That(inventory).IsEquivalentTo(expected.Order(StringComparer.Ordinal));
+        await Assert.That(obsoleteModules).Count().IsEqualTo(17);
+        await Assert.That(obsoleteMappings).Count().IsEqualTo(18);
+        await Assert.That(obsoleteModules.Where(path => File.Exists(Path.Combine(RepositoryRoot, path))))
+            .IsEmpty();
+        await Assert.That(obsoleteMappings.Where(mapping => program.Contains(mapping, StringComparison.Ordinal)))
+            .IsEmpty();
+        await Assert.That(inventory).IsEmpty();
         await Assert.That(inventory).DoesNotContain("src/Event.ControlPlane.Blazor/Endpoints/ControlPlaneAuthEndpointExtensions.cs");
-        await Assert.That(inventory).Count().IsEqualTo(17);
+        await Assert.That(program).Contains("app.MapControllers()");
     }
 
     [Test]

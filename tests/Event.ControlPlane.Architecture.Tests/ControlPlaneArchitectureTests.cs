@@ -421,7 +421,7 @@ public sealed class ControlPlaneArchitectureTests
         {
             "src/Event.ControlPlane.Domain/Onboarding/ClientOnboardingDedicatedPreview.cs",
             "src/Event.ControlPlane.Application/Features/Onboarding/ClientOnboardingContracts.cs",
-            "src/Event.ControlPlane.API/Onboarding/ClientOnboardingEndpointExtensions.cs"
+            "src/Event.ControlPlane.API/Onboarding/ClientOnboardingResources.cs"
         };
         foreach (var relativePath in projectionFiles)
         {

@@ -46,7 +46,8 @@ public sealed class MandatoryArchitectureAcceptanceTests
         await Assert.That(Count(runtime, "AddSingleton<ISvixMessagePublisher, SvixMessagePublisher>()")).IsEqualTo(1);
         await Assert.That(runtime).Contains("AuthorizationBehavior<TRequest, TResponse>");
         await Assert.That(runtime).Contains("ControlPlaneHalAuthorizationFilter");
-        await Assert.That(runtime).Contains("MapWebhookPortalEndpoints");
+        await Assert.That(runtime).Contains("WebhookPortalController");
+        await Assert.That(runtime).DoesNotContain("MapWebhookPortalEndpoints");
 
         string generated = await File.ReadAllTextAsync(
             Path.Combine(root, "src/Event.ControlPlane.Blazor/Clients/ControlPlaneApiClient.g.cs"));

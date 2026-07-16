@@ -15,9 +15,9 @@ public sealed class AuthorizationCatalogTests
     public async Task WebhookManagement_UsesOnlyProtectedShortLivedSvixPortalAccess()
     {
         string root = FindRepositoryRoot();
-        string endpoints = await File.ReadAllTextAsync(Path.Combine(
+        string controller = await File.ReadAllTextAsync(Path.Combine(
             root,
-        "src/Event.ControlPlane.API/Onboarding/WebhookPortalEndpointExtensions.cs"));
+            "src/Event.ControlPlane.API/Onboarding/WebhookPortalController.cs"));
         string portal = await File.ReadAllTextAsync(Path.Combine(
             root,
             "src/Event.ControlPlane.Application/Webhooks/PartnerWebhookPortalFeature.cs"));
@@ -25,14 +25,14 @@ public sealed class AuthorizationCatalogTests
             root,
             "src/Event.ControlPlane.Infrastructure/Webhooks/SvixMessagePublisher.cs"));
 
-        await Assert.That(endpoints).Contains("MapGroup(\"/api/webhooks\")");
-        await Assert.That(endpoints).Contains("MapPost(\"/portal-access\"");
-        await Assert.That(endpoints).Contains("Headers.CacheControl");
-        await Assert.That(endpoints).Contains("no-store");
-        await Assert.That(endpoints).Contains("Pragma");
-        await Assert.That(endpoints).DoesNotContain("/api/callback-subscriptions");
-        await Assert.That(endpoints).DoesNotContain("CreateCallbackSubscriptionRequest");
-        await Assert.That(endpoints).DoesNotContain("SigningSecret");
+        await Assert.That(controller).Contains("[Route(\"api/webhooks\")]");
+        await Assert.That(controller).Contains("[HttpPost(\"portal-access\"");
+        await Assert.That(controller).Contains("Response.Headers.CacheControl");
+        await Assert.That(controller).Contains("no-store");
+        await Assert.That(controller).Contains("Response.Headers.Pragma");
+        await Assert.That(controller).DoesNotContain("/api/callback-subscriptions");
+        await Assert.That(controller).DoesNotContain("CreateCallbackSubscriptionRequest");
+        await Assert.That(controller).DoesNotContain("SigningSecret");
         await Assert.That(portal).Contains("TimeSpan.FromMinutes(15)");
         await Assert.That(portal).Contains("ManageEndpointSecret");
         await Assert.That(publisher).Contains("app-portal-access");
@@ -321,24 +321,30 @@ public sealed class AuthorizationCatalogTests
     }
 
     [Test]
-    public async Task MutationEndpointGroups_ApplyTheSingleBatchedHalAuthorizationFilter()
+    public async Task MutationControllers_UseTheSingleGlobalBatchedHalAuthorizationFilter()
     {
         string apiRoot = Path.Combine(FindRepositoryRoot(), "src/Event.ControlPlane.API");
-        string[] mutationEndpointFiles = Directory.GetFiles(apiRoot, "*.cs", SearchOption.AllDirectories)
-            .Where(path => File.ReadAllText(path).Contains(".WithMutationRelation(", StringComparison.Ordinal))
+        string[] mutationControllerFiles = Directory.GetFiles(apiRoot, "*Controller.cs", SearchOption.AllDirectories)
+            .Where(path => File.ReadAllText(path).Contains(
+                "[ControlPlaneMutationRelationMetadata(",
+                StringComparison.Ordinal))
             .ToArray();
 
-        await Assert.That(mutationEndpointFiles.Length).IsEqualTo(13);
-        foreach (string path in mutationEndpointFiles)
+        await Assert.That(mutationControllerFiles.Length).IsEqualTo(15);
+        foreach (string path in mutationControllerFiles)
         {
             string source = await File.ReadAllTextAsync(path);
-            await Assert.That(source).Contains("AddEndpointFilter<ControlPlaneHalAuthorizationFilter>()");
+            await Assert.That(source).DoesNotContain("AddEndpointFilter<ControlPlaneHalAuthorizationFilter>()");
         }
 
-        string discovery = await File.ReadAllTextAsync(Path.Combine(
+        string platform = await File.ReadAllTextAsync(Path.Combine(
             apiRoot,
-            "Infrastructure/CoolifyDiscoveryEndpointExtensions.cs"));
-        await Assert.That(discovery).Contains("AddEndpointFilter<ControlPlaneHalAuthorizationFilter>()");
+            "Platform/ControlPlaneApiPlatformExtensions.cs"));
+        await Assert.That(Count(platform, "options.Filters.Add<ControlPlaneHalAuthorizationMvcFilter>()"))
+            .IsEqualTo(1);
+        await Assert.That(File.Exists(Path.Combine(
+            apiRoot,
+            "Infrastructure/CoolifyDiscoveryController.cs"))).IsTrue();
     }
 
     [Test]

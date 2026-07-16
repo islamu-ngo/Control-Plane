@@ -4,21 +4,10 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Event.ControlPlane.API.Authentication;
-using Event.ControlPlane.API.Customers;
-using Event.ControlPlane.API.Deployments;
-using Event.ControlPlane.API.Evidence;
 using Event.ControlPlane.API.Infrastructure;
-using Event.ControlPlane.API.Initialization;
-using Event.ControlPlane.API.Fleet;
-using Event.ControlPlane.API.ManagedInstances;
-using Event.ControlPlane.API.Onboarding;
 using Event.ControlPlane.API.OpenApi;
-using Event.ControlPlane.API.Operations;
-using Event.ControlPlane.API.Operators;
 using Event.ControlPlane.API.Partners;
 using Event.ControlPlane.API.Platform;
-using Event.ControlPlane.API.Support;
-using Event.ControlPlane.API.Webhooks;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -207,6 +196,9 @@ public sealed class ControlPlaneEndpointBaselineTests
             .IsFalse();
         await Assert.That(BusinessRoutes(openApiVisibility).ContainsKey(Key("/api/partners/bootstrap", HttpMethods.Post)))
             .IsTrue();
+        await Assert.That(BusinessRoutes(development)).Count().IsEqualTo(80);
+        await Assert.That(BusinessRoutes(production)).Count().IsEqualTo(79);
+        await Assert.That(BusinessRoutes(openApiVisibility)).Count().IsEqualTo(80);
 
         using var openApi = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(
             RepositoryRoot,
@@ -222,27 +214,15 @@ public sealed class ControlPlaneEndpointBaselineTests
         {
             EnvironmentName = environmentName
         });
+        builder.Services.AddControlPlaneApiPlatform(builder.Configuration);
+        builder.Services.AddPartnerBootstrapVisibility(
+            builder.Environment.IsDevelopment() || includeDevelopmentBootstrapInOpenApi);
         builder.Services.AddSingleton<ISender>(_ => null!);
+        builder.Services.AddControllers()
+            .AddApplicationPart(typeof(ControlPlaneApiPlatformExtensions).Assembly);
         var app = builder.Build();
-
-        app.MapOperatorAuthorityEndpoint();
-        app.MapOperatorAdministrationEndpoints();
-        app.MapControlPlaneInitializationEndpoints();
-        app.MapPartnerEndpoints(includeDevelopmentBootstrapInOpenApi);
-        app.MapCustomerEndpoints();
-        app.MapFleetEndpoints();
-        app.MapEvidenceEndpoints();
-        app.MapCustomerProvisioningProfileEndpoints();
-        app.MapPartnerCustomerEndpoints();
-        app.MapClientOnboardingEndpoints();
-        app.MapWebhookPortalEndpoints();
-        app.MapEventDeploymentEndpoints();
-        app.MapManagedEventInstanceEndpoints();
-        app.MapProviderReconciliationEndpoints();
-        app.MapProvisioningOperationEndpoints();
-        app.MapSupportGrantEndpoints();
-        app.MapCoolifyConnectionEndpoints();
-        app.MapCoolifyDiscoveryEndpoints();
+        app.MapControllers()
+            .WithRequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy);
         return app;
     }
 
@@ -376,6 +356,7 @@ public sealed class ControlPlaneEndpointBaselineTests
     private static string NormalizeRoutePath(string path)
     {
         var normalized = Regex.Replace(path, @"\{([^}:]+):[^}]+\}", "{$1}");
+        normalized = normalized.StartsWith('/') ? normalized : $"/{normalized}";
         return normalized.Length > 1 ? normalized.TrimEnd('/') : normalized;
     }
 

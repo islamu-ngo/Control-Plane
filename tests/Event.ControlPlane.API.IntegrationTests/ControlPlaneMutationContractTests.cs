@@ -2,17 +2,9 @@
 // ABOUTME: Proves missing, unknown, and mismatched mutation metadata fail before application startup.
 
 using Event.ControlPlane.API.Customers;
-using Event.ControlPlane.API.Deployments;
-using Event.ControlPlane.API.Evidence;
-using Event.ControlPlane.API.Fleet;
 using Event.ControlPlane.API.Infrastructure;
-using Event.ControlPlane.API.Initialization;
-using Event.ControlPlane.API.ManagedInstances;
-using Event.ControlPlane.API.Onboarding;
-using Event.ControlPlane.API.Operations;
-using Event.ControlPlane.API.Operators;
 using Event.ControlPlane.API.Partners;
-using Event.ControlPlane.API.Support;
+using Event.ControlPlane.API.Platform;
 using Event.ControlPlane.Application.Authorization;
 using Event.ControlPlane.Application.Features.Customers;
 using Event.ControlPlane.Domain.Accounts;
@@ -125,27 +117,7 @@ public sealed class ControlPlaneMutationContractTests
 
     private static WebApplication BuildProductEndpointApp()
     {
-        var app = BuildApp();
-
-        // Platform-only health, telemetry, OpenAPI, operator, and controller routes are intentionally excluded.
-        app.MapPartnerEndpoints(includeDevelopmentBootstrapInOpenApi: false);
-        app.MapControlPlaneInitializationEndpoints();
-        app.MapOperatorAdministrationEndpoints();
-        app.MapCustomerEndpoints();
-        app.MapFleetEndpoints();
-        app.MapEvidenceEndpoints();
-        app.MapCustomerProvisioningProfileEndpoints();
-        app.MapPartnerCustomerEndpoints();
-        app.MapClientOnboardingEndpoints();
-        app.MapWebhookPortalEndpoints();
-        app.MapEventDeploymentEndpoints();
-        app.MapManagedEventInstanceEndpoints();
-        app.MapProviderReconciliationEndpoints();
-        app.MapProvisioningOperationEndpoints();
-        app.MapSupportGrantEndpoints();
-        app.MapCoolifyConnectionEndpoints();
-        app.MapCoolifyDiscoveryEndpoints();
-        return app;
+        return BuildApp();
     }
 
     private static WebApplication BuildApp()
@@ -154,8 +126,15 @@ public sealed class ControlPlaneMutationContractTests
         {
             EnvironmentName = Environments.Development
         });
+        builder.Services.AddControlPlaneApiPlatform(builder.Configuration);
+        builder.Services.AddPartnerBootstrapVisibility(builder.Environment.IsDevelopment());
         builder.Services.AddSingleton<ISender>(_ => null!);
-        return builder.Build();
+        builder.Services.AddControllers()
+            .AddApplicationPart(typeof(ControlPlaneApiPlatformExtensions).Assembly);
+        var app = builder.Build();
+        app.MapControllers()
+            .WithRequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy);
+        return app;
     }
 
     private static IEnumerable<RouteEndpoint> ProductEndpoints(WebApplication app) =>
