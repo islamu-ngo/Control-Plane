@@ -1,0 +1,7 @@
+<!-- ABOUTME: Negative fixture proving private projects cannot reference public Event source. -->
+<!-- ABOUTME: Supplies an isolated cross-repository ProjectReference to the boundary guard. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../Event/src/Event.Domain/Event.Domain.csproj" />
+  </ItemGroup>
+</Project>

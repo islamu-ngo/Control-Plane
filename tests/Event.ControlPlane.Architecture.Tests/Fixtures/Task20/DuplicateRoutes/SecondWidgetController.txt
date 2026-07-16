@@ -1,0 +1,10 @@
+// ABOUTME: Second half of the duplicate MVC route and operation-name negative fixture.
+// ABOUTME: Repeats the normalized GET /api/widgets/{id} route and GetWidgets operation name.
+
+[ApiController]
+[Route("api/widgets")]
+public sealed class SecondWidgetController : ControllerBase
+{
+    [HttpGet("{id:int}", Name = "GetWidgets")]
+    public IActionResult Get() => Ok();
+}

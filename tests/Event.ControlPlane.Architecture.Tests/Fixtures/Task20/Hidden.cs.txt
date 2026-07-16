@@ -1,0 +1,10 @@
+// ABOUTME: Negative fixture proving ControllerBase classes cannot hide behind non-controller filenames.
+// ABOUTME: Uses a bare HTTP verb attribute to exercise both class and action discovery.
+
+[ApiController]
+[Route("api/hidden")]
+public sealed class HiddenController : ControllerBase
+{
+    [HttpGet]
+    public IActionResult Get() => Ok();
+}

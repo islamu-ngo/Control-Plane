@@ -1,0 +1,6 @@
+// ABOUTME: Negative fixture proving indirect route expressions cannot hide minimal-API registrations.
+// ABOUTME: Exercises constant and concatenated route arguments against the global Map-call guard.
+
+const string ConstantRoute = "/api/widgets/constant";
+app.MapGet(ConstantRoute, () => Results.Ok());
+app.MapGet("/api/widgets/" + "concatenated", () => Results.Ok());

@@ -1,0 +1,10 @@
+// ABOUTME: First half of the duplicate MVC route and operation-name negative fixture.
+// ABOUTME: Defines the canonical widget route that the second fixture intentionally repeats.
+
+[ApiController]
+[Route("api/widgets")]
+public sealed class FirstWidgetController : ControllerBase
+{
+    [HttpGet("{id:guid}", Name = "GetWidgets")]
+    public IActionResult Get() => Ok();
+}

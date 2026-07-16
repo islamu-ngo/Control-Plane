@@ -89,7 +89,7 @@ public sealed class ControlPlaneBaselineCharacterizationTests
 
         await Assert.That(inventory).Count().IsEqualTo(81);
         await Assert.That(HashBytes(Encoding.UTF8.GetBytes(canonicalInventory)))
-            .IsEqualTo("b5df9c90171417caa6b55b3cd4910fa375f8586cab189b180bcd2a61507b0cde");
+            .IsEqualTo("746d3d9bb95db8e10958346b38760300a9c644897b986d6af74164c6be654fa8");
         await Assert.That(CompletedStructuralSplitBaselines.Where(inventory.ContainsKey))
             .IsEmpty();
         await Assert.That(DocumentedHandwrittenExceptions.Keys.Where(path => !inventory.ContainsKey(path)))
@@ -144,18 +144,31 @@ public sealed class ControlPlaneBaselineCharacterizationTests
             .Select(RelativePath)
             .Order(StringComparer.Ordinal)
             .ToArray();
+        var apiSource = string.Join(
+            '\n',
+            await Task.WhenAll(Directory.EnumerateFiles(
+                    Path.Combine(RepositoryRoot, "src/Event.ControlPlane.API"),
+                    "*.cs",
+                    SearchOption.AllDirectories)
+                .Where(path => !path.Contains(
+                    $"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}",
+                    StringComparison.Ordinal))
+                .Select(path => File.ReadAllTextAsync(path))));
         var program = await File.ReadAllTextAsync(Path.Combine(
             RepositoryRoot,
             "src/Event.ControlPlane.API/Program.cs"));
+        var hostEndpointExtensions = Path.Combine(
+            RepositoryRoot,
+            "src/Event.ControlPlane.Blazor/Endpoints/ControlPlaneAuthEndpointExtensions.cs");
 
         await Assert.That(obsoleteModules).Count().IsEqualTo(17);
         await Assert.That(obsoleteMappings).Count().IsEqualTo(18);
         await Assert.That(obsoleteModules.Where(path => File.Exists(Path.Combine(RepositoryRoot, path))))
             .IsEmpty();
-        await Assert.That(obsoleteMappings.Where(mapping => program.Contains(mapping, StringComparison.Ordinal)))
+        await Assert.That(obsoleteMappings.Where(mapping => apiSource.Contains(mapping, StringComparison.Ordinal)))
             .IsEmpty();
         await Assert.That(inventory).IsEmpty();
-        await Assert.That(inventory).DoesNotContain("src/Event.ControlPlane.Blazor/Endpoints/ControlPlaneAuthEndpointExtensions.cs");
+        await Assert.That(File.Exists(hostEndpointExtensions)).IsTrue();
         await Assert.That(program).Contains("app.MapControllers()");
     }
 

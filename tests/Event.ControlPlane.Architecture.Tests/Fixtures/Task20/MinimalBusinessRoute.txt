@@ -1,0 +1,5 @@
+// ABOUTME: Negative fixture proving direct minimal-API business routes are rejected.
+// ABOUTME: Keeps framework endpoint mappings distinct from controller-owned API routes.
+
+app.MapGet("/api/widgets", () => Results.Ok());
+app.MapGroup("/api");
