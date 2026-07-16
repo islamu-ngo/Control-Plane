@@ -471,9 +471,12 @@ public sealed class ClientOnboardingContractTests
         builder.Services.AddSingleton(sender);
         builder.Services.AddSingleton<ICurrentActor, TestActor>();
         builder.Services.AddSingleton<ICerbosDecisionClient, UnavailableDecisionClient>();
+        builder.Services.AddControllers()
+            .AddApplicationPart(typeof(ControlPlaneApiPlatformExtensions).Assembly);
         var app = builder.Build();
         app.UseControlPlaneApiPlatform();
-        app.MapClientOnboardingEndpoints();
+        app.MapControllers()
+            .WithRequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy);
         await app.StartAsync();
         return app;
     }
