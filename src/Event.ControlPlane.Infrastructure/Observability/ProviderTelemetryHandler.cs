@@ -1,4 +1,4 @@
-// ABOUTME: Instruments outbound provider transports with bounded provider, method, and outcome dimensions.
+// ABOUTME: Instruments one outbound provider transport with bounded method and outcome dimensions.
 // ABOUTME: Excludes request URLs, resource identifiers, headers, bodies, credentials, and tenant labels.
 
 using System.Diagnostics;
@@ -54,11 +54,3 @@ internal abstract class ProviderTelemetryHandler(string provider) : DelegatingHa
         }
     }
 }
-
-internal sealed class CoolifyProviderTelemetryHandler() : ProviderTelemetryHandler("coolify");
-
-internal sealed class EventManagementProviderTelemetryHandler()
-    : ProviderTelemetryHandler("event-management");
-
-internal sealed class CallbackProviderTelemetryHandler()
-    : ProviderTelemetryHandler("partner-callback");
