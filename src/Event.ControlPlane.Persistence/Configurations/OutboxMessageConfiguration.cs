@@ -1,5 +1,5 @@
-// ABOUTME: Maps transactional outbox and idempotency state for durable write processing.
-// ABOUTME: Adds poll, deduplication, replay, hash-length, retry, and optimistic concurrency constraints.
+// ABOUTME: Maps OutboxMessage through its focused Control Plane EF Core configuration.
+// ABOUTME: Preserves the existing PostgreSQL table, constraints, indexes, and relationships.
 
 using Event.ControlPlane.Domain.Messaging;
 using Microsoft.EntityFrameworkCore;
@@ -46,31 +46,5 @@ public sealed class OutboxMessageConfiguration : IEntityTypeConfiguration<Outbox
                 "ck_outbox_messages_claim",
                 "(status = 'Processing') = (claim_owner IS NOT NULL AND claim_expires_at IS NOT NULL)");
         });
-    }
-}
-
-public sealed class IdempotencyRecordConfiguration : IEntityTypeConfiguration<IdempotencyRecord>
-{
-    public void Configure(EntityTypeBuilder<IdempotencyRecord> builder)
-    {
-        builder.ConfigureRoot("idempotency_records");
-        builder.Ignore(entity => entity.RequestHash);
-        builder.Property<byte[]>("_requestHash")
-            .HasColumnName("request_hash")
-            .HasMaxLength(IdempotencyRecord.RequestHashLength)
-            .IsFixedLength()
-            .IsRequired();
-        builder.Property(entity => entity.Route).HasMaxLength(500).IsRequired();
-        builder.Property(entity => entity.ActorId).HasMaxLength(200).IsRequired();
-        builder.Property(entity => entity.Key).HasMaxLength(200).IsRequired();
-        builder.Property(entity => entity.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
-        builder.Property(entity => entity.Result).HasMaxLength(IdempotencyRecord.MaximumResultLength);
-        builder.Property(entity => entity.CreatedAt).IsRequired();
-        builder.Property(entity => entity.ExpiresAt).IsRequired();
-        builder.HasIndex(entity => new { entity.Route, entity.ActorId, entity.Key }).IsUnique();
-        builder.HasIndex(entity => entity.ExpiresAt);
-        builder.ToTable(table => table.HasCheckConstraint(
-            "ck_idempotency_records_request_hash_length",
-            $"octet_length(request_hash) = {IdempotencyRecord.RequestHashLength}"));
     }
 }

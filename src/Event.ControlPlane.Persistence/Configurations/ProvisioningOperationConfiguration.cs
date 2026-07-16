@@ -1,5 +1,5 @@
-// ABOUTME: Maps restart-safe provisioning operations and their ordered execution attempts.
-// ABOUTME: Keeps attempts aggregate-owned while constraining versions, lease evidence, and retry order.
+// ABOUTME: Maps ProvisioningOperation through its focused Control Plane EF Core configuration.
+// ABOUTME: Preserves the existing PostgreSQL table, constraints, indexes, and relationships.
 
 using Event.ControlPlane.Domain.Deployments;
 using Event.ControlPlane.Domain.Messaging;
@@ -91,61 +91,5 @@ public sealed class ProvisioningOperationConfiguration : IEntityTypeConfiguratio
         builder.ToTable(table => table.HasCheckConstraint(
             "ck_provisioning_operations_onboarding_kind",
             "(kind = 'ClientOnboarding') = (client_onboarding_order_id IS NOT NULL)"));
-    }
-}
-
-public sealed class DeploymentProviderResourceConfiguration
-    : IEntityTypeConfiguration<DeploymentProviderResource>
-{
-    public void Configure(EntityTypeBuilder<DeploymentProviderResource> builder)
-    {
-        builder.ConfigureRoot("deployment_provider_resources");
-        builder.Property(entity => entity.Kind).HasConversion<string>().HasMaxLength(30).IsRequired();
-        builder.Property(entity => entity.LogicalKey).HasMaxLength(200).IsRequired();
-        builder.Property(entity => entity.ExternalReference).HasMaxLength(200).IsRequired();
-        builder.Property(entity => entity.Ownership).HasConversion<string>().HasMaxLength(30).IsRequired();
-        builder.Property(entity => entity.FirstObservedAt).IsRequired();
-        builder.Property(entity => entity.LastObservedAt).IsRequired();
-        builder.Ignore(entity => entity.CanMutate);
-        builder.HasOne<EventDeployment>()
-            .WithMany()
-            .HasForeignKey(entity => entity.DeploymentId)
-            .OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<Domain.Infrastructure.InfrastructureConnection>()
-            .WithMany()
-            .HasForeignKey(entity => entity.InfrastructureConnectionId)
-            .OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<ProvisioningOperation>()
-            .WithMany()
-            .HasForeignKey(entity => entity.CreatedByOperationId)
-            .OnDelete(DeleteBehavior.Restrict);
-        builder.HasIndex(entity => new { entity.DeploymentId, entity.Kind, entity.LogicalKey }).IsUnique();
-        builder.HasIndex(entity => new
-        {
-            entity.InfrastructureConnectionId,
-            entity.Kind,
-            entity.ExternalReference
-        });
-    }
-}
-
-public sealed class OperationAttemptConfiguration : IEntityTypeConfiguration<OperationAttempt>
-{
-    public void Configure(EntityTypeBuilder<OperationAttempt> builder)
-    {
-        builder.ConfigureRoot("operation_attempts");
-        builder.Property<Guid>("ProvisioningOperationId").IsRequired();
-        builder.Property(entity => entity.Number).IsRequired();
-        builder.Property(entity => entity.Step).HasMaxLength(100).IsRequired();
-        builder.Property(entity => entity.LeaseOwner).HasMaxLength(200).IsRequired();
-        builder.Property(entity => entity.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
-        builder.Property(entity => entity.ErrorCode).HasMaxLength(100);
-        builder.Property(entity => entity.RedactedError).HasMaxLength(500);
-        builder.Property(entity => entity.ExternalCorrelationReference).HasMaxLength(200);
-        builder.Property(entity => entity.StartedAt).IsRequired();
-        builder.HasIndex("ProvisioningOperationId", nameof(OperationAttempt.Number)).IsUnique();
-        builder.ToTable(table => table.HasCheckConstraint(
-            "ck_operation_attempts_number",
-            $"number > 0 AND number <= {ProvisioningOperation.MaximumAttempts}"));
     }
 }
