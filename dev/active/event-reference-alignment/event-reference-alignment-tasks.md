@@ -1,9 +1,9 @@
-<!-- ABOUTME: Tracks the eleven resumed Event-reference alignment tasks after mandatory provider completion. -->
-<!-- ABOUTME: Encodes dependencies, acceptance evidence, and the current A.1 implementation priority. -->
+<!-- ABOUTME: Tracks the eleven pending Event-reference alignment tasks after mandatory providers and Phase S. -->
+<!-- ABOUTME: Records the completed structural prerequisite and keeps A.1 as the exact resume point. -->
 
 # Event Reference Alignment - Task Checklist
 
-Last Updated: 2026-07-15 Europe/Brussels
+Last Updated: 2026-07-16 Europe/Brussels
 
 ## Status Summary
 
@@ -11,7 +11,7 @@ Last Updated: 2026-07-15 Europe/Brussels
 - **Progress:** 0/11 resumed tasks complete; historical Phase 0 is complete.
 - **Current priority:** A.1 Freeze Runtime/OpenAPI Posture Inventory
 - **Next recommended slice:** A.1-A.2
-- **Foundation:** mandatory provider workstream complete at 56/56 through Phase F acceptance.
+- **Foundation:** mandatory provider workstream complete at 56/56 and Phase S - COMPLETE.
 
 ## Implementation Rules
 
@@ -32,13 +32,22 @@ Last Updated: 2026-07-15 Europe/Brussels
 - [x] Deterministic generated contracts.
 - [x] Mandatory pause and handoff, now released by completed Phase F.
 
+## Phase S - COMPLETE
+
+- [x] Focus Domain, Application CQRS/MediatR, Persistence repositories/EF configurations, and Infrastructure provider adapters into final capability-owned files.
+- [x] Replace all 17 API business endpoint-extension modules with 20 thin MVC controllers while leaving framework-native and Blazor host mappings in their correct owners.
+- [x] Preserve version-neutral routes, operation IDs, authentication, rate/timeout, JSON, RFC7807, HAL, NDJSON, and Partner bootstrap visibility.
+- [x] Keep controller dispatch centralized through MediatR/manual validation, shared result mapping, and one batched fail-closed Cerbos HAL filter.
+- [x] Prove deterministic OpenAPI/client generation, unchanged EF model/migrations, mandatory provider behavior, and public/private independence.
+- [x] Record the exact Tasks 1-20 evidence paths in `event-reference-alignment-plan.md`; Phase S does not mark any Wave A-D task complete.
+
 ## Wave A - HTTP and Workload Contracts
 
 - [ ] **A.1 Freeze Runtime/OpenAPI Posture Inventory**
   - **Files:** API metadata/OpenAPI owners; API and Architecture contract tests.
   - **Acceptance:** every operation has method/path/operation ID/auth class/rate/timeout/JSON posture; every sensitive operation references the current Cerbos catalog; every mutation references the HAL registry; omissions/duplicates fail.
   - **Validation:** API, Architecture, generated contracts.
-  - **Dependencies:** mandatory foundation.
+  - **Dependencies:** mandatory foundation and completed Phase S.
   - **Effort:** L.
 
 - [ ] **A.2 Add Risk-Weighted HTTP Contract Suites**
@@ -123,5 +132,7 @@ Last Updated: 2026-07-15 Europe/Brussels
 - [x] All three alignment documents say Active and A.1 current.
 - [x] No superseded local decision, legacy webhook, or alternative-provider assumption remains.
 - [x] Mandatory provider completion is a prerequisite, not duplicated work.
+- [x] Phase S is a completed prerequisite with Tasks 1-20 evidence indexed in the plan.
+- [x] A.1 and all later HTTP/HAL/browser/theme/product tasks remain pending.
 - [x] Public Event has no F.3-authored modification.
 - [x] `git diff --check` passes.

@@ -53,6 +53,72 @@ public sealed class EventReferenceAlignmentTests
         }
     }
 
+    [Test]
+    public async Task PhaseS_HandoffIsCompleteAndLeavesA1Pending()
+    {
+        string root = FindRepositoryRoot();
+        string directory = Path.Combine(root, "dev/active/event-reference-alignment");
+        string plan = await File.ReadAllTextAsync(Path.Combine(directory, "event-reference-alignment-plan.md"));
+        string context = await File.ReadAllTextAsync(Path.Combine(directory, "event-reference-alignment-context.md"));
+        string tasks = await File.ReadAllTextAsync(Path.Combine(directory, "event-reference-alignment-tasks.md"));
+        string combined = string.Join('\n', plan, context, tasks);
+
+        foreach (string required in new[]
+        {
+            "Phase S - COMPLETE",
+            "controller-first",
+            "version-neutral",
+            "thin MVC",
+            "manual validation",
+            "RFC7807",
+            "batched",
+            "fail closed",
+            "deterministic",
+            "EF model",
+            "cross-process"
+        })
+        {
+            await Assert.That(combined).Contains(required);
+        }
+
+        await Assert.That(tasks).Contains("- [ ] **A.1 Freeze Runtime/OpenAPI Posture Inventory**");
+        await Assert.That(tasks).DoesNotContain("- [x] **A.1 Freeze Runtime/OpenAPI Posture Inventory**");
+        await Assert.That(FindHandoffViolations(combined)).IsEmpty();
+    }
+
+    [Test]
+    public async Task PhaseSFixture_RejectsCompletedA1AndMissingEvidence()
+    {
+        string root = FindRepositoryRoot();
+        string fixture = await File.ReadAllTextAsync(Path.Combine(
+            root,
+            "tests/Event.ControlPlane.Architecture.Tests/Fixtures/Task21/InvalidAlignmentHandoff.md"));
+        string violations = string.Join('\n', FindHandoffViolations(fixture));
+
+        await Assert.That(violations).Contains("A.1 must remain pending");
+        await Assert.That(violations).Contains("missing evidence reference");
+    }
+
+    private static IReadOnlyList<string> FindHandoffViolations(string document)
+    {
+        var violations = new List<string>();
+        if (document.Contains("- [x] **A.1 Freeze Runtime/OpenAPI Posture Inventory**", StringComparison.Ordinal))
+        {
+            violations.Add("A.1 must remain pending");
+        }
+
+        for (int task = 1; task <= 20; task++)
+        {
+            string evidencePath = $".omo/evidence/task-{task}-control-plane-structure-mvc-alignment.txt";
+            if (!document.Contains(evidencePath, StringComparison.Ordinal))
+            {
+                violations.Add($"missing evidence reference: {evidencePath}");
+            }
+        }
+
+        return violations;
+    }
+
     private static string FindRepositoryRoot()
     {
         var current = new DirectoryInfo(AppContext.BaseDirectory);

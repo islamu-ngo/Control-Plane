@@ -1,9 +1,9 @@
-<!-- ABOUTME: Defines the resumed Event-reference alignment plan after mandatory provider completion. -->
-<!-- ABOUTME: Splits remaining HTTP, HAL, browser, operational, and CSS evidence into eleven executable tasks. -->
+<!-- ABOUTME: Defines the resumed Event-reference alignment plan after mandatory providers and structural alignment. -->
+<!-- ABOUTME: Records completed Phase S ownership before the eleven pending HTTP, HAL, browser, operations, and CSS tasks. -->
 
 # Event Reference Alignment - Resumed Implementation Plan
 
-Last Updated: 2026-07-15 Europe/Brussels
+Last Updated: 2026-07-16 Europe/Brussels
 
 ## 0. Planning Metadata
 
@@ -11,6 +11,7 @@ Last Updated: 2026-07-15 Europe/Brussels
 - **Task directory:** `dev/active/event-reference-alignment/`
 - **Progress:** 0/11 resumed tasks complete; historical Phase 0 remains complete.
 - **Current task:** A.1 Freeze Runtime/OpenAPI Posture Inventory
+- **Structural prerequisite:** Phase S - COMPLETE
 - **Evidence source:** `dev/report/EVENT_REFERENCE_ALIGNMENT_REPORT.md`, current private source/contracts/tests, and the completed 56/56 `mandatory-platform-dependencies` workstream.
 - **Public boundary:** Public Event remains independently buildable and read-only for this workstream. Runtime protocols and documented patterns are references; there is no project reference.
 
@@ -29,7 +30,28 @@ These are locked dependencies. The resumed tasks extend contract and user eviden
 
 Historical Phase 0 also remains complete: mutation methods are explicit, customer update advertises PUT, runtime mutation inventory is executable, production identity values are canonical, and generated artifacts are deterministic.
 
-## 2. Active Scope
+## 2. Phase S - COMPLETE
+
+Phase S completed the controller-first structural prerequisite without changing the wire or data contract:
+
+- Domain types now have focused ownership inside their existing bounded-context folders.
+- Application owns CQRS requests, handlers, contracts, ports, and services in focused files. Thin MVC controllers bind transport input and dispatch through MediatR; Application handlers retain manual validation.
+- Persistence owns capability-specific repository implementations and one focused EF configuration per entity. The EF model, snapshot, and all applied migrations remain unchanged.
+- Infrastructure owns focused provider/capability adapters. Coolify, Keycloak, Cerbos, Svix, protected storage, telemetry, and generated provider boundaries retain their mandatory behavior.
+- API business transport is owned by 20 version-neutral controllers. All 17 business `*EndpointExtensions.cs` modules and their 18 mappings are gone; framework health, telemetry, OpenAPI, controller mapping, and relation validation remain native in `Program.cs`. The Blazor authentication endpoint extension remains host-owned and explicitly out of API scope.
+- The centralized flow is thin MVC -> MediatR/manual validation -> shared `ApplicationResult`/RFC7807 mapping -> one shared HAL filter. That filter batches Cerbos decisions and fails closed when authorization is unavailable or indeterminate; controllers do not inspect roles or authorize individual links.
+- Route templates, operation IDs, authentication, rate/timeout metadata, JSON, RFC7807, HAL, NDJSON, and development-only Partner bootstrap visibility remain contract-equivalent. OpenAPI and the Blazor client are deterministic generated outputs.
+
+### Phase S evidence
+
+- Tasks 1-5: `.omo/evidence/task-1-control-plane-structure-mvc-alignment.txt`, `.omo/evidence/task-2-control-plane-structure-mvc-alignment.txt`, `.omo/evidence/task-3-control-plane-structure-mvc-alignment.txt`, `.omo/evidence/task-4-control-plane-structure-mvc-alignment.txt`, `.omo/evidence/task-5-control-plane-structure-mvc-alignment.txt`.
+- Tasks 6-10: `.omo/evidence/task-6-control-plane-structure-mvc-alignment.txt`, `.omo/evidence/task-7-control-plane-structure-mvc-alignment.txt`, `.omo/evidence/task-8-control-plane-structure-mvc-alignment.txt`, `.omo/evidence/task-9-control-plane-structure-mvc-alignment.txt`, `.omo/evidence/task-10-control-plane-structure-mvc-alignment.txt`.
+- Tasks 11-15: `.omo/evidence/task-11-control-plane-structure-mvc-alignment.txt`, `.omo/evidence/task-12-control-plane-structure-mvc-alignment.txt`, `.omo/evidence/task-13-control-plane-structure-mvc-alignment.txt`, `.omo/evidence/task-14-control-plane-structure-mvc-alignment.txt`, `.omo/evidence/task-15-control-plane-structure-mvc-alignment.txt`.
+- Tasks 16-20: `.omo/evidence/task-16-control-plane-structure-mvc-alignment.txt`, `.omo/evidence/task-17-control-plane-structure-mvc-alignment.txt`, `.omo/evidence/task-18-control-plane-structure-mvc-alignment.txt`, `.omo/evidence/task-19-control-plane-structure-mvc-alignment.txt`, `.omo/evidence/task-20-control-plane-structure-mvc-alignment.txt`.
+
+The exact resume point is A.1. Phase S does not complete any HTTP posture, HAL client, browser, operational, theme, or product task in Waves A-D.
+
+## 3. Active Scope
 
 The remaining work is limited to four waves:
 
@@ -40,7 +62,7 @@ The remaining work is limited to four waves:
 
 Sensitive request classification, provider deployment, webhook delivery, restore, outage, and provenance programs are complete and are not repeated here.
 
-## 3. Non-Negotiable Constraints
+## 4. Non-Negotiable Constraints
 
 1. Preserve Keycloak-only human authentication, Cerbos-only fine-grained authorization, Svix-only outbound webhooks, and Coolify-only orchestration.
 2. HAL links remain the browser's sole mutation authority.
@@ -53,11 +75,11 @@ Sensitive request classification, provider deployment, webhook delivery, restore
 9. Applied migrations remain immutable.
 10. Update plan, context, and tasks after each completed task.
 
-## 4. Architecture Decisions
+## 5. Architecture Decisions
 
 ### AD-01: Behavior parity, not framework cloning
 
-Control Plane keeps endpoint modules, private operator workflows, and its fleet-console design. Event patterns are adopted only where the invariant is applicable.
+Control Plane keeps private operator workflows and its fleet-console design behind version-neutral MVC controllers. Event patterns are adopted only where the invariant is applicable.
 
 ### AD-02: Provider foundations are prerequisites
 
@@ -75,7 +97,7 @@ Unit, API, bUnit, and provider tests remain necessary but do not prove authentic
 
 Theme/CSS consolidation is last. Characterization or duplicate styling is removed only after browser and component evidence proves the replacement.
 
-## 5. Resumed Task Plan
+## 6. Resumed Task Plan
 
 ### Wave A - HTTP and Workload Contracts
 
@@ -85,7 +107,7 @@ Theme/CSS consolidation is last. Characterization or duplicate styling is remove
 - **Files:** API metadata/OpenAPI owners; `tests/Event.ControlPlane.API.IntegrationTests`; Architecture tests; generated schemas only through the generator.
 - **Acceptance:** runtime routes and OpenAPI match; every sensitive operation maps to the closed catalog; platform health/auth/bootstrap exceptions are explicit; duplicates or omissions fail.
 - **Validation:** API, Architecture, deterministic contracts.
-- **Dependencies:** completed mandatory foundation.
+- **Dependencies:** completed mandatory foundation and completed Phase S.
 
 #### A.2 Add Risk-Weighted HTTP Contract Suites
 
@@ -166,7 +188,7 @@ Theme/CSS consolidation is last. Characterization or duplicate styling is remove
 - **Validation:** component tests, C.2-C.3 Playwright matrix, scoped style audit.
 - **Dependencies:** C.2, C.3.
 
-## 6. Verification Baseline
+## 7. Verification Baseline
 
 Run project-level tests serially where projects share generated/build outputs:
 
@@ -183,6 +205,6 @@ bash scripts/check-mandatory-architecture.sh
 
 Browser and operational tasks add their own exact commands/artifact cleanup to the task checklist when implemented.
 
-## 7. Definition of Done
+## 8. Definition of Done
 
 This resumed workstream is complete when all 11 tasks are checked, HTTP posture and high-risk failures are executable, all mutation links validate and dispatch through one client boundary, authenticated browser evidence covers six routes and required preference/reconnect states, remaining operational gaps are drilled, theme/CSS ownership is consolidated behind evidence, generated contracts remain deterministic, and the public Event repository remains independently buildable and unmodified by this workstream.
