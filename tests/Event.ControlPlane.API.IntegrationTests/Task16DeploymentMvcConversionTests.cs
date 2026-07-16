@@ -9,6 +9,9 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ApiExplorer;
+using Microsoft.AspNetCore.Mvc.Formatters;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -83,9 +86,9 @@ public sealed class Task16DeploymentMvcConversionTests
             await Assert.That(action.GetCustomAttribute<EndpointDescriptionAttribute>()?.Description)
                 .IsEqualTo(expected.Description);
             await Assert.That(action.GetCustomAttributes<ProducesResponseTypeAttribute>()
-                    .Select(metadata => metadata.StatusCode)
+                    .Select(ResponseContract)
                     .Order())
-                .IsEquivalentTo(expected.ResponseStatuses.Order());
+                .IsEquivalentTo(ExpectedResponseContracts(expected));
 
             ControlPlaneMutationRelationMetadata? mutation =
                 action.GetCustomAttribute<ControlPlaneMutationRelationMetadata>();
@@ -106,6 +109,7 @@ public sealed class Task16DeploymentMvcConversionTests
 
         await Assert.That(idempotencyKey.GetCustomAttribute<FromHeaderAttribute>()?.Name)
             .IsEqualTo("Idempotency-Key");
+        await Assert.That(idempotencyKey.GetCustomAttribute<BindRequiredAttribute>()).IsNotNull();
         await Assert.That(provision.GetCustomAttributes<ProducesResponseTypeAttribute>()
                 .Select(metadata => metadata.StatusCode))
             .Contains(StatusCodes.Status409Conflict);
@@ -123,6 +127,20 @@ public sealed class Task16DeploymentMvcConversionTests
         return directory?.FullName
             ?? throw new DirectoryNotFoundException("Could not locate Event.ControlPlane.slnx.");
     }
+
+    private static string ResponseContract(ProducesResponseTypeAttribute metadata)
+    {
+        var contentTypes = new MediaTypeCollection();
+        ((IApiResponseMetadataProvider)metadata).SetContentTypes(contentTypes);
+        return $"{metadata.StatusCode}:{string.Join(',', contentTypes.Order(StringComparer.Ordinal))}";
+    }
+
+    private static string[] ExpectedResponseContracts(ActionContract expected) =>
+        expected.ResponseStatuses
+            .Select((statusCode, index) =>
+                $"{statusCode}:{(index == 0 ? "application/json" : "application/problem+json")}")
+            .Order(StringComparer.Ordinal)
+            .ToArray();
 
     private sealed record ActionContract(
         string Action,

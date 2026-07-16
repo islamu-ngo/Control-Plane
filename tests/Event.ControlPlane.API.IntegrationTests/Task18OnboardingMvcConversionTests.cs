@@ -23,6 +23,7 @@ using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.Mvc.Formatters;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.AspNetCore.RateLimiting;
 using MvcProblemDetails = Microsoft.AspNetCore.Mvc.ProblemDetails;
@@ -140,6 +141,7 @@ public sealed class Task18OnboardingMvcConversionTests
             string routeName = write.GetCustomAttribute<HttpPostAttribute>()!.Name!;
             bool hasIdempotencyHeader = write.GetParameters().Any(parameter =>
                 parameter.GetCustomAttribute<FromHeaderAttribute>()?.Name == "Idempotency-Key"
+                && parameter.GetCustomAttribute<BindRequiredAttribute>() is not null
                 && parameter.ParameterType == typeof(string));
             await Assert.That(hasIdempotencyHeader).IsEqualTo(idempotentWrites.Contains(routeName));
         }

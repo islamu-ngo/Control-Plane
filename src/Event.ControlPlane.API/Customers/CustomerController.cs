@@ -13,6 +13,7 @@ using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using MvcProblemDetails = Microsoft.AspNetCore.Mvc.ProblemDetails;
 
@@ -65,7 +66,7 @@ public sealed class CustomerController(ISender sender) : ControllerBase
     [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.Create, "POST")]
     public async Task<ActionResult> Create(
         [FromBody] CreateCustomerAccountRequest request,
-        [FromHeader(Name = "Idempotency-Key")] string idempotencyKey,
+        [FromHeader(Name = "Idempotency-Key"), BindRequired] string idempotencyKey,
         CancellationToken cancellationToken)
     {
         var result = await sender.Send(
@@ -95,7 +96,7 @@ public sealed class CustomerController(ISender sender) : ControllerBase
     public async Task<ActionResult> Update(
         Guid customerAccountId,
         [FromBody] UpdateCustomerAccountRequest request,
-        [FromHeader(Name = "Idempotency-Key")] string idempotencyKey,
+        [FromHeader(Name = "Idempotency-Key"), BindRequired] string idempotencyKey,
         CancellationToken cancellationToken)
     {
         var result = await sender.Send(
@@ -125,7 +126,7 @@ public sealed class CustomerController(ISender sender) : ControllerBase
     public async Task<ActionResult> Archive(
         Guid customerAccountId,
         [FromBody] CustomerLifecycleRequest request,
-        [FromHeader(Name = "Idempotency-Key")] string idempotencyKey,
+        [FromHeader(Name = "Idempotency-Key"), BindRequired] string idempotencyKey,
         CancellationToken cancellationToken)
     {
         var result = await sender.Send(
@@ -152,7 +153,7 @@ public sealed class CustomerController(ISender sender) : ControllerBase
     public async Task<ActionResult> Restore(
         Guid customerAccountId,
         [FromBody] CustomerLifecycleRequest request,
-        [FromHeader(Name = "Idempotency-Key")] string idempotencyKey,
+        [FromHeader(Name = "Idempotency-Key"), BindRequired] string idempotencyKey,
         CancellationToken cancellationToken)
     {
         var result = await sender.Send(

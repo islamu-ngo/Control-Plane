@@ -22,6 +22,7 @@ using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.Mvc.Formatters;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
@@ -157,6 +158,14 @@ public sealed class Task12MvcConversionTests
             .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .Count(method => method.GetCustomAttributes<HttpMethodAttribute>().Any()));
         await Assert.That(declaredActionCount).IsEqualTo(18);
+
+        ParameterInfo[] evidenceParameters = typeof(EvidenceController)
+            .GetMethod(nameof(EvidenceController.Export))!
+            .GetParameters();
+        await Assert.That(evidenceParameters
+                .Where(parameter => parameter.GetCustomAttribute<BindRequiredAttribute>() is not null)
+                .Select(parameter => parameter.Name!))
+            .IsEquivalentTo(new[] { "from", "to" });
     }
 
     [Test]

@@ -11,6 +11,7 @@ using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using MvcProblemDetails = Microsoft.AspNetCore.Mvc.ProblemDetails;
 
@@ -38,7 +39,7 @@ public sealed class ClientOnboardingController(ISender sender) : ControllerBase
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
     public async Task<ActionResult> Preview(
         [FromBody] ClientOnboardingRequest request,
-        [FromHeader(Name = "Idempotency-Key")] string idempotencyKey,
+        [BindRequired, FromHeader(Name = "Idempotency-Key")] string idempotencyKey,
         CancellationToken cancellationToken)
     {
         var result = await sender.Send(
@@ -64,7 +65,7 @@ public sealed class ClientOnboardingController(ISender sender) : ControllerBase
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
     public async Task<ActionResult> Create(
         [FromBody] ClientOnboardingRequest request,
-        [FromHeader(Name = "Idempotency-Key")] string idempotencyKey,
+        [BindRequired, FromHeader(Name = "Idempotency-Key")] string idempotencyKey,
         CancellationToken cancellationToken)
     {
         var result = await sender.Send(
@@ -160,7 +161,7 @@ public sealed class ClientOnboardingController(ISender sender) : ControllerBase
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
     public async Task<ActionResult> Approve(
         [FromRoute] Guid onboardingOrderId,
-        [FromHeader(Name = "Idempotency-Key")] string idempotencyKey,
+        [BindRequired, FromHeader(Name = "Idempotency-Key")] string idempotencyKey,
         CancellationToken cancellationToken)
     {
         var result = await sender.Send(
@@ -187,7 +188,7 @@ public sealed class ClientOnboardingController(ISender sender) : ControllerBase
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
     public async Task<ActionResult> Execute(
         [FromRoute] Guid onboardingOrderId,
-        [FromHeader(Name = "Idempotency-Key")] string idempotencyKey,
+        [BindRequired, FromHeader(Name = "Idempotency-Key")] string idempotencyKey,
         CancellationToken cancellationToken)
     {
         var result = await sender.Send(
@@ -214,7 +215,7 @@ public sealed class ClientOnboardingController(ISender sender) : ControllerBase
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
     public async Task<ActionResult> Cancel(
         [FromRoute] Guid onboardingOrderId,
-        [FromHeader(Name = "Idempotency-Key")] string idempotencyKey,
+        [BindRequired, FromHeader(Name = "Idempotency-Key")] string idempotencyKey,
         CancellationToken cancellationToken)
     {
         var result = await sender.Send(
@@ -241,7 +242,7 @@ public sealed class ClientOnboardingController(ISender sender) : ControllerBase
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
     public async Task<ActionResult> Retry(
         [FromRoute] Guid onboardingOrderId,
-        [FromHeader(Name = "Idempotency-Key")] string idempotencyKey,
+        [BindRequired, FromHeader(Name = "Idempotency-Key")] string idempotencyKey,
         CancellationToken cancellationToken)
     {
         var result = await sender.Send(

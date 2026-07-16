@@ -10,6 +10,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ApiExplorer;
+using Microsoft.AspNetCore.Mvc.Formatters;
 using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -100,10 +102,20 @@ public sealed class Task15CoolifyMvcConversionTests
                     .IsEqualTo(expected.Summary);
                 await Assert.That(action.GetCustomAttribute<EndpointDescriptionAttribute>()?.Description)
                     .IsEmpty();
-                await Assert.That(action.GetCustomAttributes<ProducesResponseTypeAttribute>()
-                        .Select(metadata => metadata.StatusCode)
-                        .Order())
+                ProducesResponseTypeAttribute[] responses =
+                    action.GetCustomAttributes<ProducesResponseTypeAttribute>().ToArray();
+                await Assert.That(responses.Select(metadata => metadata.StatusCode).Order())
                     .IsEquivalentTo(expected.ResponseStatuses.Order());
+                foreach (ProducesResponseTypeAttribute response in responses)
+                {
+                    var contentTypes = new MediaTypeCollection();
+                    ((IApiResponseMetadataProvider)response).SetContentTypes(contentTypes);
+                    string expectedContentType = response.StatusCode is >= 200 and < 300
+                        ? "application/json"
+                        : "application/problem+json";
+                    await Assert.That(contentTypes.ToArray())
+                        .IsEquivalentTo([expectedContentType]);
+                }
 
                 ControlPlaneMutationRelationMetadata? mutation =
                     action.GetCustomAttribute<ControlPlaneMutationRelationMetadata>();

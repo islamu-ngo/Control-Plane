@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.Mvc.Formatters;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.AspNetCore.RateLimiting;
 using MvcProblemDetails = Microsoft.AspNetCore.Mvc.ProblemDetails;
@@ -118,6 +119,31 @@ public sealed class Task13CustomerMvcConversionTests
                     expected.MutationRelation is null ? null : expected.Method);
             }
         }
+
+        Type customerController = api.GetType(
+            "Event.ControlPlane.API.Customers.CustomerController")!;
+        var requiredIdempotencyHeaders = customerController
+            .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)
+            .SelectMany(action => action.GetParameters()
+                .Where(parameter => parameter.GetCustomAttribute<FromHeaderAttribute>()?.Name
+                    == "Idempotency-Key")
+                .Select(parameter => new
+                {
+                    OperationId = action.GetCustomAttribute<HttpMethodAttribute>()?.Name
+                        ?? throw new InvalidOperationException(
+                            $"{action.Name} does not declare an operation identifier."),
+                    Required = parameter.GetCustomAttribute<BindRequiredAttribute>() is not null
+                }))
+            .ToArray();
+        await Assert.That(requiredIdempotencyHeaders.Select(header => header.OperationId))
+            .IsEquivalentTo(new[]
+            {
+                "CreateCustomerAccount",
+                "UpdateCustomerAccount",
+                "ArchiveCustomerAccount",
+                "RestoreCustomerAccount"
+            });
+        await Assert.That(requiredIdempotencyHeaders.All(header => header.Required)).IsTrue();
     }
 
     [Test]

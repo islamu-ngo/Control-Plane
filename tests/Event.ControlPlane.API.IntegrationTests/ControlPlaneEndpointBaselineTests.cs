@@ -1,6 +1,7 @@
 // ABOUTME: Freezes the API business route snapshot, OpenAPI contract, and runtime transport metadata.
 // ABOUTME: Keeps Partner bootstrap visibility, NDJSON evidence export, and HAL mutation metadata on a tight baseline.
 
+using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Event.ControlPlane.API.Authentication;
@@ -14,6 +15,10 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Http.Timeouts;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ApiExplorer;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.Formatters;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -281,8 +286,21 @@ public sealed class ControlPlaneEndpointBaselineTests
             .Order(StringComparer.Ordinal)
             .ToArray();
 
-    private static string[] RuntimeResponseContracts(RouteEndpoint endpoint) =>
-        endpoint.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>()
+    private static string[] RuntimeResponseContracts(RouteEndpoint endpoint)
+    {
+        if (endpoint.Metadata.GetMetadata<ControllerActionDescriptor>() is { } action)
+        {
+            return action.MethodInfo.GetCustomAttributes<ProducesResponseTypeAttribute>()
+                .GroupBy(metadata => metadata.StatusCode)
+                .Select(group => $"{group.Key}:{string.Join(',', group
+                    .SelectMany(ContentTypes)
+                    .Distinct(StringComparer.Ordinal)
+                    .Order(StringComparer.Ordinal))}")
+                .Order(StringComparer.Ordinal)
+                .ToArray();
+        }
+
+        return endpoint.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>()
             .GroupBy(metadata => metadata.StatusCode)
             .Select(group => $"{group.Key}:{string.Join(',', group
                 .SelectMany(metadata => metadata.ContentTypes)
@@ -290,6 +308,14 @@ public sealed class ControlPlaneEndpointBaselineTests
                 .Order(StringComparer.Ordinal))}")
             .Order(StringComparer.Ordinal)
             .ToArray();
+    }
+
+    private static string[] ContentTypes(ProducesResponseTypeAttribute metadata)
+    {
+        var contentTypes = new MediaTypeCollection();
+        ((IApiResponseMetadataProvider)metadata).SetContentTypes(contentTypes);
+        return contentTypes.ToArray();
+    }
 
     private static string ExpectedSecurityScheme(RouteEndpoint endpoint)
     {

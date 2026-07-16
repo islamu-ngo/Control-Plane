@@ -11,6 +11,7 @@ using Event.ControlPlane.Domain.Accounts;
 using MediatR;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -140,7 +141,10 @@ public sealed class ControlPlaneMutationContractTests
     private static IEnumerable<RouteEndpoint> ProductEndpoints(WebApplication app) =>
         ((IEndpointRouteBuilder)app).DataSources
         .SelectMany(source => source.Endpoints)
-        .OfType<RouteEndpoint>();
+        .OfType<RouteEndpoint>()
+        .Where(endpoint => endpoint.Metadata.GetMetadata<ControllerActionDescriptor>()
+            ?.ControllerTypeInfo.Assembly.GetName().Name ==
+            typeof(ControlPlaneApiPlatformExtensions).Assembly.GetName().Name);
 
     private static bool IsMutationMethod(string method) =>
         HttpMethods.IsPost(method)

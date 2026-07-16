@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ApplicationModels;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using MvcProblemDetails = Microsoft.AspNetCore.Mvc.ProblemDetails;
 
@@ -39,7 +40,7 @@ public sealed class ManagedInstanceRegistrationController(ISender sender) : Cont
     [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.CompleteRegistration, "POST")]
     public async Task<ActionResult> Complete(
         Guid managedEventInstanceId,
-        [FromHeader(Name = ManagedInstanceRegistrationHeaders.Challenge)] string registrationToken,
+        [FromHeader(Name = ManagedInstanceRegistrationHeaders.Challenge), BindRequired] string registrationToken,
         [FromBody] CompleteManagedInstanceRegistrationRequest request,
         CancellationToken cancellationToken)
     {

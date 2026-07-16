@@ -17,6 +17,7 @@ using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using MvcProblemDetails = Microsoft.AspNetCore.Mvc.ProblemDetails;
 
@@ -227,7 +228,7 @@ public sealed class ManagedEventInstanceController(ISender sender) : ControllerB
     [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.Redeploy, "POST")]
     public async Task<ActionResult> Redeploy(
         Guid managedEventInstanceId,
-        [FromHeader(Name = "Idempotency-Key")] string idempotencyKey,
+        [FromHeader(Name = "Idempotency-Key"), BindRequired] string idempotencyKey,
         CancellationToken cancellationToken)
     {
         var result = await sender.Send(
@@ -252,7 +253,7 @@ public sealed class ManagedEventInstanceController(ISender sender) : ControllerB
     [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.Restart, "POST")]
     public async Task<ActionResult> Restart(
         Guid managedEventInstanceId,
-        [FromHeader(Name = "Idempotency-Key")] string idempotencyKey,
+        [FromHeader(Name = "Idempotency-Key"), BindRequired] string idempotencyKey,
         CancellationToken cancellationToken)
     {
         var result = await sender.Send(

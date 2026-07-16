@@ -15,11 +15,20 @@ public static class ControlPlaneOpenApiExtensions
     private const string BearerScheme = "humanBearer";
     private const string PartnerMachineBearerScheme = "partnerMachineBearer";
     private const string RegistrationChallengeScheme = "registrationChallenge";
+    private static readonly HashSet<string> NullableEnumSchemaNames = typeof(ControlPlaneOpenApiExtensions)
+        .Assembly.GetTypes()
+        .SelectMany(type => type.GetProperties())
+        .Select(property => Nullable.GetUnderlyingType(property.PropertyType))
+        .Where(type => type?.IsEnum == true)
+        .Select(type => type!.Name)
+        .ToHashSet(StringComparer.Ordinal);
 
     public static IServiceCollection AddControlPlaneOpenApi(this IServiceCollection services)
     {
         services.AddOpenApi(options =>
         {
+            options.ShouldInclude = description =>
+                description.GroupName is null || description.GroupName == "v0.1";
             options.AddDocumentTransformer((document, _, _) =>
             {
                 document.Info.Title = "Event Control Plane API";
@@ -51,10 +60,32 @@ public static class ControlPlaneOpenApiExtensions
                     Name = ManagedInstanceRegistrationHeaders.Challenge,
                     Description = "One-time managed Event registration challenge."
                 };
+                if (document.Components.Schemas is { } schemas)
+                {
+                    foreach ((string name, IOpenApiSchema schema) in schemas)
+                    {
+                        if (NullableEnumSchemaNames.Contains(name)
+                            && schema.Enum is { } enumValues
+                            && enumValues.All(value => value is not null))
+                        {
+                            enumValues.Add(null!);
+                        }
+                    }
+                }
+
                 return Task.CompletedTask;
             });
             options.AddOperationTransformer((operation, context, _) =>
             {
+                if (operation.RequestBody is OpenApiRequestBody { Content: { } requestContent } requestBody
+                    && requestContent.TryGetValue("application/json", out var jsonContent))
+                {
+                    requestBody.Content = new Dictionary<string, OpenApiMediaType>(StringComparer.Ordinal)
+                    {
+                        ["application/json"] = jsonContent
+                    };
+                }
+
                 if (string.Equals(
                         operation.OperationId,
                         "ExportOperationalEvidence",

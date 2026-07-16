@@ -18,6 +18,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Formatters;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,6 +35,7 @@ public sealed class Task17ManagedInstanceMvcContractTests
     {
         await using WebApplication app = BuildMvcApp();
         var routes = Routes(app);
+        var apiDescriptions = ApiDescriptions(app);
 
         await Assert.That(routes.Keys.Order(StringComparer.Ordinal))
             .IsEquivalentTo(Expected.Keys.Order(StringComparer.Ordinal));
@@ -54,6 +56,10 @@ public sealed class Task17ManagedInstanceMvcContractTests
                 .IsEquivalentTo(ExpectedResponseContracts(expected));
             await Assert.That(HeaderNames(endpoint))
                 .IsEquivalentTo(expected.HeaderNames);
+            await Assert.That(RequiredHeaderNames(endpoint))
+                .IsEquivalentTo(ExpectedRequiredHeaderNames(key));
+            await Assert.That(RequiredApiHeaderNames(apiDescriptions[key]))
+                .IsEquivalentTo(ExpectedRequiredHeaderNames(key));
 
             var mutation = endpoint.Metadata.GetMetadata<ControlPlaneMutationRelationMetadata>();
             await Assert.That(mutation?.Relation).IsEqualTo(expected.MutationRelation);
@@ -198,6 +204,17 @@ public sealed class Task17ManagedInstanceMvcContractTests
         .Where(item => item.Path.StartsWith("/api/managed-event-instances", StringComparison.Ordinal))
         .ToDictionary(item => $"{item.Method} {item.Path}", item => item.Endpoint, StringComparer.Ordinal);
 
+    private static Dictionary<string, ApiDescription> ApiDescriptions(WebApplication app) =>
+        app.Services.GetRequiredService<IApiDescriptionGroupCollectionProvider>()
+            .ApiDescriptionGroups.Items
+            .SelectMany(group => group.Items)
+            .Where(description => description.RelativePath?.StartsWith(
+                "api/managed-event-instances",
+                StringComparison.Ordinal) is true)
+            .ToDictionary(
+                description => $"{description.HttpMethod} {Normalize(description.RelativePath!)}",
+                StringComparer.Ordinal);
+
     private static string Normalize(string path)
     {
         string normalized = Regex.Replace(path, @"\{([^}:]+):[^}]+\}", "{$1}");
@@ -235,6 +252,33 @@ public sealed class Task17ManagedInstanceMvcContractTests
             .OfType<string>()
             .Order(StringComparer.Ordinal)
             .ToArray();
+
+    private static string[] RequiredHeaderNames(RouteEndpoint endpoint) =>
+        endpoint.Metadata.GetMetadata<ControllerActionDescriptor>()!.MethodInfo
+            .GetParameters()
+            .Where(parameter => parameter.GetCustomAttribute<BindRequiredAttribute>() is not null)
+            .Select(parameter => parameter.GetCustomAttribute<FromHeaderAttribute>()?.Name)
+            .OfType<string>()
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+    private static string[] RequiredApiHeaderNames(ApiDescription description) =>
+        description.ParameterDescriptions
+            .Where(parameter => parameter.Source == BindingSource.Header && parameter.IsRequired)
+            .Select(parameter => parameter.Name)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+    private static string[] ExpectedRequiredHeaderNames(string route) =>
+        route switch
+        {
+            "POST /api/managed-event-instances/{managedEventInstanceId}/registration" =>
+                ["X-Registration-Challenge"],
+            "POST /api/managed-event-instances/{managedEventInstanceId}/redeploy" or
+            "POST /api/managed-event-instances/{managedEventInstanceId}/restart" =>
+                ["Idempotency-Key"],
+            _ => []
+        };
 
     private static string FindRepositoryRoot()
     {
