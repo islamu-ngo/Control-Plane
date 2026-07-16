@@ -39,16 +39,17 @@ public static class ControlPlaneApiPlatformExtensions
     {
         services.AddControllers()
             .AddMvcOptions(options =>
-                options.Filters.Add<ControlPlaneHalAuthorizationMvcFilter>());
+                options.Filters.Add<ControlPlaneHalAuthorizationMvcFilter>())
+            .AddJsonOptions(options =>
+                ConfigureJsonSerializerOptions(options.JsonSerializerOptions));
+        services.Configure<ApiBehaviorOptions>(options =>
+            options.InvalidModelStateResponseFactory = _ =>
+                throw new BadHttpRequestException("Invalid request."));
         services.AddControlPlaneApiVersioning();
         services.Configure<HostOptions>(options =>
             options.ShutdownTimeout = TimeSpan.FromMinutes(2));
         services.ConfigureHttpJsonOptions(options =>
-        {
-            options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(
-                JsonNamingPolicy.CamelCase,
-                allowIntegerValues: false));
-        });
+            ConfigureJsonSerializerOptions(options.SerializerOptions));
         services.AddAuthentication();
         services.AddAuthorization();
         services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
@@ -157,6 +158,14 @@ public static class ControlPlaneApiPlatformExtensions
         {
             await next(context);
         }
+    }
+
+    private static void ConfigureJsonSerializerOptions(JsonSerializerOptions options)
+    {
+        options.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+        options.Converters.Add(new JsonStringEnumConverter(
+            JsonNamingPolicy.CamelCase,
+            allowIntegerValues: false));
     }
 
     private static async Task SecurityHeadersAsync(HttpContext context, RequestDelegate next)

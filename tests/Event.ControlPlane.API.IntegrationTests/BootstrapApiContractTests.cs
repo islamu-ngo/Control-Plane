@@ -7,6 +7,7 @@ using Event.ControlPlane.API.Infrastructure;
 using Event.ControlPlane.API.Initialization;
 using Event.ControlPlane.API.Platform;
 using Event.ControlPlane.Application.Features.Initialization;
+using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -14,6 +15,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
 namespace Event.ControlPlane.API.IntegrationTests;
@@ -42,14 +44,19 @@ public sealed class BootstrapApiContractTests
         {
             EnvironmentName = Environments.Development
         });
+        builder.Services.AddControlPlaneApiPlatform(builder.Configuration);
+        builder.Services.AddSingleton<ISender>(_ => null!);
+        builder.Services.AddControllers()
+            .AddApplicationPart(typeof(ControlPlaneApiPlatformExtensions).Assembly);
         await using var app = builder.Build();
-        app.MapControlPlaneInitializationEndpoints();
+        app.MapControllers()
+            .WithRequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy);
 
         var endpoints = ((IEndpointRouteBuilder)app).DataSources
             .SelectMany(source => source.Endpoints)
             .OfType<RouteEndpoint>()
             .Where(endpoint => endpoint.RoutePattern.RawText?.StartsWith(
-                "/api/initialization",
+                "api/initialization",
                 StringComparison.Ordinal) == true)
             .ToArray();
 

@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Event.ControlPlane.API.Platform;
 
 namespace Event.ControlPlane.API.IntegrationTests;
 
@@ -24,10 +25,9 @@ public sealed class OperatorAdministrationContractTests
     public async Task EnrollmentAndAdministrationRoutes_UseDistinctPoliciesAndRegisteredRelations()
     {
         await using var app = BuildApp();
-        app.MapOperatorAdministrationEndpoints();
 
         var endpoints = Endpoints(app).ToDictionary(
-            endpoint => endpoint.RoutePattern.RawText!,
+            endpoint => $"/{endpoint.RoutePattern.RawText}",
             StringComparer.Ordinal);
         var self = endpoints["/api/operators/me"];
         await Assert.That(self.Metadata.GetOrderedMetadata<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>()
@@ -87,12 +87,21 @@ public sealed class OperatorAdministrationContractTests
         {
             EnvironmentName = Environments.Development
         });
+        builder.Services.AddControlPlaneApiPlatform(builder.Configuration);
         builder.Services.AddSingleton<ISender>(_ => null!);
-        return builder.Build();
+        builder.Services.AddControllers()
+            .AddApplicationPart(typeof(ControlPlaneApiPlatformExtensions).Assembly);
+        var app = builder.Build();
+        app.MapControllers()
+            .WithRequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy);
+        return app;
     }
 
     private static IEnumerable<RouteEndpoint> Endpoints(WebApplication app) =>
         ((IEndpointRouteBuilder)app).DataSources
         .SelectMany(source => source.Endpoints)
-        .OfType<RouteEndpoint>();
+        .OfType<RouteEndpoint>()
+        .Where(endpoint => endpoint.RoutePattern.RawText?.StartsWith(
+            "api/operators",
+            StringComparison.Ordinal) == true);
 }
