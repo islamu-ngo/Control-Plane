@@ -172,22 +172,21 @@ internal static class RealCerbosAuthorizationAssertions
         await context.AddRangeAsync(actorPartner, otherPartner, otherCustomer);
         await context.SaveChangesAsync();
 
-        var repositories = new ControlPlaneRepositories(context);
         var resolver = new AuthorizationResourceFactsResolver(
             new PartnerActor(PartnerId),
-            repositories,
-            repositories,
-            repositories,
-            repositories,
-            repositories,
-            repositories,
-            repositories,
-            repositories,
-            repositories,
-            repositories,
-            repositories,
-            repositories,
-            repositories);
+            new PartnerAccountRepository(context),
+            new OperatorAccountRepository(context),
+            new CustomerAccountRepository(context),
+            new InfrastructureConnectionRepository(context),
+            new EventDeploymentRepository(context),
+            new EventDeploymentRevisionRepository(context),
+            new ManagedEventInstanceRepository(context),
+            new CustomerProvisioningProfileRevisionRepository(context),
+            new ClientOnboardingOrderRepository(context),
+            new ManagedTenantBindingRepository(context),
+            new ProvisioningOperationRepository(context),
+            new RegistrationChallengeRepository(context),
+            new SupportGrantRepository(context));
         CerbosResourceFacts? facts = await resolver.LoadAsync(
             new GetCustomerAccountQuery(CustomerId),
             CancellationToken.None);

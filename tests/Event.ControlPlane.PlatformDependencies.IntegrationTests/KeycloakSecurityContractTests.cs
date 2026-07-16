@@ -425,12 +425,11 @@ public sealed class KeycloakSecurityContractTests
             _actor.Set(ownerSubject, pending);
 
             await using var context = CreateContext(connectionString);
-            var repositories = new ControlPlaneRepositories(context);
             var bootstrap = new ControlPlaneBootstrapService(
                 _actor,
-                repositories,
-                repositories,
-                repositories,
+                new ControlPlaneInitializationRepository(context),
+                new OperatorAccountRepository(context),
+                new BootstrapProofRepository(context),
                 new FixedSecretStore("bootstrap-local-development-only"),
                 new ControlPlaneUnitOfWork(context),
                 _clock);
@@ -467,10 +466,9 @@ public sealed class KeycloakSecurityContractTests
             var owner = await EnrichHumanAsync(ownerSubject, null, CancellationToken.None);
             _actor.Set(ownerSubject, owner);
             await using var context = CreateContext(connectionString);
-            var repositories = new ControlPlaneRepositories(context);
             var handler = new OperatorAdministrationHandler(
-                repositories,
-                repositories,
+                new OperatorAccountRepository(context),
+                new ControlPlaneInitializationRepository(context),
                 new ControlPlaneUnitOfWork(context),
                 _actor,
                 _clock);
@@ -520,10 +518,9 @@ public sealed class KeycloakSecurityContractTests
             CancellationToken cancellationToken)
         {
             await using var context = CreateContext(connectionString);
-            var repositories = new ControlPlaneRepositories(context);
             var enricher = new CurrentActorEnricher(
-                repositories,
-                repositories,
+                new OperatorAccountRepository(context),
+                new SupportGrantRepository(context),
                 new ControlPlaneUnitOfWork(context),
                 new Version7UuidGenerator(),
                 _clock);

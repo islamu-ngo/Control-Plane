@@ -28,46 +28,46 @@ public static class PersistenceServicesRegistration
         services.AddSingleton(new ControlPlaneExclusiveOperationLock(connectionString));
         services.AddScoped(serviceProvider =>
             serviceProvider.GetRequiredService<IDbContextFactory<ControlPlaneDbContext>>().CreateDbContext());
-        services.AddScoped<ControlPlaneRepositories>();
-        services.AddScoped<IPartnerAccountRepository>(ResolveRepositories);
-        services.AddScoped<IOperatorAccountRepository>(ResolveRepositories);
-        services.AddScoped<IControlPlaneInitializationRepository>(ResolveRepositories);
-        services.AddScoped<IBootstrapProofRepository>(ResolveRepositories);
-        services.AddScoped<ICustomerAccountRepository>(ResolveRepositories);
-        services.AddScoped<IInfrastructureConnectionRepository>(ResolveRepositories);
-        services.AddScoped<IEventDeploymentRepository>(ResolveRepositories);
-        services.AddScoped<IEventDeploymentRevisionRepository>(ResolveRepositories);
-        services.AddScoped<IManagedEventInstanceRepository>(ResolveRepositories);
-        services.AddScoped<ICustomerProvisioningProfileRevisionRepository>(ResolveRepositories);
-        services.AddScoped<IClientOnboardingOrderRepository>(ResolveRepositories);
-        services.AddScoped<IClientOnboardingTenantPreviewRepository>(ResolveRepositories);
-        services.AddScoped<IClientOnboardingDedicatedPreviewRepository>(ResolveRepositories);
-        services.AddScoped<IManagedTenantBindingRepository>(ResolveRepositories);
-        services.AddScoped<IPartnerWebhookApplicationRepository>(ResolveRepositories);
-        services.AddScoped<IOutboundWebhookPublicationRepository>(ResolveRepositories);
-        services.AddScoped<IManagedInstanceProviderResourceBindingRepository>(ResolveRepositories);
-        services.AddScoped<IProvisioningOperationRepository>(ResolveRepositories);
-        services.AddScoped<IDeploymentProviderResourceRepository>(ResolveRepositories);
-        services.AddScoped<IRegistrationChallengeRepository>(ResolveRepositories);
-        services.AddScoped<IMachineCredentialMetadataRepository>(ResolveRepositories);
-        services.AddScoped<ISupportGrantRepository>(ResolveRepositories);
-        services.AddScoped<IAuditEntryRepository>(ResolveRepositories);
-        services.AddScoped<ICommercialAttributionRepository>(ResolveRepositories);
-        services.AddScoped<IOutboxRepository>(ResolveRepositories);
-        services.AddScoped<IIdempotencyRepository>(ResolveRepositories);
-        services.AddScoped<IInstanceSnapshotRepository>(ResolveRepositories);
-        services.AddScoped<IBackupSnapshotRepository>(ResolveRepositories);
-        services.AddScoped<IProviderReconciliationSnapshotRepository>(ResolveRepositories);
-        services.AddScoped<IIncidentRepository>(ResolveRepositories);
-        services.AddScoped<IAuditWriter>(ResolveRepositories);
+        services.AddScoped<IPartnerAccountRepository, PartnerAccountRepository>();
+        services.AddScoped<IOperatorAccountRepository, OperatorAccountRepository>();
+        services.AddScoped<IControlPlaneInitializationRepository, ControlPlaneInitializationRepository>();
+        services.AddScoped<IBootstrapProofRepository, BootstrapProofRepository>();
+        services.AddScoped<ICustomerAccountRepository, CustomerAccountRepository>();
+        services.AddScoped<IInfrastructureConnectionRepository, InfrastructureConnectionRepository>();
+        services.AddScoped<IEventDeploymentRepository, EventDeploymentRepository>();
+        services.AddScoped<IEventDeploymentRevisionRepository, EventDeploymentRevisionRepository>();
+        services.AddScoped<IManagedEventInstanceRepository, ManagedEventInstanceRepository>();
+        services.AddScoped<ICustomerProvisioningProfileRevisionRepository, CustomerProvisioningProfileRevisionRepository>();
+        services.AddScoped<IClientOnboardingOrderRepository, ClientOnboardingOrderRepository>();
+        services.AddScoped<IClientOnboardingTenantPreviewRepository, ClientOnboardingTenantPreviewRepository>();
+        services.AddScoped<IClientOnboardingDedicatedPreviewRepository, ClientOnboardingDedicatedPreviewRepository>();
+        services.AddScoped<IManagedTenantBindingRepository, ManagedTenantBindingRepository>();
+        services.AddScoped<IPartnerWebhookApplicationRepository, PartnerWebhookApplicationRepository>();
+        services.AddScoped<IOutboundWebhookPublicationRepository, OutboundWebhookPublicationRepository>();
+        services.AddScoped<IManagedInstanceProviderResourceBindingRepository, ManagedInstanceProviderResourceBindingRepository>();
+        services.AddScoped<IProvisioningOperationRepository, ProvisioningOperationRepository>();
+        services.AddScoped<IDeploymentProviderResourceRepository, DeploymentProviderResourceRepository>();
+        services.AddScoped<IRegistrationChallengeRepository, RegistrationChallengeRepository>();
+        services.AddScoped<IMachineCredentialMetadataRepository, MachineCredentialMetadataRepository>();
+        services.AddScoped<ISupportGrantRepository, SupportGrantRepository>();
+        services.AddScoped<AuditEntryRepository>();
+        services.AddScoped<IAuditEntryRepository>(ResolveAuditEntryRepository);
+        services.AddScoped<ICommercialAttributionRepository, CommercialAttributionRepository>();
+        services.AddScoped<IOutboxRepository, OutboxRepository>();
+        services.AddScoped<IIdempotencyRepository, IdempotencyRepository>();
+        services.AddScoped<IInstanceSnapshotRepository, InstanceSnapshotRepository>();
+        services.AddScoped<IBackupSnapshotRepository, BackupSnapshotRepository>();
+        services.AddScoped<IProviderReconciliationSnapshotRepository, ProviderReconciliationSnapshotRepository>();
+        services.AddScoped<IIncidentRepository, IncidentRepository>();
+        services.AddScoped<IAuditWriter>(ResolveAuditEntryRepository);
         services.AddScoped<IUnitOfWork, ControlPlaneUnitOfWork>();
         services.AddScoped<IOperationLeaseManager, OperationLeaseManager>();
 
         return services;
     }
 
-    private static ControlPlaneRepositories ResolveRepositories(IServiceProvider serviceProvider) =>
-        serviceProvider.GetRequiredService<ControlPlaneRepositories>();
+    private static AuditEntryRepository ResolveAuditEntryRepository(IServiceProvider serviceProvider) =>
+        serviceProvider.GetRequiredService<AuditEntryRepository>();
 
     internal static void ConfigureDatabase(
         DbContextOptionsBuilder options,

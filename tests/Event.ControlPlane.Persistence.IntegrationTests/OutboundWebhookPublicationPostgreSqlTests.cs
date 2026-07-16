@@ -111,9 +111,9 @@ public sealed class OutboundWebhookPublicationPostgreSqlTests
         await using (var context = CreateContext(connectionString))
         {
             await CreateSchemaAsync(context);
-            var repositories = new ControlPlaneRepositories(context);
-            var applicationRepository = (IPartnerWebhookApplicationRepository)repositories;
-            var publicationRepository = (IOutboundWebhookPublicationRepository)repositories;
+            var applicationRepository = new PartnerWebhookApplicationRepository(context);
+            IOutboundWebhookPublicationRepository publicationRepository =
+                new OutboundWebhookPublicationRepository(context);
             await applicationRepository.AddAsync(
                 PartnerWebhookApplication.Create(
                     Guid.Parse("019b1234-5604-7000-8000-000000000004"),
@@ -151,9 +151,9 @@ public sealed class OutboundWebhookPublicationPostgreSqlTests
         var (order, accepted) = CreateOrder(partnerId);
         await using (var commitContext = CreateContext(connectionString))
         {
-            var repositories = new ControlPlaneRepositories(commitContext);
             var unitOfWork = new ControlPlaneUnitOfWork(commitContext);
-            var enqueuer = new ControlPlaneWebhookPublicationEnqueuer(repositories);
+            var enqueuer = new ControlPlaneWebhookPublicationEnqueuer(
+                new OutboundWebhookPublicationRepository(commitContext));
             var partner = await commitContext.PartnerAccounts.SingleAsync();
             await unitOfWork.ExecuteInTransactionAsync(
                 async cancellationToken =>
@@ -180,9 +180,9 @@ public sealed class OutboundWebhookPublicationPostgreSqlTests
         var failedEvent = CreateFailedEvent(order);
         await using (var rollbackContext = CreateContext(connectionString))
         {
-            var repositories = new ControlPlaneRepositories(rollbackContext);
             var unitOfWork = new ControlPlaneUnitOfWork(rollbackContext);
-            var enqueuer = new ControlPlaneWebhookPublicationEnqueuer(repositories);
+            var enqueuer = new ControlPlaneWebhookPublicationEnqueuer(
+                new OutboundWebhookPublicationRepository(rollbackContext));
             var partner = await rollbackContext.PartnerAccounts.SingleAsync();
             await Assert.That(async () => await unitOfWork.ExecuteInTransactionAsync(
                     async cancellationToken =>
@@ -268,7 +268,7 @@ public sealed class OutboundWebhookPublicationPostgreSqlTests
     private static async Task AssertUniqueIdempotencyAsync(string connectionString)
     {
         await using var context = CreateContext(connectionString);
-        var repository = (IOutboundWebhookPublicationRepository)new ControlPlaneRepositories(context);
+        IOutboundWebhookPublicationRepository repository = new OutboundWebhookPublicationRepository(context);
         var duplicate = OutboundWebhookPublication.Create(
             Guid.Parse("019b1234-5605-7000-8000-000000000005"),
             PartnerId,
@@ -302,15 +302,18 @@ public sealed class OutboundWebhookPublicationPostgreSqlTests
     {
         await using var firstContext = CreateContext(connectionString);
         await using var secondContext = CreateContext(connectionString);
-        var firstRepository = (IOutboundWebhookPublicationRepository)new ControlPlaneRepositories(firstContext);
-        var secondRepository = (IOutboundWebhookPublicationRepository)new ControlPlaneRepositories(secondContext);
+        IOutboundWebhookPublicationRepository firstRepository =
+            new OutboundWebhookPublicationRepository(firstContext);
+        IOutboundWebhookPublicationRepository secondRepository =
+            new OutboundWebhookPublicationRepository(secondContext);
         var claims = await Task.WhenAll(
             firstRepository.TryClaimAsync(EventId, "worker-one", Now, TimeSpan.FromMinutes(1), CancellationToken.None),
             secondRepository.TryClaimAsync(EventId, "worker-two", Now, TimeSpan.FromMinutes(1), CancellationToken.None));
         await Assert.That(claims.Count(claim => claim is not null)).IsEqualTo(1);
 
         await using var reconcileContext = CreateContext(connectionString);
-        var reconcileRepository = (IOutboundWebhookPublicationRepository)new ControlPlaneRepositories(reconcileContext);
+        IOutboundWebhookPublicationRepository reconcileRepository =
+            new OutboundWebhookPublicationRepository(reconcileContext);
         var claimed = await reconcileRepository.TryClaimAsync(
             EventId,
             "reconciler",

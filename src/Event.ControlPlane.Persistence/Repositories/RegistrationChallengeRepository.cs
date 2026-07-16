@@ -1,0 +1,51 @@
+// ABOUTME: Implements the IRegistrationChallengeRepository persistence port with the original EF Core semantics.
+// ABOUTME: Keeps entity access isolated behind its capability-specific Application boundary.
+
+using Event.ControlPlane.Application.Persistence;
+using Event.ControlPlane.Domain.Registration;
+using Microsoft.EntityFrameworkCore;
+
+namespace Event.ControlPlane.Persistence.Repositories;
+
+internal sealed class RegistrationChallengeRepository(ControlPlaneDbContext dbContext) :
+    IRegistrationChallengeRepository
+{
+    public Task<RegistrationChallenge?> GetActiveByInstanceIdAsync(
+        Guid managedEventInstanceId,
+        CancellationToken cancellationToken) =>
+        dbContext.RegistrationChallenges.SingleOrDefaultAsync(
+            entity => entity.ManagedEventInstanceId == managedEventInstanceId
+                && entity.Status == RegistrationChallengeStatus.Active,
+            cancellationToken);
+
+    Task<RegistrationChallenge?> IRegistrationChallengeRepository.GetByIdAsync(
+        Guid id,
+        CancellationToken cancellationToken) =>
+        dbContext.RegistrationChallenges.SingleOrDefaultAsync(
+            entity => entity.Id == id,
+            cancellationToken);
+
+    public async Task<IReadOnlyList<RegistrationChallenge>> ListCleanupDueAsync(
+        DateTimeOffset dueAt,
+        int maximumCount,
+        CancellationToken cancellationToken) =>
+        await dbContext.RegistrationChallenges
+            .AsNoTracking()
+            .Where(entity =>
+                (entity.CleanupState == RegistrationChallengeCleanupState.Pending
+                    && entity.NextCleanupAttemptAt <= dueAt)
+                || (entity.CleanupState == RegistrationChallengeCleanupState.NotRequired
+                    && ((entity.Status == RegistrationChallengeStatus.Active
+                            && entity.ExpiresAt <= dueAt)
+                        || entity.Status == RegistrationChallengeStatus.Consumed
+                        || entity.Status == RegistrationChallengeStatus.Expired
+                        || entity.Status == RegistrationChallengeStatus.AttemptsExhausted)))
+            .OrderBy(entity => entity.NextCleanupAttemptAt ?? entity.ExpiresAt)
+            .ThenBy(entity => entity.Id)
+            .Take(maximumCount)
+            .ToListAsync(cancellationToken);
+
+    public async Task AddAsync(RegistrationChallenge challenge, CancellationToken cancellationToken) =>
+        await dbContext.RegistrationChallenges.AddAsync(challenge, cancellationToken);
+
+}

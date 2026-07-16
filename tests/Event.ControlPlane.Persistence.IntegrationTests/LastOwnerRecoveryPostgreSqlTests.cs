@@ -83,8 +83,11 @@ public sealed class LastOwnerRecoveryPostgreSqlTests
         {
             await CreateRecoverySchemaAsync(context);
             await SeedAsync(context);
-            var repositories = new ControlPlaneRepositories(context);
-            var service = Service(repositories, repositories, new ControlPlaneUnitOfWork(context));
+            var service = Service(
+                new OperatorAccountRepository(context),
+                new ControlPlaneInitializationRepository(context),
+                new AuditEntryRepository(context),
+                new ControlPlaneUnitOfWork(context));
             var target = await context.OperatorAccounts
                 .Include(account => account.RoleAssignments)
                 .SingleAsync(account => account.Id == TargetId);
@@ -117,12 +120,15 @@ public sealed class LastOwnerRecoveryPostgreSqlTests
 
         await using (var context = CreateContext(connectionString))
         {
-            var repositories = new ControlPlaneRepositories(context);
             var unitOfWork = new ControlPlaneUnitOfWork(context);
             var rollbackTarget = await context.OperatorAccounts
                 .Include(account => account.RoleAssignments)
                 .SingleAsync(account => account.Id == RollbackTargetId);
-            var service = Service(repositories, new FailingAuditWriter(), unitOfWork);
+            var service = Service(
+                new OperatorAccountRepository(context),
+                new ControlPlaneInitializationRepository(context),
+                new FailingAuditWriter(),
+                unitOfWork);
 
             await Assert.That(async () => await service.RecoverAsync(
                     Request(RollbackTargetId, rollbackTarget.Revision, "postgres-rollback"),
@@ -143,11 +149,12 @@ public sealed class LastOwnerRecoveryPostgreSqlTests
 
     private static LastOwnerRecoveryService Service(
         IOperatorAccountRepository operators,
+        IControlPlaneInitializationRepository initialization,
         IAuditWriter auditWriter,
         IUnitOfWork unitOfWork) =>
         new(
             operators,
-            (IControlPlaneInitializationRepository)operators,
+            initialization,
             auditWriter,
             unitOfWork,
             new FixedClock(),
