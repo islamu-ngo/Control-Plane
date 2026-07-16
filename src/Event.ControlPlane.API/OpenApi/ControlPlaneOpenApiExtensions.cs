@@ -48,7 +48,7 @@ public static class ControlPlaneOpenApiExtensions
                 {
                     Type = SecuritySchemeType.ApiKey,
                     In = ParameterLocation.Header,
-                    Name = ManagedEventInstanceEndpointExtensions.RegistrationChallengeHeader,
+                    Name = ManagedInstanceRegistrationHeaders.Challenge,
                     Description = "One-time managed Event registration challenge."
                 };
                 return Task.CompletedTask;
