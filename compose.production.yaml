@@ -19,8 +19,12 @@ services:
     network_mode: none
     environment:
       CONTROL_PLANE_API_PUBLIC_URL: ${CONTROL_PLANE_API_PUBLIC_URL:?set CONTROL_PLANE_API_PUBLIC_URL}
+      CONTROL_PLANE_API_HOST: ${CONTROL_PLANE_API_HOST:?set CONTROL_PLANE_API_HOST}
       CONTROL_PLANE_BLAZOR_PUBLIC_URL: ${CONTROL_PLANE_BLAZOR_PUBLIC_URL:?set CONTROL_PLANE_BLAZOR_PUBLIC_URL}
+      CONTROL_PLANE_BLAZOR_HOST: ${CONTROL_PLANE_BLAZOR_HOST:?set CONTROL_PLANE_BLAZOR_HOST}
       CONTROL_PLANE_OIDC_AUTHORITY: ${CONTROL_PLANE_OIDC_AUTHORITY:?set CONTROL_PLANE_OIDC_AUTHORITY}
+      CONTROL_PLANE_TRUSTED_PROXY_NETWORK: ${CONTROL_PLANE_TRUSTED_PROXY_NETWORK:?set CONTROL_PLANE_TRUSTED_PROXY_NETWORK}
+      CONTROL_PLANE_DEPLOYMENT_SECRETS_FILE: /run/secrets/control-plane-deployment-secrets.json
       KEYCLOAK_REALM: ${KEYCLOAK_REALM:-ISLAMU-Control-Plane-Admin}
       CONTROL_PLANE_POSTGRES_PASSWORD: ${CONTROL_PLANE_POSTGRES_PASSWORD:?set CONTROL_PLANE_POSTGRES_PASSWORD}
       CONTROL_PLANE_PARTNER_DISPLAY_NAME: ${CONTROL_PLANE_PARTNER_DISPLAY_NAME:?set CONTROL_PLANE_PARTNER_DISPLAY_NAME}
@@ -32,13 +36,16 @@ services:
       CONTROL_PLANE_INITIALIZATION_SECRET: ${CONTROL_PLANE_INITIALIZATION_SECRET:?set CONTROL_PLANE_INITIALIZATION_SECRET}
       SVIX_ENDPOINT: ${SVIX_ENDPOINT:?set SVIX_ENDPOINT}
       SVIX_AUTH_TOKEN: ${SVIX_AUTH_TOKEN:?set SVIX_AUTH_TOKEN}
+    secrets:
+      - source: control-plane-deployment-secrets
+        target: control-plane-deployment-secrets.json
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
 
   postgres:
-    image: postgres:18-alpine
+    image: postgres:18-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${CONTROL_PLANE_POSTGRES_DATABASE:-event_control_plane}
@@ -105,7 +112,7 @@ services:
     healthcheck:
       test:
         - CMD
-        - cerbos
+        - /cerbos
         - healthcheck
         - --config=/config/cerbos.yaml
       interval: 10s
@@ -215,6 +222,7 @@ services:
       PartnerMachineJwt__AuthorizedParties__0: event-control-plane-partner-automation
       ForwardedHeaders__KnownNetworks__0: ${CONTROL_PLANE_TRUSTED_PROXY_NETWORK:?set CONTROL_PLANE_TRUSTED_PROXY_NETWORK}
       ForwardedHeaders__AllowedHosts__0: ${CONTROL_PLANE_API_HOST:?set CONTROL_PLANE_API_HOST}
+      DeploymentSecrets__File: /run/secrets/control-plane-deployment-secrets.json
       CredentialProtection__KeyDirectory: /var/lib/event-control-plane/data-protection-keys
       CredentialProtection__CredentialDirectory: /var/lib/event-control-plane/credentials
       ControlPlaneInitialization__DeploymentSecret: ${CONTROL_PLANE_INITIALIZATION_SECRET:?set CONTROL_PLANE_INITIALIZATION_SECRET}
@@ -223,7 +231,7 @@ services:
       EventStack__BlazorImageRepository: ${EVENT_BLAZOR_IMAGE_REPOSITORY:-ghcr.io/islamu-ngo/islamu-event-ui}
       EventStack__MigrationImageRepository: ${EVENT_MIGRATION_IMAGE_REPOSITORY:-ghcr.io/islamu-ngo/islamu-event-migration}
       Cerbos__Endpoint: http://cerbos-authorization:3593
-      Cerbos__PolicyBundleVersion: 20260715_1
+      Cerbos__PolicyBundleVersion: "20260715_1"
       Svix__Endpoint: ${SVIX_ENDPOINT:?set SVIX_ENDPOINT}
       Svix__AuthToken: ${SVIX_AUTH_TOKEN:?set SVIX_AUTH_TOKEN}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
@@ -231,6 +239,9 @@ services:
     volumes:
       - control-plane-data-protection-keys:/var/lib/event-control-plane/data-protection-keys
       - control-plane-credentials:/var/lib/event-control-plane/credentials
+    secrets:
+      - source: control-plane-deployment-secrets
+        target: control-plane-deployment-secrets.json
     depends_on:
       production-environment-validation:
         condition: service_completed_successfully
@@ -301,6 +312,10 @@ volumes:
   control-plane-credentials:
   control-plane-bff-data-protection-keys:
   control-plane-bff-sessions:
+
+secrets:
+  control-plane-deployment-secrets:
+    file: ${CONTROL_PLANE_DEPLOYMENT_SECRETS_FILE:?set CONTROL_PLANE_DEPLOYMENT_SECRETS_FILE}
 
 networks:
   control-plane:

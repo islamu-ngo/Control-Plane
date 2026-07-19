@@ -1,6 +1,7 @@
 // ABOUTME: Guards managed and external production topology definitions for mandatory dependencies.
 // ABOUTME: Requires identical runtime contracts, private management ports, and hardened provider artifacts.
 
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -8,6 +9,22 @@ namespace Event.ControlPlane.Architecture.Tests;
 
 public sealed class ProductionTopologyTests
 {
+    [Test]
+    public async Task ResolvedProductionCompose_RejectsYamlNumericCoercionOfCerbosBundleVersion()
+    {
+        string root = FindRepositoryRoot();
+        string resolvedCompose = await ResolveProductionComposeAsync(root);
+
+        using JsonDocument document = JsonDocument.Parse(resolvedCompose);
+        JsonElement environment = document.RootElement
+            .GetProperty("services")
+            .GetProperty("control-plane-api")
+            .GetProperty("environment");
+
+        await Assert.That(environment.GetProperty("Cerbos__PolicyBundleVersion").GetString())
+            .IsEqualTo("20260715_1");
+    }
+
     [Test]
     public async Task ManagedAndExternalTopologies_UseOneHardenedRuntimeContract()
     {
@@ -40,7 +57,8 @@ public sealed class ProductionTopologyTests
         }
 
         JsonElement artifacts = rootElement.GetProperty("artifacts");
-        await Assert.That(artifacts.GetProperty("keycloak").GetString()).IsEqualTo("quay.io/keycloak/keycloak:26.5.2");
+        await Assert.That(artifacts.GetProperty("postgresql").GetString()).StartsWith("postgres:18-alpine@sha256:");
+        await Assert.That(artifacts.GetProperty("keycloak").GetString()).StartsWith("quay.io/keycloak/keycloak:26.5.2@sha256:");
         await Assert.That(artifacts.GetProperty("cerbosBundleVersion").GetString()).IsEqualTo("20260715_1");
         await Assert.That(artifacts.GetProperty("cerbos").GetString()).StartsWith("ghcr.io/cerbos/cerbos@sha256:");
         await Assert.That(artifacts.GetProperty("svix").GetString()).StartsWith("svix/svix-server@sha256:");
@@ -70,6 +88,10 @@ public sealed class ProductionTopologyTests
         await Assert.That(compose).Contains("control-plane-blazor:");
         await Assert.That(compose).Contains("control-plane-migrationservice:");
         await Assert.That(compose).Contains("cerbos-authorization:");
+        await Assert.That(HasAbsoluteCerbosHealthcheck(compose)).IsTrue();
+        await Assert.That(HasAbsoluteCerbosHealthcheck(
+            compose.Replace("        - /cerbos\n        - healthcheck", "        - cerbos\n        - healthcheck", StringComparison.Ordinal)))
+            .IsFalse();
         await Assert.That(compose).DoesNotContain("ports:");
         await Assert.That(compose).Contains("read_only: true");
         await Assert.That(compose).Contains("- ALL");
@@ -80,6 +102,68 @@ public sealed class ProductionTopologyTests
             source,
             "provider(mode|selector)|implementation(mode|selector)|fallbackProvider",
             RegexOptions.IgnoreCase)).IsFalse();
+    }
+
+    private static bool HasAbsoluteCerbosHealthcheck(string compose)
+    {
+        return compose.Contains("        - /cerbos\n        - healthcheck", StringComparison.Ordinal)
+            && !compose.Contains("        - cerbos\n        - healthcheck", StringComparison.Ordinal);
+    }
+
+    private static async Task<string> ResolveProductionComposeAsync(string root)
+    {
+        var startInfo = new ProcessStartInfo("docker")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        startInfo.ArgumentList.Add("compose");
+        startInfo.ArgumentList.Add("--file");
+        startInfo.ArgumentList.Add(Path.Combine(root, "compose.production.yaml"));
+        startInfo.ArgumentList.Add("config");
+        startInfo.ArgumentList.Add("--format");
+        startInfo.ArgumentList.Add("json");
+
+        foreach (string variable in new[]
+                 {
+                     "CONTROL_PLANE_API_HOST",
+                     "CONTROL_PLANE_API_PUBLIC_URL",
+                     "CONTROL_PLANE_BLAZOR_HOST",
+                     "CONTROL_PLANE_BLAZOR_PUBLIC_URL",
+                     "CONTROL_PLANE_DEPLOYMENT_SECRETS_FILE",
+                     "CONTROL_PLANE_INITIALIZATION_SECRET",
+                     "CONTROL_PLANE_OIDC_AUTHORITY",
+                     "CONTROL_PLANE_PARTNER_DISPLAY_NAME",
+                     "CONTROL_PLANE_POSTGRES_PASSWORD",
+                     "CONTROL_PLANE_TRUSTED_PROXY_NETWORK",
+                     "KEYCLOAK_ADMIN_CLIENT_ID",
+                     "KEYCLOAK_ADMIN_CLIENT_SECRET",
+                     "KEYCLOAK_CONTROL_PLANE_CLIENT_SECRET",
+                     "KEYCLOAK_CONTROL_PLANE_PARTNER_ACCOUNT_ID",
+                     "KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_SECRET",
+                     "KEYCLOAK_INTERNAL_URL",
+                     "SVIX_AUTH_TOKEN",
+                     "SVIX_ENDPOINT",
+                 })
+        {
+            startInfo.Environment[variable] = "architecture-test";
+        }
+
+        using Process process = Process.Start(startInfo)
+            ?? throw new InvalidOperationException("Docker Compose configuration process did not start.");
+        Task<string> stdout = process.StandardOutput.ReadToEndAsync();
+        Task<string> stderr = process.StandardError.ReadToEndAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await process.WaitForExitAsync(timeout.Token);
+        string output = await stdout;
+        string error = await stderr;
+        if (process.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"Docker Compose configuration failed: {error}");
+        }
+
+        return output;
     }
 
     private static string FindRepositoryRoot()

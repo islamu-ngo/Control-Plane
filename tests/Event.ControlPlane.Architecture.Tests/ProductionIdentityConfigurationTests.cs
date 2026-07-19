@@ -2,11 +2,13 @@
 // ABOUTME: Exercises networkless input validation and locks identity/bootstrap operational documentation.
 
 using System.Diagnostics;
+using System.Runtime.Versioning;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace Event.ControlPlane.Architecture.Tests;
 
+[SupportedOSPlatform("linux")]
 public sealed class ProductionIdentityConfigurationTests
 {
     private const string DedicatedRealm = "ISLAMU-Control-Plane-Admin";
@@ -598,58 +600,109 @@ public sealed class ProductionIdentityConfigurationTests
         string svixEndpoint = "https://svix.ops.invalid",
         string? svixToken = null)
     {
-        var startInfo = new ProcessStartInfo
-        {
-            FileName = "/bin/sh",
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-        startInfo.ArgumentList.Add(PathInRepository(
-            "docker/production-validation/validate-production-environment.sh"));
-        startInfo.Environment.Clear();
-        startInfo.Environment["PATH"] = "/usr/bin:/bin";
-        startInfo.Environment["CONTROL_PLANE_POSTGRES_PASSWORD"] = DisposableSecrets[0];
-        startInfo.Environment["KEYCLOAK_ADMIN_CLIENT_SECRET"] = DisposableSecrets[1];
-        startInfo.Environment["KEYCLOAK_CONTROL_PLANE_CLIENT_SECRET"] = DisposableSecrets[2];
-        startInfo.Environment["KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_SECRET"] =
-            DisposableSecrets[3];
-        startInfo.Environment["CONTROL_PLANE_INITIALIZATION_SECRET"] = DisposableSecrets[4];
-        startInfo.Environment["SVIX_AUTH_TOKEN"] = svixToken ?? DisposableSecrets[5];
-        startInfo.Environment["SVIX_ENDPOINT"] = svixEndpoint;
-        startInfo.Environment["CONTROL_PLANE_API_PUBLIC_URL"] = "https://control-api.ops.invalid";
-        startInfo.Environment["CONTROL_PLANE_BLAZOR_PUBLIC_URL"] = "https://control.ops.invalid";
-        startInfo.Environment["CONTROL_PLANE_OIDC_AUTHORITY"] = authority;
-        startInfo.Environment["KEYCLOAK_INTERNAL_URL"] = "https://identity-internal.ops.invalid";
-        startInfo.Environment["KEYCLOAK_REALM"] = realm;
-        startInfo.Environment["KEYCLOAK_CONTROL_PLANE_PARTNER_ACCOUNT_ID"] =
-            "01980e90-4a80-7aaa-8bbb-000000000002";
-        startInfo.Environment["CONTROL_PLANE_PARTNER_DISPLAY_NAME"] =
-            "Disposable validation partner";
-
-        using var process = new Process { StartInfo = startInfo };
-        process.Start();
-        var stdoutTask = process.StandardOutput.ReadToEndAsync();
-        var stderrTask = process.StandardError.ReadToEndAsync();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        string deploymentSecretsFile = Path.Combine(
+            Path.GetTempPath(),
+            $"control-plane-identity-validation-{Guid.NewGuid():N}.json");
+        await File.WriteAllTextAsync(
+            deploymentSecretsFile,
+            "{\"DeploymentSecrets\":{\"database\":{\"primary\":{\"value\":\"fixture\"}}}}");
+        File.SetUnixFileMode(
+            deploymentSecretsFile,
+            UnixFileMode.UserRead | UnixFileMode.GroupRead);
+        string validatorScript = Path.Combine(
+            Path.GetTempPath(),
+            $"control-plane-identity-validator-{Guid.NewGuid():N}.sh");
         try
         {
-            await process.WaitForExitAsync(timeout.Token);
-        }
-        catch
-        {
-            if (!process.HasExited)
+            string source = await File.ReadAllTextAsync(PathInRepository(
+                "docker/production-validation/validate-production-environment.sh"));
+            string ownerAndGroup = await ReadOwnerAndGroupAsync(deploymentSecretsFile);
+            source = source.Replace(
+                "expected_deployment_secret_metadata='1654:65532:440'",
+                $"expected_deployment_secret_metadata='{ownerAndGroup}:440'",
+                StringComparison.Ordinal);
+            await File.WriteAllTextAsync(validatorScript, source);
+
+            var startInfo = new ProcessStartInfo
             {
-                process.Kill(entireProcessTree: true);
-                await process.WaitForExitAsync();
+                FileName = "/bin/sh",
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            startInfo.ArgumentList.Add(validatorScript);
+            startInfo.Environment.Clear();
+            startInfo.Environment["PATH"] = "/usr/bin:/bin";
+            startInfo.Environment["CONTROL_PLANE_POSTGRES_PASSWORD"] = DisposableSecrets[0];
+            startInfo.Environment["KEYCLOAK_ADMIN_CLIENT_SECRET"] = DisposableSecrets[1];
+            startInfo.Environment["KEYCLOAK_CONTROL_PLANE_CLIENT_SECRET"] = DisposableSecrets[2];
+            startInfo.Environment["KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_SECRET"] =
+                DisposableSecrets[3];
+            startInfo.Environment["CONTROL_PLANE_INITIALIZATION_SECRET"] = DisposableSecrets[4];
+            startInfo.Environment["SVIX_AUTH_TOKEN"] = svixToken ?? DisposableSecrets[5];
+            startInfo.Environment["SVIX_ENDPOINT"] = svixEndpoint;
+            startInfo.Environment["CONTROL_PLANE_API_PUBLIC_URL"] = "https://control-api.ops.invalid";
+            startInfo.Environment["CONTROL_PLANE_API_HOST"] = "control-api.ops.invalid";
+            startInfo.Environment["CONTROL_PLANE_BLAZOR_PUBLIC_URL"] = "https://control.ops.invalid";
+            startInfo.Environment["CONTROL_PLANE_BLAZOR_HOST"] = "control.ops.invalid";
+            startInfo.Environment["CONTROL_PLANE_TRUSTED_PROXY_NETWORK"] = "172.20.0.0/16";
+            startInfo.Environment["CONTROL_PLANE_DEPLOYMENT_SECRETS_FILE"] = deploymentSecretsFile;
+            startInfo.Environment["CONTROL_PLANE_OIDC_AUTHORITY"] = authority;
+            startInfo.Environment["KEYCLOAK_INTERNAL_URL"] = "https://identity-internal.ops.invalid";
+            startInfo.Environment["KEYCLOAK_REALM"] = realm;
+            startInfo.Environment["KEYCLOAK_CONTROL_PLANE_PARTNER_ACCOUNT_ID"] =
+                "01980e90-4a80-7aaa-8bbb-000000000002";
+            startInfo.Environment["CONTROL_PLANE_PARTNER_DISPLAY_NAME"] =
+                "Disposable validation partner";
+
+            using var process = new Process { StartInfo = startInfo };
+            process.Start();
+            var stdoutTask = process.StandardOutput.ReadToEndAsync();
+            var stderrTask = process.StandardError.ReadToEndAsync();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            try
+            {
+                await process.WaitForExitAsync(timeout.Token);
+            }
+            catch
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                    await process.WaitForExitAsync();
+                }
+
+                throw;
             }
 
-            throw;
+            var output = await stdoutTask;
+            var error = await stderrTask;
+            return new ValidationRunResult(process.ExitCode, output + error);
         }
+        finally
+        {
+            File.Delete(validatorScript);
+            File.Delete(deploymentSecretsFile);
+        }
+    }
 
-        var output = await stdoutTask;
-        var error = await stderrTask;
-        return new ValidationRunResult(process.ExitCode, output + error);
+    private static async Task<string> ReadOwnerAndGroupAsync(string path)
+    {
+        var startInfo = new ProcessStartInfo("/usr/bin/stat")
+        {
+            RedirectStandardOutput = true,
+            UseShellExecute = false
+        };
+        startInfo.ArgumentList.Add("-c");
+        startInfo.ArgumentList.Add("%u:%g");
+        startInfo.ArgumentList.Add(path);
+
+        using var process = Process.Start(startInfo)!;
+        string output = await process.StandardOutput.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        return process.ExitCode == 0
+            ? output.Trim()
+            : throw new InvalidOperationException("Temporary deployment-secret metadata could not be read.");
     }
 
     private static async Task AssertSecretsAreAbsent(string output)

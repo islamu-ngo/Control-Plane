@@ -24,7 +24,14 @@ internal sealed class ConfigurationDeploymentSecretResolver(IConfiguration confi
                 "The deployment secret reference is invalid."));
         }
 
-        var payload = configuration[key!];
+        IConfigurationSection section = configuration.GetSection(key!);
+        string? payload = section.Value;
+        IConfigurationSection[] children = section.GetChildren().ToArray();
+        if (children.Length > 0)
+        {
+            return Task.FromResult(ParseObject(children));
+        }
+
         if (string.IsNullOrWhiteSpace(payload) || payload.Length > 262_144)
         {
             return Task.FromResult(Failed(
@@ -68,6 +75,32 @@ internal sealed class ConfigurationDeploymentSecretResolver(IConfiguration confi
         {
             return Task.FromResult(InvalidPayload());
         }
+    }
+
+    private static CommandResult<IReadOnlyDictionary<string, string>> ParseObject(
+        IReadOnlyCollection<IConfigurationSection> properties)
+    {
+        if (properties.Count is < 1 or > 32)
+        {
+            return InvalidPayload();
+        }
+
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (IConfigurationSection property in properties)
+        {
+            if (property.Key.Length is < 1 or > 100
+                || property.Key.Any(character =>
+                    !(char.IsAsciiLetterOrDigit(character) || character is '_' or '-'))
+                || property.GetChildren().Any()
+                || property.Value is not { Length: <= 65_536 } value
+                || !values.TryAdd(property.Key, value))
+            {
+                return InvalidPayload();
+            }
+        }
+
+        return CommandResult<IReadOnlyDictionary<string, string>>.Succeeded(
+            new ReadOnlyDictionary<string, string>(values));
     }
 
     private static bool TryGetConfigurationKey(string reference, out string? key)

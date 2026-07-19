@@ -67,7 +67,11 @@ public sealed class SecretRotationTests
         await Assert.That(coolifyRotation.IndexOf("ValidateConnectionAsync", StringComparison.Ordinal))
             .IsLessThan(coolifyRotation.IndexOf("ReplaceCredentialReference", StringComparison.Ordinal));
         await Assert.That(coolifyRotation.IndexOf("ReplaceCredentialReference", StringComparison.Ordinal))
-            .IsLessThan(coolifyRotation.LastIndexOf("RevokeAsync(previousReference", StringComparison.Ordinal));
+            .IsLessThan(coolifyRotation.IndexOf(
+                "QueueDeleteInCurrentTransactionAsync",
+                StringComparison.Ordinal));
+        await Assert.That(coolifyRotation).Contains("CredentialFileKind.Connector");
+        await Assert.That(coolifyRotation).DoesNotContain("credentialStore.RevokeAsync");
         await Assert.That(keycloakProvisioner).Contains("write_secret_patch");
         await Assert.That(keycloakProvisioner).Contains(": > \"$TEMP_DIRECTORY/bff-secret.json\"");
     }
