@@ -154,7 +154,7 @@ namespace Event.ControlPlane.Persistence.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("external_reference");
 
-                    b.Property<Guid?>("PartnerAccountId")
+                    b.Property<Guid>("PartnerAccountId")
                         .HasColumnType("uuid")
                         .HasColumnName("partner_account_id");
 
@@ -652,7 +652,7 @@ namespace Event.ControlPlane.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("outcome");
 
-                    b.Property<Guid>("PartnerAccountId")
+                    b.Property<Guid?>("PartnerAccountId")
                         .HasColumnType("uuid")
                         .HasColumnName("partner_account_id");
 
