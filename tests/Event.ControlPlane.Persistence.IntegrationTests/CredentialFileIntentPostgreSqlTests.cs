@@ -103,7 +103,7 @@ public sealed class CredentialFileIntentPostgreSqlTests
             await Assert.That(auditText).DoesNotContain(secretCanary);
             await Assert.That(auditText).DoesNotContain(credentialDirectory);
             await Assert.That(await verification.Database
-                .SqlQueryRaw<bool>("SELECT partner_account_id IS NULL AS value FROM audit_entries")
+                .SqlQueryRaw<bool>("SELECT partner_account_id IS NULL AS \"Value\" FROM audit_entries")
                 .SingleAsync()).IsTrue();
         }
         finally
