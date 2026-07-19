@@ -3595,7 +3595,6 @@ namespace Event.ControlPlane.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("PartnerAccountId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
                         .HasConstraintName("fk_audit_entries_partner_accounts_partner_account_id");
                 });
 

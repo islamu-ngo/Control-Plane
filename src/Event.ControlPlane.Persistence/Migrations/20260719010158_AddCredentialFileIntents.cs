@@ -131,7 +131,6 @@ namespace Event.ControlPlane.Persistence.Migrations
                 table: "audit_entries",
                 type: "uuid",
                 nullable: false,
-                defaultValue: Guid.Empty,
                 oldClrType: typeof(Guid),
                 oldType: "uuid",
                 oldNullable: true);

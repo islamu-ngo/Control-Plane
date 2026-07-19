@@ -366,8 +366,9 @@ public sealed class CredentialFileIntentPostgreSqlTests
             var reclaimed = await reclaimUnitOfWork.ExecuteInTransactionAsync(
                 async cancellationToken =>
                 {
-                    var intent = await reclaimRepository.ReloadAsync(
-                        Guid.ParseExact(Reference["connector:".Length..], "N"),
+                    var intent = await reclaimRepository.GetByReferenceAsync(
+                        CredentialFileKind.Connector,
+                        Reference,
                         cancellationToken);
                     return intent!.TryClaim(
                         "worker-c",
@@ -401,8 +402,9 @@ public sealed class CredentialFileIntentPostgreSqlTests
             return await unitOfWork.ExecuteInTransactionAsync(
                 async cancellationToken =>
                 {
-                    var intent = await repository.ReloadAsync(
-                        Guid.ParseExact(Reference["connector:".Length..], "N"),
+                    var intent = await repository.GetByReferenceAsync(
+                        CredentialFileKind.Connector,
+                        Reference,
                         cancellationToken);
                     await gate.WaitAsync(cancellationToken);
                     return intent!.TryClaim(
@@ -439,8 +441,9 @@ public sealed class CredentialFileIntentPostgreSqlTests
                     var connection = await context.InfrastructureConnections.SingleAsync(
                         value => value.Id == connectionId,
                         token);
-                    var intent = await repository.ReloadAsync(
-                        Guid.ParseExact(CandidateReference["connector:".Length..], "N"),
+                    var intent = await repository.GetByReferenceAsync(
+                        CredentialFileKind.Connector,
+                        CandidateReference,
                         token)
                         ?? throw new InvalidOperationException("The staged intent is unavailable.");
                     binderLoaded.TrySetResult();
