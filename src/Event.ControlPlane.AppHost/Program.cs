@@ -66,8 +66,8 @@ var cerbos = builder
     .WithContainerRuntimeArgs(
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges")
-    .WithHttpEndpoint(targetPort: 3592, port: 3592, name: "http")
-    .WithEndpoint(targetPort: 3593, port: 3593, name: "grpc", scheme: "http")
+    .WithHttpEndpoint(targetPort: 3592, name: "http")
+    .WithEndpoint(targetPort: 3593, name: "grpc", scheme: "http")
     .WithHttpHealthCheck("/_cerbos/health", endpointName: "http")
     .WaitForCompletion(cerbosPolicyValidation);
 var svix = builder
@@ -80,11 +80,15 @@ var svix = builder
     .WithEnvironment("SVIX_CACHE_TYPE", "memory")
     .WithEnvironment("SVIX_MAIN_SECRET", SvixMainSecret)
     .WithEnvironment("SVIX_JWT_SECRET", SvixJwtSecret)
-    .WithHttpEndpoint(targetPort: 8071, port: 8071, name: "http")
+    .WithHttpEndpoint(targetPort: 8071, name: "http")
     .WithHttpHealthCheck("/api/v1/health/", endpointName: "http")
     .WaitFor(svixPostgres);
 if (builder.Configuration.GetValue<bool>("PlatformDependenciesOnly"))
 {
+    svix.WithEnvironment(
+            "SVIX_WHITELIST_SUBNETS",
+            "[\"172.16.0.0/12\",\"fc00::/7\"]")
+        .WithContainerRuntimeArgs("--add-host=host.docker.internal:host-gateway");
     builder.Build().Run();
     return;
 }
