@@ -20,7 +20,6 @@ namespace Event.ControlPlane.API.ManagedInstances;
 [ApiVersionNeutral]
 [Route("api/managed-event-instances")]
 [Authorize(Policy = ControlPlaneJwtAuthenticationExtensions.HumanOperatorPolicy)]
-[RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
 [Tags("Managed Event Instances")]
 public sealed class ProviderReconciliationController(ISender sender) : ControllerBase
 {
@@ -36,6 +35,7 @@ public sealed class ProviderReconciliationController(ISender sender) : Controlle
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status503ServiceUnavailable, "application/problem+json")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.ProviderOperationTimeoutPolicy)]
     [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.ReconcileProvider, "POST")]
     public async Task<ActionResult> Reconcile(
         Guid managedEventInstanceId,
@@ -58,6 +58,7 @@ public sealed class ProviderReconciliationController(ISender sender) : Controlle
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy)]
     public async Task<ActionResult> History(
         Guid managedEventInstanceId,
         [FromQuery] int? maximumCount,

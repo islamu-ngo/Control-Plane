@@ -9,6 +9,7 @@ using Event.ControlPlane.API.Results;
 using Event.ControlPlane.Application.Features.Partners;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using MvcProblemDetails = Microsoft.AspNetCore.Mvc.ProblemDetails;
@@ -26,6 +27,7 @@ public sealed class PartnerController(
 {
     [HttpGet("", Name = "GetPartnerAccountContext")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy)]
     [EndpointSummary("Gets the active installation partner context")]
     [EndpointDescription("")]
     [ProducesResponseType(typeof(PartnerAccountContextResource), StatusCodes.Status200OK, "application/json")]
@@ -40,6 +42,7 @@ public sealed class PartnerController(
 
     [HttpPost("bootstrap", Name = "BootstrapPartnerAccount")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy)]
     [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.Bootstrap, "POST")]
     [EndpointSummary("Bootstraps a Development-only installation partner account")]
     [EndpointDescription(
@@ -61,6 +64,7 @@ public sealed class PartnerController(
 
     [HttpGet("current", Name = "GetCurrentPartnerAccount")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy)]
     [EndpointSummary("Gets the installation partner account")]
     [EndpointDescription("")]
     [ProducesResponseType(typeof(PartnerAccountView), StatusCodes.Status200OK, "application/json")]
@@ -75,6 +79,7 @@ public sealed class PartnerController(
 
     [HttpPost("capacity-policy", Name = "UpdateControlPlaneCapacityPolicy")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy)]
     [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.UpdateCapacity, "POST")]
     [EndpointSummary("Updates finite private fleet ceilings for the active partner")]
     [EndpointDescription("")]

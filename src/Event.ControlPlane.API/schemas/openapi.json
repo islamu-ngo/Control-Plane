@@ -84,6 +84,26 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -183,6 +203,26 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -244,6 +284,26 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -349,6 +409,26 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -389,6 +469,26 @@
           },
           "403": {
             "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -473,6 +573,26 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -523,6 +643,26 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -617,6 +757,26 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -667,6 +827,26 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -757,6 +937,26 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -818,6 +1018,26 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -923,6 +1143,26 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1021,6 +1261,26 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1112,6 +1372,26 @@
           },
           "409": {
             "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1225,6 +1505,26 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1331,6 +1631,26 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1390,6 +1710,16 @@
           },
           "429": {
             "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1458,6 +1788,16 @@
           },
           "429": {
             "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1572,6 +1912,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1679,6 +2029,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1760,6 +2120,16 @@
           },
           "429": {
             "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1855,6 +2225,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1936,6 +2316,16 @@
           },
           "429": {
             "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2049,6 +2439,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2148,6 +2548,16 @@
           },
           "429": {
             "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2261,6 +2671,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2367,6 +2787,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2448,6 +2878,16 @@
           },
           "429": {
             "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2562,6 +3002,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2642,6 +3092,16 @@
           },
           "429": {
             "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2735,6 +3195,26 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2839,6 +3319,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2918,6 +3408,16 @@
           },
           "429": {
             "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3043,6 +3543,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3134,6 +3644,16 @@
           },
           "429": {
             "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3257,6 +3777,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3363,6 +3893,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3462,6 +4002,16 @@
           },
           "429": {
             "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3585,6 +4135,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3693,6 +4253,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3793,6 +4363,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3833,6 +4413,26 @@
           },
           "403": {
             "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4231,6 +4831,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4322,6 +4932,26 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4393,6 +5023,16 @@
           },
           "503": {
             "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4498,6 +5138,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4556,6 +5206,26 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4604,6 +5274,26 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4645,6 +5335,26 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4746,6 +5456,16 @@
           },
           "503": {
             "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4872,6 +5592,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4966,6 +5696,16 @@
           },
           "503": {
             "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5074,6 +5814,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5168,6 +5918,16 @@
           },
           "503": {
             "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5328,6 +6088,16 @@
           },
           "429": {
             "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5511,6 +6281,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5597,6 +6377,26 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5711,6 +6511,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5809,6 +6619,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5900,6 +6720,16 @@
           },
           "429": {
             "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6013,6 +6843,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6064,6 +6904,16 @@
           },
           "429": {
             "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6139,6 +6989,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6190,6 +7050,16 @@
           },
           "429": {
             "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6290,6 +7160,26 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6368,6 +7258,26 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6481,6 +7391,26 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6540,6 +7470,26 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6653,6 +7603,26 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6759,6 +7729,26 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6830,6 +7820,26 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6945,6 +7955,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -7014,6 +8034,16 @@
           },
           "429": {
             "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7102,6 +8132,16 @@
           },
           "429": {
             "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7227,6 +8267,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -7345,6 +8395,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -7385,6 +8445,26 @@
           },
           "403": {
             "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7535,7 +8615,8 @@
           "alreadyClaimed": {
             "type": "boolean"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "BootstrapPartnerAccountRequest": {
         "required": [
@@ -7546,7 +8627,8 @@
           "displayName": {
             "type": "string"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "BootstrapProofResponse": {
         "required": [
@@ -7562,7 +8644,8 @@
             "type": "string",
             "format": "date-time"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ClaimFirstOwnerRequest": {
         "required": [
@@ -7580,7 +8663,8 @@
             "format": "password",
             "writeOnly": true
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ClientFulfillmentMode": {
         "enum": [
@@ -7616,7 +8700,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ClientOnboardingOperationAttemptResource": {
         "required": [
@@ -7665,7 +8750,8 @@
               "string"
             ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ClientOnboardingOperationResource": {
         "required": [
@@ -7753,7 +8839,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ClientOnboardingOrderEventKind": {
         "enum": [
@@ -7812,7 +8899,8 @@
             "type": "string",
             "format": "date-time"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ClientOnboardingOrderResource": {
         "required": [
@@ -8075,7 +9163,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ClientOnboardingOrderState": {
         "enum": [
@@ -8313,7 +9402,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ClientOnboardingRequest": {
         "required": [
@@ -8641,7 +9731,8 @@
             ],
             "format": "int32"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ControlPlaneHalLink": {
         "required": [
@@ -8660,7 +9751,8 @@
             "type": "boolean",
             "default": false
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ControlPlaneInitializationResource": {
         "required": [
@@ -8678,7 +9770,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ControlPlanePagedResourceOfCoolifyConnectionResource": {
         "required": [
@@ -8735,7 +9828,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ControlPlanePagedResourceOfCustomerAccountResource": {
         "required": [
@@ -8792,7 +9886,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ControlPlanePagedResourceOfEventDeploymentResource": {
         "required": [
@@ -8849,7 +9944,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ControlPlanePagedResourceOfManagedEventInstanceSummaryResource": {
         "required": [
@@ -8906,7 +10002,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ControlPlanePagedResourceOfOperatorResource": {
         "required": [
@@ -8963,7 +10060,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ControlPlanePagedResourceOfSupportGrantResource": {
         "required": [
@@ -9020,7 +10118,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CoolifyConnectionResource": {
         "required": [
@@ -9126,7 +10225,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CoolifyEnvironmentSummary": {
         "required": [
@@ -9157,7 +10257,8 @@
               "string"
             ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CoolifyProjectSummary": {
         "required": [
@@ -9184,7 +10285,8 @@
               "string"
             ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CoolifyRunningDeploymentSummary": {
         "required": [
@@ -9222,7 +10324,8 @@
             ],
             "format": "int32"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CoolifyServerSummary": {
         "required": [
@@ -9263,7 +10366,8 @@
               "boolean"
             ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CoolifyServiceSummary": {
         "required": [
@@ -9315,7 +10419,8 @@
               "string"
             ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CoolifyTokenPermission": {
         "enum": [
@@ -9354,7 +10459,8 @@
             "format": "password",
             "writeOnly": true
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CreateCustomerAccountRequest": {
         "required": [
@@ -9561,7 +10667,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CustomerAccountView": {
         "required": [
@@ -9619,7 +10726,8 @@
             "type": "string",
             "format": "date-time"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CustomerDeploymentSummaryView": {
         "required": [
@@ -9648,7 +10756,8 @@
             "type": "string",
             "format": "date-time"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CustomerIncidentSummaryView": {
         "required": [
@@ -9690,7 +10799,8 @@
             "type": "string",
             "format": "date-time"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CustomerLifecycleRequest": {
         "required": [
@@ -9772,7 +10882,8 @@
             "type": "string",
             "format": "date-time"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CustomerOperationsSummaryResource": {
         "required": [
@@ -9790,7 +10901,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CustomerOperationsSummaryView": {
         "required": [
@@ -9881,7 +10993,8 @@
               "$ref": "#/components/schemas/CustomerSupportSummaryView"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CustomerOperationSummaryView": {
         "required": [
@@ -9941,7 +11054,8 @@
             "type": "string",
             "format": "date-time"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CustomerProvisioningDomainsRequest": {
         "required": [
@@ -9987,7 +11101,8 @@
               "string"
             ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CustomerProvisioningProfileRequest": {
         "required": [
@@ -10316,7 +11431,8 @@
               }
             ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CustomerProvisioningProfileRevisionCollectionResource": {
         "required": [
@@ -10337,7 +11453,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CustomerProvisioningProfileRevisionResource": {
         "required": [
@@ -10414,7 +11531,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CustomerProvisioningProfileRevisionStatus": {
         "enum": [
@@ -10537,7 +11655,8 @@
               "string"
             ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CustomerProvisioningStorageMode": {
         "enum": [
@@ -10584,7 +11703,8 @@
             "type": "string",
             "format": "date-time"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CustomerTenantInitialSettingRequest": {
         "required": [
@@ -10623,7 +11743,8 @@
           "value": {
             "type": "string"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CustomerTenantProvisioningDefaultsRequest": {
         "required": [
@@ -10774,7 +11895,8 @@
               "$ref": "#/components/schemas/CustomerTenantInitialSettingResource"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CustomerTenantQuotaPolicyRequest": {
         "required": [
@@ -10833,7 +11955,8 @@
             ],
             "format": "int64"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "DeploymentCompatibility": {
         "required": [
@@ -10852,7 +11975,8 @@
           "code": {
             "type": "string"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "DeploymentCompatibilityState": {
         "enum": [
@@ -10925,7 +12049,8 @@
           "hasBlockedSteps": {
             "type": "boolean"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "DeploymentPreviewRisk": {
         "enum": [
@@ -10978,7 +12103,8 @@
           "rollbackCode": {
             "type": "string"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "EventAuthorizationMode": {
         "enum": [
@@ -11013,7 +12139,8 @@
           "revision": {
             "$ref": "#/components/schemas/EventDeploymentRevisionResource"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "EventDeploymentResource": {
         "required": [
@@ -11073,7 +12200,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "EventDeploymentRevisionResource": {
         "required": [
@@ -11139,7 +12267,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "EventDeploymentRevisionStatus": {
         "enum": [
@@ -11206,7 +12335,8 @@
           "secrets": {
             "$ref": "#/components/schemas/EventSecretReferences"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "EventDeploymentSpecificationRequest": {
         "required": [
@@ -11361,7 +12491,8 @@
               "string"
             ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "EventEmailMode": {
         "enum": [
@@ -11391,7 +12522,8 @@
             ],
             "format": "int32"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "EventIdentitySettings": {
         "type": "object",
@@ -11412,7 +12544,8 @@
               "string"
             ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "EventKeycloakMode": {
         "enum": [
@@ -11518,7 +12651,8 @@
             ],
             "format": "int32"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "EventResourceProfile": {
         "enum": [
@@ -11579,7 +12713,8 @@
               "string"
             ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "EventSecretReferencesRequest": {
         "required": [
@@ -11650,7 +12785,8 @@
             ],
             "format": "uri"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "EventTenantProvisioningCapacity": {
         "required": [
@@ -11704,7 +12840,8 @@
               "string"
             ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "EventTenantSettingValueKind": {
         "enum": [
@@ -11809,7 +12946,8 @@
             "type": "string",
             "format": "date-time"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "FleetOperationsResource": {
         "required": [
@@ -11874,7 +13012,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "FleetProviderState": {
         "enum": [
@@ -11978,7 +13117,8 @@
             ],
             "format": "int32"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "IncidentSeverity": {
         "enum": [
@@ -12056,7 +13196,8 @@
             "format": "password",
             "writeOnly": true
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ManagedEventEnvironment": {
         "enum": [
@@ -12091,7 +13232,8 @@
             "type": "string",
             "format": "date-time"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ManagedEventInstanceOrigin": {
         "enum": [
@@ -12259,7 +13401,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ManagedEventInstanceStatusResource": {
         "required": [
@@ -12313,7 +13456,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ManagedEventInstanceSummaryResource": {
         "required": [
@@ -12382,7 +13526,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ManagedInstanceCredentialRequest": {
         "required": [
@@ -12448,7 +13593,8 @@
             "type": "string",
             "format": "date-time"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ManagedInstanceOperationalCapabilityResource": {
         "required": [
@@ -12479,7 +13625,8 @@
             ],
             "format": "uri"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ManagedInstanceOperationalCapabilityState": {
         "enum": [
@@ -12525,7 +13672,8 @@
             "type": "string",
             "format": "date-time"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ManagedInstanceOperationalWarningResource": {
         "required": [
@@ -12552,7 +13700,8 @@
             ],
             "format": "date-time"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ManagedInstanceProviderBindingResource": {
         "required": [
@@ -12595,7 +13744,8 @@
             "type": "string",
             "format": "date-time"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ManagedInstanceProviderBindingsResource": {
         "required": [
@@ -12621,7 +13771,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ManagedInstanceProviderResourceKind": {
         "enum": [
@@ -12667,7 +13818,8 @@
           "replay": {
             "type": "boolean"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ManagedInstanceRegistrationChallengeResource": {
         "required": [
@@ -12702,7 +13854,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ManagedTenantBindingResource": {
         "required": [
@@ -12773,7 +13926,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ManagedTenantBindingStatus": {
         "enum": [
@@ -12844,7 +13998,8 @@
               "string"
             ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "OperationReconciliationStatus": {
         "enum": [
@@ -12887,7 +14042,8 @@
               "format": "uuid"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "OperatorResource": {
         "required": [
@@ -12940,7 +14096,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "OperatorRevisionRequest": {
         "required": [
@@ -12991,7 +14148,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "PartnerAccountView": {
         "required": [
@@ -13034,7 +14192,8 @@
             "type": "string",
             "format": "date-time"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "PartnerCustomerAccountResource": {
         "required": [
@@ -13085,7 +14244,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ProblemDetails": {
         "type": "object",
@@ -13153,7 +14313,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ProviderReconciliationResource": {
         "required": [
@@ -13264,7 +14425,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ProviderResourceOwnership": {
         "enum": [
@@ -13444,7 +14606,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ProvisioningOperationStatus": {
         "enum": [
@@ -13494,7 +14657,8 @@
             "format": "password",
             "writeOnly": true
           }
-        }
+        },
+        "additionalProperties": false
       },
       "RotateCoolifyCredentialRequest": {
         "required": [
@@ -13516,7 +14680,8 @@
             "format": "password",
             "writeOnly": true
           }
-        }
+        },
+        "additionalProperties": false
       },
       "SupportAccessMode": {
         "enum": [
@@ -13639,7 +14804,8 @@
               "$ref": "#/components/schemas/ControlPlaneHalLink"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "SupportGrantStatus": {
         "enum": [
@@ -13716,7 +14882,8 @@
             ],
             "format": "int32"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "UpdateCustomerAccountRequest": {
         "required": [
@@ -13785,7 +14952,8 @@
             "type": "string",
             "format": "date-time"
           }
-        }
+        },
+        "additionalProperties": false
       }
     },
     "securitySchemes": {

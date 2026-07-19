@@ -1,16 +1,46 @@
 // ABOUTME: Verifies the closed authorization catalog, anti-corruption boundary, and fact mapping seams.
 // ABOUTME: Fails when requests, relations, policy actions, or context contributors drift or bypass the closed boundary.
 
+using System.Reflection;
 using System.Text.RegularExpressions;
+using Event.ControlPlane.API.Initialization;
 using Event.ControlPlane.API.Infrastructure;
+using Event.ControlPlane.API.ManagedInstances;
+using Event.ControlPlane.API.Onboarding;
 using Event.ControlPlane.Application.Authorization;
 using Event.ControlPlane.Application.Features.ManagedInstances;
 using Event.ControlPlane.Application.Webhooks;
+using MediatR;
+using Microsoft.AspNetCore.Mvc;
 
 namespace Event.ControlPlane.Architecture.Tests;
 
 public sealed class AuthorizationCatalogTests
 {
+    [Test]
+    public async Task SecretBearingEndpoints_UseOneNoStorePolicy()
+    {
+        MethodInfo[] endpoints =
+        [
+            typeof(ControlPlaneInitializationController).GetMethod(
+                nameof(ControlPlaneInitializationController.IssueProof))!,
+            typeof(ManagedEventInstanceController).GetMethod(
+                nameof(ManagedEventInstanceController.IssueRegistrationChallenge))!,
+            typeof(WebhookPortalController).GetMethod(
+                nameof(WebhookPortalController.CreatePortalAccess))!
+        ];
+
+        foreach (MethodInfo endpoint in endpoints)
+        {
+            ResponseCacheAttribute[] policies = endpoint
+                .GetCustomAttributes<ResponseCacheAttribute>()
+                .ToArray();
+            await Assert.That(policies).HasSingleItem();
+            await Assert.That(policies[0].NoStore).IsTrue();
+            await Assert.That(policies[0].Location).IsEqualTo(ResponseCacheLocation.None);
+        }
+    }
+
     [Test]
     public async Task WebhookManagement_UsesOnlyProtectedShortLivedSvixPortalAccess()
     {
@@ -27,9 +57,7 @@ public sealed class AuthorizationCatalogTests
 
         await Assert.That(controller).Contains("[Route(\"api/webhooks\")]");
         await Assert.That(controller).Contains("[HttpPost(\"portal-access\"");
-        await Assert.That(controller).Contains("Response.Headers.CacheControl");
-        await Assert.That(controller).Contains("no-store");
-        await Assert.That(controller).Contains("Response.Headers.Pragma");
+        await Assert.That(controller).Contains("[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]");
         await Assert.That(controller).DoesNotContain("/api/callback-subscriptions");
         await Assert.That(controller).DoesNotContain("CreateCallbackSubscriptionRequest");
         await Assert.That(controller).DoesNotContain("SigningSecret");
@@ -121,12 +149,11 @@ public sealed class AuthorizationCatalogTests
     }
 
     [Test]
-    public async Task SensitiveRequests_AppearExactlyOnce()
+    public async Task EveryConcreteMediatRRequest_IsExplicitlyClassifiedExactlyOnce()
     {
-        Type[] sensitiveRequests = typeof(IAuthorizedRequest).Assembly
+        Type[] applicationRequests = typeof(IAuthorizedRequest).Assembly
             .GetTypes()
-            .Where(type => !type.IsAbstract && typeof(IAuthorizedRequest).IsAssignableFrom(type))
-            .Append(typeof(CompleteManagedInstanceRegistrationCommand))
+            .Where(type => !type.IsAbstract && typeof(IBaseRequest).IsAssignableFrom(type))
             .OrderBy(type => type.FullName, StringComparer.Ordinal)
             .ToArray();
         Type[] catalogRequests = ControlPlaneAuthorizationCatalog.Entries
@@ -134,9 +161,16 @@ public sealed class AuthorizationCatalogTests
             .Select(entry => entry.RequestType!)
             .OrderBy(type => type.FullName, StringComparer.Ordinal)
             .ToArray();
+        Type[] unrestrictedRequests = ControlPlaneAuthorizationCatalog.UnrestrictedRequestTypes
+            .OrderBy(type => type.FullName, StringComparer.Ordinal)
+            .ToArray();
 
-        await Assert.That(catalogRequests).IsEquivalentTo(sensitiveRequests);
+        await Assert.That(catalogRequests.Intersect(unrestrictedRequests)).IsEmpty();
+        await Assert.That(catalogRequests.Concat(unrestrictedRequests))
+            .IsEquivalentTo(applicationRequests);
         await Assert.That(catalogRequests.Distinct().Count()).IsEqualTo(catalogRequests.Length);
+        await Assert.That(unrestrictedRequests.Distinct().Count())
+            .IsEqualTo(unrestrictedRequests.Length);
         await Assert.That(ControlPlaneAuthorizationCatalog.Entries.Count(entry =>
                 entry.RequestType == typeof(CompleteManagedInstanceRegistrationCommand)))
             .IsEqualTo(1);

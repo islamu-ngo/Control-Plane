@@ -19,6 +19,7 @@ using Event.ControlPlane.Application.Features.Customers;
 using Event.ControlPlane.Application.Features.Deployments;
 using Event.ControlPlane.Application.Features.Evidence;
 using Event.ControlPlane.Application.Features.InfrastructureConnections;
+using Event.ControlPlane.Application.Features.ManagedInstances;
 using Event.ControlPlane.Application.Features.Operations;
 using Event.ControlPlane.Application.Persistence;
 using Event.ControlPlane.Application.Webhooks;
@@ -87,7 +88,7 @@ public sealed class Wave3MvcRealHttpQaTests
     }
 
     [Test]
-    public async Task Task13_UnknownCustomerInputReturnsStableInvalidRequestBeforeDispatch()
+    public async Task Task13_UnknownCustomerInputReturnsStableInvalidJsonBeforeDispatch()
     {
         const string canary = "wave3-task13-input-canary";
         var fixture = await StartAppAsync();
@@ -107,7 +108,7 @@ public sealed class Wave3MvcRealHttpQaTests
 
         using HttpResponseMessage response = await client.SendAsync(request);
 
-        await AssertProblemAsync(response, HttpStatusCode.BadRequest, "invalid_request", canary);
+        await AssertProblemAsync(response, HttpStatusCode.BadRequest, "invalid_json", canary);
         await Assert.That(fixture.Sender.Requests).IsEmpty();
 
         using var conflictRequest = new HttpRequestMessage(
@@ -133,6 +134,43 @@ public sealed class Wave3MvcRealHttpQaTests
         await Assert.That(fixture.Sender.Requests).Count().IsEqualTo(1);
         await Assert.That(fixture.Sender.Requests.Single())
             .IsTypeOf<UpdateCustomerAccountCommand>();
+    }
+
+    [Test]
+    public async Task Task18_NestedUnknownInputReturnsStableInvalidJsonBeforeDispatch()
+    {
+        const string canary = "wave3-task18-nested-canary";
+        var fixture = await StartAppAsync();
+        await using WebApplication app = fixture.App;
+        using HttpClient client = fixture.Client;
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/client-onboarding")
+        {
+            Content = Json($$"""
+                {
+                  "customerAccountId": "01981f71-0000-7000-8000-000000000021",
+                  "externalSource": "partner",
+                  "externalReference": "nested-contract",
+                  "profileRevision": 1,
+                  "expectedProfileHash": "profile-hash",
+                  "fulfillmentMode": "tenantInExistingInstance",
+                  "infrastructurePlacement": null,
+                  "targetManagedInstanceId": null,
+                  "tenant": {
+                    "tenantName": "Nested contract",
+                    "tenantSlug": "nested-contract",
+                    "administrator": null,
+                    "unknownNestedValue": "{{canary}}"
+                  }
+                }
+                """)
+        };
+        request.Headers.Authorization = AuthenticationHeaderValue.Parse(PartnerAuthorization);
+        request.Headers.Add("Idempotency-Key", "wave3-task18-nested");
+
+        using HttpResponseMessage response = await client.SendAsync(request);
+
+        await AssertProblemAsync(response, HttpStatusCode.BadRequest, "invalid_json", canary);
+        await Assert.That(fixture.Sender.Requests).IsEmpty();
     }
 
     [Test]
@@ -255,7 +293,11 @@ public sealed class Wave3MvcRealHttpQaTests
 
         using HttpResponseMessage response = await client.SendAsync(request);
 
-        await AssertProblemAsync(response, HttpStatusCode.BadRequest, "invalid_request", canary);
+        await AssertProblemAsync(
+            response,
+            HttpStatusCode.Unauthorized,
+            "registration_challenge_invalid",
+            canary);
         await Assert.That(fixture.Sender.Requests).IsEmpty();
 
         using HttpResponseMessage reconciliation = await client.PostAsync(
@@ -293,6 +335,47 @@ public sealed class Wave3MvcRealHttpQaTests
             .IsTypeOf<CreateWebhookPortalAccessCommand>();
     }
 
+    [Test]
+    public async Task RegistrationChallengeSuccess_IsNotCacheableOverHttp()
+    {
+        var fixture = await StartAppAsync();
+        await using WebApplication app = fixture.App;
+        using HttpClient client = fixture.Client;
+        var managedInstanceId = Guid.Parse("01981f71-0000-7000-8000-000000000019");
+        using var request = new HttpRequestMessage(
+            HttpMethod.Post,
+            $"/api/managed-event-instances/{managedInstanceId:D}/registration-challenges");
+        request.Headers.Authorization = AuthenticationHeaderValue.Parse(HumanAuthorization);
+
+        using HttpResponseMessage response = await client.SendAsync(request);
+
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(response.Headers.CacheControl?.NoStore).IsTrue();
+        await Assert.That(response.Headers.CacheControl?.NoCache).IsTrue();
+        await Assert.That(response.Headers.Pragma.Select(value => value.Name))
+            .Contains("no-cache");
+        await Assert.That(fixture.Sender.Requests.Single())
+            .IsTypeOf<IssueManagedInstanceRegistrationChallengeCommand>();
+    }
+
+    [Test]
+    public async Task WebhookPortalSuccess_IsNotCacheableOverHttp()
+    {
+        var fixture = await StartAppAsync(portalSuccess: true);
+        await using WebApplication app = fixture.App;
+        using HttpClient client = fixture.Client;
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/webhooks/portal-access");
+        request.Headers.Authorization = AuthenticationHeaderValue.Parse(PartnerAuthorization);
+
+        using HttpResponseMessage response = await client.SendAsync(request);
+
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(response.Headers.CacheControl?.NoStore).IsTrue();
+        await Assert.That(response.Headers.CacheControl?.NoCache).IsTrue();
+        await Assert.That(response.Headers.Pragma.Select(value => value.Name))
+            .Contains("no-cache");
+    }
+
     private static StringContent Json(string value) =>
         new(value, Encoding.UTF8, "application/json");
 
@@ -323,10 +406,11 @@ public sealed class Wave3MvcRealHttpQaTests
         }
     }
 
-    private static async Task<Wave3Fixture> StartAppAsync()
+    private static async Task<Wave3Fixture> StartAppAsync(bool portalSuccess = false)
     {
         ISender sender = DispatchProxy.Create<ISender, Wave3SenderProxy>();
         var recorder = (Wave3SenderProxy)sender;
+        recorder.PortalSuccess = portalSuccess;
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
             EnvironmentName = Environments.Development
@@ -374,8 +458,7 @@ public sealed class Wave3MvcRealHttpQaTests
 
         WebApplication app = builder.Build();
         app.UseControlPlaneApiPlatform();
-        app.MapControllers()
-            .WithRequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy);
+        app.MapControllers();
         await app.StartAsync();
         return new Wave3Fixture(
             app,
@@ -420,6 +503,7 @@ public class Wave3SenderProxy : DispatchProxy
 
     public List<object> Requests { get; } = [];
     public string LastRequestText { get; private set; } = string.Empty;
+    public bool PortalSuccess { get; set; }
 
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
     {
@@ -450,14 +534,25 @@ public class Wave3SenderProxy : DispatchProxy
                     "idempotency_key_conflict",
                     ApplicationErrorCategory.Conflict,
                     "The idempotency key was already used for different input."))),
-            CreateWebhookPortalAccessCommand => Task.FromResult(
-                CommandResult<WebhookPortalAccessView>.Failed(new ApplicationError(
-                    "svix_unavailable",
-                    ApplicationErrorCategory.Dependency,
-                    "Webhook portal access is temporarily unavailable."))),
+            CreateWebhookPortalAccessCommand => PortalAccess(),
+            IssueManagedInstanceRegistrationChallengeCommand command => Task.FromResult(
+                CommandResult<ManagedInstanceRegistrationChallengeView>.Succeeded(new(
+                    command.ManagedEventInstanceId,
+                    "registration-challenge-token",
+                    DateTimeOffset.UtcNow.AddMinutes(15)))),
             _ => throw new NotSupportedException(request.GetType().FullName)
         };
     }
+
+    private Task<CommandResult<WebhookPortalAccessView>> PortalAccess() =>
+        Task.FromResult(PortalSuccess
+            ? CommandResult<WebhookPortalAccessView>.Succeeded(new(
+                new Uri("https://portal.example.test/session"),
+                DateTimeOffset.UtcNow.AddMinutes(15)))
+            : CommandResult<WebhookPortalAccessView>.Failed(new ApplicationError(
+                "svix_unavailable",
+                ApplicationErrorCategory.Dependency,
+                "Webhook portal access is temporarily unavailable.")));
 }
 
 public sealed class Wave3AuthenticationHandler(

@@ -28,13 +28,8 @@ public sealed class UpdateControlPlaneCapacityPolicyCommandHandler(
     {
         await new UpdateControlPlaneCapacityPolicyCommandValidator()
             .ValidateAndThrowAsync(request, cancellationToken);
-        var policy = ControlPlaneCapacityPolicy.Create(
-            request.MaximumActiveCustomers,
-            request.MaximumManagedInstancesPerCustomer,
-            request.MaximumActiveOperations,
-            request.MaximumActiveOnboardingPerCustomer,
-            request.MaximumProviderProfilesPerCustomer,
-            request.MaximumActiveOperationsPerDeployment);
+        var auditEntryId = uuidGenerator.New();
+        var now = clock.UtcNow;
         return await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
@@ -65,6 +60,13 @@ public sealed class UpdateControlPlaneCapacityPolicyCommandHandler(
                         "The partner capacity policy changed; reload before retrying."));
                 }
 
+                var policy = ControlPlaneCapacityPolicy.Create(
+                    request.MaximumActiveCustomers,
+                    request.MaximumManagedInstancesPerCustomer,
+                    request.MaximumActiveOperations,
+                    request.MaximumActiveOnboardingPerCustomer,
+                    request.MaximumProviderProfilesPerCustomer,
+                    request.MaximumActiveOperationsPerDeployment);
                 var capacityError = await capacity.ValidatePolicyAsync(
                     partner,
                     policy,
@@ -74,11 +76,10 @@ public sealed class UpdateControlPlaneCapacityPolicyCommandHandler(
                     return CommandResult<PartnerAccountView>.Failed(capacityError);
                 }
 
-                var now = clock.UtcNow;
                 partner.UpdateCapacityPolicy(policy, now);
                 await auditWriter.AppendAsync(
                     AuditEntry.Create(
-                        uuidGenerator.New(),
+                        auditEntryId,
                         AuditActorKind.HumanOperator,
                         currentActor.Subject!,
                         "partner.capacity-policy-updated",

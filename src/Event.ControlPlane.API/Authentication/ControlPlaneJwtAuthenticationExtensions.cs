@@ -6,6 +6,7 @@ using System.Text.Json;
 using Event.ControlPlane.Application.Abstractions;
 using Event.ControlPlane.Application.Authorization;
 using Event.ControlPlane.Domain.Accounts;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
@@ -14,6 +15,7 @@ namespace Event.ControlPlane.API.Authentication;
 
 public static class ControlPlaneJwtAuthenticationExtensions
 {
+    internal const string EndpointAuthenticationScheme = "ControlPlaneEndpointBearer";
     public const string HumanOperatorAuthenticationScheme = JwtBearerDefaults.AuthenticationScheme;
     public const string PartnerMachineAuthenticationScheme = "PartnerMachineBearer";
     public const string HumanOperatorPolicy = "control-plane-human-operator";
@@ -65,9 +67,13 @@ public static class ControlPlaneJwtAuthenticationExtensions
 
         services.AddAuthentication(options =>
             {
-                options.DefaultAuthenticateScheme = HumanOperatorAuthenticationScheme;
-                options.DefaultChallengeScheme = HumanOperatorAuthenticationScheme;
+                options.DefaultAuthenticateScheme = EndpointAuthenticationScheme;
+                options.DefaultChallengeScheme = EndpointAuthenticationScheme;
             })
+            .AddPolicyScheme(
+                EndpointAuthenticationScheme,
+                EndpointAuthenticationScheme,
+                policy => policy.ForwardDefaultSelector = SelectAuthenticationScheme)
             .AddJwtBearer(
                 HumanOperatorAuthenticationScheme,
                 jwt => ConfigureJwt(jwt, humanOptions, environment, CurrentActorKind.HumanOperator))
@@ -135,6 +141,13 @@ public static class ControlPlaneJwtAuthenticationExtensions
         or PartnerOnboardingReadPolicy
         or PartnerOnboardingCancelPolicy
         or PartnerCustomersCreatePolicy;
+
+    internal static string SelectAuthenticationScheme(HttpContext context) =>
+        context.GetEndpoint()?.Metadata
+            .GetOrderedMetadata<IAuthorizeData>()
+            .Any(data => IsPartnerMachinePolicy(data.Policy)) == true
+                ? PartnerMachineAuthenticationScheme
+                : HumanOperatorAuthenticationScheme;
 
     internal static string? RequiredSubject(ClaimsPrincipal? principal) =>
         RequiredSingleClaim(principal, "sub")
@@ -282,7 +295,7 @@ public static class ControlPlaneJwtAuthenticationExtensions
             ? supportGrantId
             : null;
 
-    private static Guid? RequiredPartnerAccountId(ClaimsPrincipal? principal) =>
+    internal static Guid? RequiredPartnerAccountId(ClaimsPrincipal? principal) =>
         Guid.TryParse(RequiredSingleClaim(principal, "partner_account_id"), out var partnerAccountId)
         && partnerAccountId.Version == 7
             ? partnerAccountId

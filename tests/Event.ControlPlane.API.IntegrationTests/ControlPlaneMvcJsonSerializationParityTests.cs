@@ -1,7 +1,8 @@
 // ABOUTME: Verifies MVC and Minimal API JSON options expose the same Control Plane wire contract.
-// ABOUTME: Locks camel-case properties and enums, null inclusion, and rejection of numeric enum values.
+// ABOUTME: Locks camel-case properties, strict enums, and global rejection of unknown or duplicate members.
 
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Event.ControlPlane.API.Platform;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,6 +40,20 @@ public sealed class ControlPlaneMvcJsonSerializationParityTests
             .Throws<JsonException>();
         await Assert.That(() => JsonSerializer.Deserialize<SerializationPayload>(
                 "{\"displayName\":\"serialization-seam\",\"state\":1,\"optionalNote\":null}",
+                mvcOptions))
+            .Throws<JsonException>();
+        await Assert.That(minimalOptions.UnmappedMemberHandling)
+            .IsEqualTo(JsonUnmappedMemberHandling.Disallow);
+        await Assert.That(mvcOptions.UnmappedMemberHandling)
+            .IsEqualTo(JsonUnmappedMemberHandling.Disallow);
+        await Assert.That(minimalOptions.AllowDuplicateProperties).IsFalse();
+        await Assert.That(mvcOptions.AllowDuplicateProperties).IsFalse();
+        await Assert.That(() => JsonSerializer.Deserialize<SerializationPayload>(
+                "{\"displayName\":\"serialization-seam\",\"state\":\"readyForReview\",\"unexpected\":true}",
+                mvcOptions))
+            .Throws<JsonException>();
+        await Assert.That(() => JsonSerializer.Deserialize<SerializationPayload>(
+                "{\"displayName\":\"first\",\"displayName\":\"second\",\"state\":\"readyForReview\"}",
                 mvcOptions))
             .Throws<JsonException>();
     }

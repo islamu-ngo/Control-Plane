@@ -9,6 +9,7 @@ using System.Text;
 using System.Text.Json;
 using Event.ControlPlane.API.Authentication;
 using Event.ControlPlane.API.Infrastructure;
+using Event.ControlPlane.API.ManagedInstances;
 using Event.ControlPlane.API.Partners;
 using Event.ControlPlane.API.Platform;
 using Event.ControlPlane.Application.Abstractions;
@@ -19,7 +20,6 @@ using Event.ControlPlane.Application.Features.Initialization;
 using Event.ControlPlane.Application.Features.ManagedInstances;
 using Event.ControlPlane.Application.Persistence;
 using Event.ControlPlane.Domain.Accounts;
-using Event.ControlPlane.Domain.Deployments;
 using Event.ControlPlane.Domain.Registration;
 using MediatR;
 using Microsoft.AspNetCore.Builder;
@@ -128,6 +128,25 @@ public sealed class FinalSecurityRemediationHttpTests
     }
 
     [Test]
+    public async Task BootstrapProofSuccess_IsNotCacheableOverHttp()
+    {
+        await using SecurityFixture fixture = await StartInitializationAppAsync(
+            CerbosDecisionOutcome.Allow);
+        using HttpRequestMessage request = JsonRequest(
+            HttpMethod.Post,
+            "/api/initialization/proof",
+            """{ "deploymentSecret": "deployment-secret" }""");
+
+        using HttpResponseMessage response = await fixture.Client.SendAsync(request);
+
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(response.Headers.CacheControl?.NoStore).IsTrue();
+        await Assert.That(response.Headers.CacheControl?.NoCache).IsTrue();
+        await Assert.That(response.Headers.Pragma.Select(value => value.Name))
+            .Contains("no-cache");
+    }
+
+    [Test]
     public async Task RegistrationChallenge_AuthenticatesPersistedActorAndConsumesOnlyInHandler()
     {
         RegistrationChallenge challenge = Challenge();
@@ -171,6 +190,131 @@ public sealed class FinalSecurityRemediationHttpTests
         RegistrationChallenge exhausted = Challenge(maximumAttempts: 1);
         exhausted.TryConsume(SHA256.HashData("wrong-token"u8), Now.AddSeconds(-1));
         await AssertRegistrationRejectedAsync(exhausted, ChallengeToken);
+    }
+
+    [Test]
+    public async Task MalformedChallengeHeaders_ReturnStableUnauthorizedBeforeBodyBinding()
+    {
+        RegistrationChallenge challenge = Challenge();
+        await using SecurityFixture fixture = await StartRegistrationAppAsync(
+            challenge,
+            CerbosDecisionOutcome.Allow);
+        Action<HttpRequestMessage>[] headerCases =
+        [
+            _ => { },
+            request => request.Headers.TryAddWithoutValidation(
+                ManagedInstanceRegistrationHeaders.Challenge,
+                string.Empty),
+            request => request.Headers.TryAddWithoutValidation(
+                ManagedInstanceRegistrationHeaders.Challenge,
+                "   "),
+            request => request.Headers.TryAddWithoutValidation(
+                ManagedInstanceRegistrationHeaders.Challenge,
+                [ChallengeToken, ChallengeToken]),
+            request => request.Headers.TryAddWithoutValidation(
+                ManagedInstanceRegistrationHeaders.Challenge,
+                new string('x', 257))
+        ];
+
+        foreach (Action<HttpRequestMessage> addHeader in headerCases)
+        {
+            using var request = new HttpRequestMessage(
+                HttpMethod.Post,
+                $"/api/managed-event-instances/{ManagedInstanceId:D}/registration")
+            {
+                Content = new StringContent("{", Encoding.UTF8, "application/json")
+            };
+            addHeader(request);
+
+            using HttpResponseMessage response = await fixture.Client.SendAsync(request);
+
+            await AssertProblemAsync(
+                response,
+                HttpStatusCode.Unauthorized,
+                "registration_challenge_invalid");
+        }
+
+        await Assert.That(fixture.Decisions.SingleChecks).IsEmpty();
+        await Assert.That(fixture.Sender.HandlerCalls).IsEqualTo(0);
+        await Assert.That(challenge.AttemptCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task ConsumedChallenge_ExactSemanticRequestReplaysAfterSharedClockExpiry()
+    {
+        RegistrationChallenge challenge = Challenge();
+        await using SecurityFixture fixture = await StartRegistrationAppAsync(
+            challenge,
+            CerbosDecisionOutcome.Allow);
+
+        using HttpResponseMessage original = await fixture.Client.SendAsync(
+            RegistrationRequest(ManagedInstanceId, ManagedInstanceId, ChallengeToken));
+        string originalBody = await original.Content.ReadAsStringAsync();
+        await Assert.That(original.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(originalBody).Contains("\"replay\":false");
+        await Assert.That(originalBody).DoesNotContain(ChallengeToken);
+        await Assert.That(originalBody).DoesNotContain("machine-secret");
+        await Assert.That(challenge.Status).IsEqualTo(RegistrationChallengeStatus.Consumed);
+
+        fixture.Clock.AdvanceTo(challenge.ExpiresAt.AddTicks(1));
+        await Assert.That(fixture.App.Services.GetRequiredService<IClock>())
+            .IsSameReferenceAs(fixture.Clock);
+
+        using HttpResponseMessage exactReplay = await fixture.Client.SendAsync(
+            RegistrationRequest(ManagedInstanceId, ManagedInstanceId, ChallengeToken));
+        string exactReplayBody = await exactReplay.Content.ReadAsStringAsync();
+        await Assert.That(exactReplay.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(exactReplayBody).Contains("\"replay\":true");
+        await Assert.That(exactReplayBody).DoesNotContain(ChallengeToken);
+        await Assert.That(exactReplayBody).DoesNotContain("machine-secret");
+
+        const string alteredToken = "altered-registration-token";
+        const string alteredSecret = "altered-machine-secret";
+        const string alteredHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        Guid alteredAttempt = Guid.Parse("01983000-0000-7000-8000-000000000015");
+        (HttpRequestMessage Request, int ExpectedHandlerCalls)[] alteredRequests =
+        [
+            (RegistrationRequest(ManagedInstanceId, ManagedInstanceId, alteredToken), 2),
+            (RegistrationRequest(
+                ManagedInstanceId,
+                ManagedInstanceId,
+                ChallengeToken,
+                alteredSecret), 3),
+            (RegistrationRequest(
+                ManagedInstanceId,
+                ManagedInstanceId,
+                ChallengeToken,
+                requestHash: alteredHash), 4),
+            (RegistrationRequest(
+                ManagedInstanceId,
+                ManagedInstanceId,
+                ChallengeToken,
+                registrationAttemptId: alteredAttempt), 5)
+        ];
+
+        foreach ((HttpRequestMessage alteredRequest, int expectedHandlerCalls) in alteredRequests)
+        {
+            using (alteredRequest)
+            using (HttpResponseMessage response = await fixture.Client.SendAsync(alteredRequest))
+            {
+                await AssertProblemAsync(
+                    response,
+                    HttpStatusCode.Unauthorized,
+                    "registration_challenge_invalid",
+                    ChallengeToken,
+                    alteredToken,
+                    "machine-secret",
+                    alteredSecret,
+                    alteredHash,
+                    alteredAttempt.ToString("D"));
+                await Assert.That(fixture.Sender.HandlerCalls).IsEqualTo(expectedHandlerCalls);
+            }
+        }
+
+        await Assert.That(challenge.AttemptCount).IsEqualTo(1);
+        await Assert.That(fixture.Sender.RegistrationMutations).IsEqualTo(1);
+        await Assert.That(fixture.Sender.HandlerCalls).IsEqualTo(5);
+        await Assert.That(fixture.Decisions.SingleChecks.Count).IsEqualTo(5);
     }
 
     [Test]
@@ -275,17 +419,21 @@ public sealed class FinalSecurityRemediationHttpTests
         Guid routeId,
         Guid bodyId,
         string token,
-        string secret = "machine-secret")
+        string secret = "machine-secret",
+        Guid? registrationAttemptId = null,
+        string? requestHash = null)
     {
+        Guid attemptId = registrationAttemptId
+            ?? Guid.Parse("01983000-0000-7000-8000-000000000013");
         var request = JsonRequest(
             HttpMethod.Post,
             $"/api/managed-event-instances/{routeId:D}/registration",
             $$"""
               {
-                "registrationAttemptId": "01983000-0000-7000-8000-000000000013",
+                "registrationAttemptId": "{{attemptId:D}}",
                 "managedInstanceId": "{{bodyId:D}}",
                 "eventInstanceId": "01983000-0000-7000-8000-000000000014",
-                "requestHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "requestHash": "{{requestHash ?? "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}",
                 "managementApiVersion": "1.0",
                 "eventVersion": "1.2.3",
                 "deploymentMode": "singleTenant",
@@ -316,7 +464,8 @@ public sealed class FinalSecurityRemediationHttpTests
     private static async Task AssertProblemAsync(
         HttpResponseMessage response,
         HttpStatusCode status,
-        string code)
+        string code,
+        params string[] excludedValues)
     {
         string body = await response.Content.ReadAsStringAsync();
         using JsonDocument problem = JsonDocument.Parse(body);
@@ -327,6 +476,10 @@ public sealed class FinalSecurityRemediationHttpTests
         await Assert.That(problem.RootElement.GetProperty("traceId").GetString()).IsNotEmpty();
         await Assert.That(problem.RootElement.GetProperty("timestamp").GetDateTimeOffset())
             .IsGreaterThan(DateTimeOffset.UnixEpoch);
+        foreach (string excludedValue in excludedValues)
+        {
+            await Assert.That(body).DoesNotContain(excludedValue);
+        }
     }
 
     private static async Task<SecurityFixture> StartInitializationAppAsync(
@@ -356,9 +509,10 @@ public sealed class FinalSecurityRemediationHttpTests
         CerbosDecisionOutcome outcome)
     {
         var decisions = new RecordingDecisionClient(outcome);
+        var clock = new MutableClock(Now);
         ISender sender = DispatchProxy.Create<ISender, SecuritySenderProxy>();
         var senderProxy = (SecuritySenderProxy)sender;
-        senderProxy.Configure(actor, decisions, challenges, new FixedClock(Now));
+        senderProxy.Configure(actor, decisions, challenges, clock);
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
             EnvironmentName = Environments.Development
@@ -379,7 +533,7 @@ public sealed class FinalSecurityRemediationHttpTests
         builder.Services.AddSingleton<ICurrentActor>(actor);
         builder.Services.AddSingleton<ICerbosDecisionClient>(decisions);
         builder.Services.AddSingleton<IRegistrationChallengeRepository>(challenges);
-        builder.Services.AddSingleton<IClock>(new FixedClock(Now));
+        builder.Services.AddSingleton<IClock>(clock);
         builder.Services.AddSingleton(sender);
         builder.Services.AddControllers()
             .AddApplicationPart(typeof(ControlPlaneApiPlatformExtensions).Assembly);
@@ -392,14 +546,16 @@ public sealed class FinalSecurityRemediationHttpTests
             app,
             new HttpClient { BaseAddress = new Uri(app.Urls.Single()) },
             decisions,
-            senderProxy);
+            senderProxy,
+            clock);
     }
 
     private sealed record SecurityFixture(
         WebApplication App,
         HttpClient Client,
         RecordingDecisionClient Decisions,
-        SecuritySenderProxy Sender) : IAsyncDisposable
+        SecuritySenderProxy Sender,
+        MutableClock Clock) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()
         {
@@ -530,9 +686,11 @@ public sealed class FinalSecurityRemediationHttpTests
         private ClaimsPrincipal Principal => Context?.User ?? new ClaimsPrincipal();
     }
 
-    private sealed class FixedClock(DateTimeOffset now) : IClock
+    private sealed class MutableClock(DateTimeOffset utcNow) : IClock
     {
-        public DateTimeOffset UtcNow => now;
+        public DateTimeOffset UtcNow { get; private set; } = utcNow;
+
+        public void AdvanceTo(DateTimeOffset value) => UtcNow = value;
     }
 }
 
@@ -542,9 +700,10 @@ public class SecuritySenderProxy : DispatchProxy
     private FinalSecurityRemediationHttpTests.RecordingDecisionClient _decisions = null!;
     private IRegistrationChallengeRepository _challenges = null!;
     private IClock _clock = null!;
-    private bool _registered;
+    private CompleteManagedInstanceRegistrationCommand? _registeredRequest;
 
     public int HandlerCalls { get; private set; }
+    public int RegistrationMutations { get; private set; }
 
     internal void Configure(
         ICurrentActor actor,
@@ -568,7 +727,10 @@ public class SecuritySenderProxy : DispatchProxy
             GetControlPlaneInitializationQuery value => AuthorizeAsync(value, true, cancellationToken),
             IssueBootstrapProofCommand value => AuthorizeAsync(
                 value,
-                new BootstrapProofIssueResult(BootstrapProofIssueStatus.Issued),
+                new BootstrapProofIssueResult(
+                    BootstrapProofIssueStatus.Issued,
+                    "bootstrap-proof",
+                    DateTimeOffset.UtcNow.AddMinutes(5)),
                 cancellationToken),
             ClaimFirstOwnerCommand value => AuthorizeAsync(
                 value,
@@ -627,14 +789,29 @@ public class SecuritySenderProxy : DispatchProxy
                         cancellationToken)
                     .GetAwaiter()
                     .GetResult()!;
-                bool replay = _registered;
+                bool replay = _registeredRequest is not null
+                    || challenge.Status == RegistrationChallengeStatus.Consumed;
+                if (replay
+                    && _registeredRequest is not null
+                    && !SameSemanticRequest(_registeredRequest, request))
+                {
+                    return Task.FromResult(
+                        CommandResult<ManagedInstanceRegistrationAcknowledgement>.Failed(
+                            new ApplicationError(
+                                "registration_challenge_invalid",
+                                ApplicationErrorCategory.Authentication,
+                                "The registration challenge is invalid or no longer active.")));
+                }
+
                 if (!replay)
                 {
+                    RegistrationMutations++;
                     challenge.TryConsume(
                         SHA256.HashData(Encoding.UTF8.GetBytes(request.RegistrationToken)),
                         _clock.UtcNow);
-                    _registered = true;
                 }
+
+                _registeredRequest ??= request;
 
                 return Task.FromResult(CommandResult<ManagedInstanceRegistrationAcknowledgement>.Succeeded(
                     new(
@@ -646,4 +823,25 @@ public class SecuritySenderProxy : DispatchProxy
             },
             cancellationToken);
     }
+
+    private static bool SameSemanticRequest(
+        CompleteManagedInstanceRegistrationCommand left,
+        CompleteManagedInstanceRegistrationCommand right) =>
+        left.ManagedEventInstanceId == right.ManagedEventInstanceId
+        && left.RegistrationAttemptId == right.RegistrationAttemptId
+        && left.EventInstanceId == right.EventInstanceId
+        && string.Equals(left.RequestHash, right.RequestHash, StringComparison.Ordinal)
+        && string.Equals(left.ManagementApiVersion, right.ManagementApiVersion, StringComparison.Ordinal)
+        && string.Equals(left.EventVersion, right.EventVersion, StringComparison.Ordinal)
+        && left.DeploymentMode == right.DeploymentMode
+        && SameCredential(left.EventToControlPlaneCredential, right.EventToControlPlaneCredential)
+        && SameCredential(left.ControlPlaneToEventCredential, right.ControlPlaneToEventCredential);
+
+    private static bool SameCredential(
+        ManagedInstanceCredentialInput left,
+        ManagedInstanceCredentialInput right) =>
+        string.Equals(left.KeyId, right.KeyId, StringComparison.Ordinal)
+        && string.Equals(left.Secret, right.Secret, StringComparison.Ordinal)
+        && left.Scopes.SequenceEqual(right.Scopes, StringComparer.Ordinal)
+        && left.ExpiresAt == right.ExpiresAt;
 }

@@ -38,30 +38,34 @@ internal sealed class RegistrationChallengeAuthenticationFilter(
         HttpRequest request = context.HttpContext.Request;
         if (!request.Headers.TryGetValue(ManagedInstanceRegistrationHeaders.Challenge, out var values)
             || values.Count != 1
-            || values[0] is not { Length: > 0 and <= 256 } token)
+            || values[0] is not { Length: > 0 and <= 256 } token
+            || string.IsNullOrWhiteSpace(token))
         {
-            return;
+            throw InvalidChallenge();
         }
 
         if (!Guid.TryParse(context.RouteData.Values["managedEventInstanceId"]?.ToString(), out Guid instanceId)
             || instanceId.Version != 7)
         {
-            return;
+            throw InvalidChallenge();
         }
 
         RegistrationChallenge? challenge = await challenges.GetAuthenticatableByInstanceIdAsync(
             instanceId,
             context.HttpContext.RequestAborted);
         byte[] candidateHash = SHA256.HashData(Encoding.UTF8.GetBytes(token));
-        if (challenge is null || !challenge.IsAuthenticatable(candidateHash, clock.UtcNow))
+        bool matches = challenge is not null
+            && (challenge.IsAuthenticatable(candidateHash, clock.UtcNow)
+                || challenge.Status == RegistrationChallengeStatus.Consumed
+                && CryptographicOperations.FixedTimeEquals(
+                    candidateHash,
+                    challenge.ChallengeHash));
+        if (!matches)
         {
-            throw new RequestAuthorizationException(new ApplicationError(
-                "registration_challenge_invalid",
-                ApplicationErrorCategory.Authentication,
-                "The registration challenge is invalid or no longer active."));
+            throw InvalidChallenge();
         }
 
-        string subject = $"registration-challenge:{challenge.Id:D}";
+        string subject = $"registration-challenge:{challenge!.Id:D}";
         var identity = new ClaimsIdentity(
             [
                 new Claim("sub", subject),
@@ -74,4 +78,10 @@ internal sealed class RegistrationChallengeAuthenticationFilter(
         context.HttpContext.Items[RequestContextKeys.CurrentActorKind] =
             CurrentActorKind.RegistrationChallenge;
     }
+
+    private static RequestAuthorizationException InvalidChallenge() =>
+        new(new ApplicationError(
+            "registration_challenge_invalid",
+            ApplicationErrorCategory.Authentication,
+            "The registration challenge is invalid or no longer active."));
 }

@@ -37,7 +37,7 @@ public sealed class EventDeploymentController(ISender sender) : ControllerBase
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy)]
     public async Task<ActionResult> List(
         [FromQuery] int? pageNumber,
         [FromQuery] int? pageSize,
@@ -67,7 +67,7 @@ public sealed class EventDeploymentController(ISender sender) : ControllerBase
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status503ServiceUnavailable, "application/problem+json")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.ProviderOperationTimeoutPolicy)]
     [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.CreatePreview, "POST")]
     public async Task<ActionResult> CreatePreview(
         [FromBody] CreateEventDeploymentPreviewRequest request,
@@ -95,7 +95,7 @@ public sealed class EventDeploymentController(ISender sender) : ControllerBase
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status503ServiceUnavailable, "application/problem+json")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.ProviderOperationTimeoutPolicy)]
     [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.Preview, "POST")]
     public async Task<ActionResult> UpdatePreview(
         [FromRoute] Guid deploymentId,
@@ -122,7 +122,7 @@ public sealed class EventDeploymentController(ISender sender) : ControllerBase
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy)]
     [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.Approve, "POST")]
     public async Task<ActionResult> ApproveRevision(
         [FromRoute] Guid deploymentId,
@@ -152,7 +152,7 @@ public sealed class EventDeploymentController(ISender sender) : ControllerBase
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy)]
     [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.Provision, "POST")]
     public async Task<ActionResult> ProvisionRevision(
         [FromRoute] Guid deploymentId,
@@ -181,7 +181,7 @@ public sealed class EventDeploymentController(ISender sender) : ControllerBase
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy)]
     public async Task<ActionResult> Get(
         [FromRoute] Guid deploymentId,
         CancellationToken cancellationToken)
@@ -202,7 +202,7 @@ public sealed class EventDeploymentController(ISender sender) : ControllerBase
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy)]
     public async Task<ActionResult> GetRevision(
         [FromRoute] Guid deploymentId,
         [FromRoute] long revision,
@@ -224,7 +224,7 @@ public sealed class EventDeploymentController(ISender sender) : ControllerBase
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy)]
     public async Task<ActionResult> GetLatestRevision(
         [FromRoute] Guid deploymentId,
         CancellationToken cancellationToken)

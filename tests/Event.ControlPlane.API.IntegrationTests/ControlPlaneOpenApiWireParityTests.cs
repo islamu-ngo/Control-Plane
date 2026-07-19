@@ -47,6 +47,24 @@ public sealed class ControlPlaneOpenApiWireParityTests
                     .Select(content => content.Name))
                 .IsEquivalentTo(["application/json"]);
         }
+
+        string[] bodySchemas = requestBodies
+            .Select(requestBody => requestBody
+                .GetProperty("content")
+                .GetProperty("application/json")
+                .GetProperty("schema")
+                .GetProperty("$ref")
+                .GetString()!
+                .Split('/')[^1])
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        await Assert.That(bodySchemas).Count().IsEqualTo(26);
+        JsonElement schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+        foreach (string schemaName in bodySchemas)
+        {
+            await Assert.That(schemas.GetProperty(schemaName).GetProperty("additionalProperties").GetBoolean())
+                .IsFalse();
+        }
     }
 
     [Test]
@@ -64,6 +82,34 @@ public sealed class ControlPlaneOpenApiWireParityTests
         await Assert.That(nullableEnumSchemas).IsEquivalentTo(ExpectedNullableEnumSchemas);
     }
 
+    [Test]
+    public async Task LimitedAndTimedOperations_DeclareMetadataProducedProblemsCentrally()
+    {
+        using JsonDocument document = await GenerateDocumentAsync();
+        JsonElement[] operations = document.RootElement.GetProperty("paths")
+            .EnumerateObject()
+            .Where(path => path.Name.StartsWith("/api/", StringComparison.Ordinal))
+            .SelectMany(path => path.Value.EnumerateObject())
+            .Where(operation => operation.Name is "get" or "post" or "put" or "patch" or "delete")
+            .Select(operation => operation.Value)
+            .ToArray();
+
+        await Assert.That(operations).IsNotEmpty();
+        foreach (JsonElement operation in operations)
+        {
+            JsonElement responses = operation.GetProperty("responses");
+            await AssertProblemResponseAsync(responses, "429");
+            await AssertProblemResponseAsync(responses, "504");
+        }
+    }
+
+    private static async Task AssertProblemResponseAsync(JsonElement responses, string status)
+    {
+        await Assert.That(responses.TryGetProperty(status, out JsonElement response)).IsTrue();
+        await Assert.That(response.GetProperty("content").EnumerateObject().Select(value => value.Name))
+            .IsEquivalentTo(["application/problem+json"]);
+    }
+
     private static async Task<JsonDocument> GenerateDocumentAsync()
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -76,8 +122,7 @@ public sealed class ControlPlaneOpenApiWireParityTests
             .AddApplicationPart(typeof(ControlPlaneOpenApiExtensions).Assembly);
 
         await using WebApplication app = builder.Build();
-        app.MapControllers()
-            .WithRequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy);
+        app.MapControllers();
 
         IOpenApiDocumentProvider provider = app.Services
             .GetRequiredKeyedService<IOpenApiDocumentProvider>("v1");

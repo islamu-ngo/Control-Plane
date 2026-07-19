@@ -24,7 +24,8 @@ public sealed class AuthorizationBehavior<TRequest, TResponse>(
             .Where(entry => entry.RequestType == typeof(TRequest))
             .Take(2)
             .ToArray();
-        if (entries.Length == 0 && request is not IAuthorizedRequest)
+        if (entries.Length == 0
+            && ControlPlaneAuthorizationCatalog.UnrestrictedRequestTypes.Contains(typeof(TRequest)))
         {
             return await next(cancellationToken);
         }
@@ -48,6 +49,14 @@ public sealed class AuthorizationBehavior<TRequest, TResponse>(
         }
 
         ControlPlaneAuthorizationCatalogEntry entry = entries[0];
+        if (!ActorKindMatches(entry.Classification, currentActor.Kind))
+        {
+            throw Denied(
+                "authorization_actor_kind_invalid",
+                ApplicationErrorCategory.Authorization,
+                "The request is not authorized.");
+        }
+
         CerbosResource resource;
         if (entry.ResourceAttributes == ControlPlaneResourceAttributes.None)
         {
@@ -111,4 +120,21 @@ public sealed class AuthorizationBehavior<TRequest, TResponse>(
         ApplicationErrorCategory category,
         string message) =>
         new(new ApplicationError(code, category, message));
+
+    private static bool ActorKindMatches(
+        ControlPlaneAuthorizationClassification classification,
+        CurrentActorKind kind) => classification switch
+        {
+            ControlPlaneAuthorizationClassification.HumanOperator
+                or ControlPlaneAuthorizationClassification.OperatorEnrollment
+                or ControlPlaneAuthorizationClassification.OwnerOperator
+                or ControlPlaneAuthorizationClassification.BootstrapHuman =>
+                kind == CurrentActorKind.HumanOperator,
+            ControlPlaneAuthorizationClassification.PartnerMachine =>
+                kind == CurrentActorKind.PartnerMachine,
+            ControlPlaneAuthorizationClassification.RegistrationChallenge =>
+                kind == CurrentActorKind.RegistrationChallenge,
+            ControlPlaneAuthorizationClassification.Unrestricted => true,
+            _ => false
+        };
 }

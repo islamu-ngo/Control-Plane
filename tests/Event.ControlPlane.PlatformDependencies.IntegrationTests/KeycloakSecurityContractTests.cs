@@ -425,13 +425,21 @@ public sealed class KeycloakSecurityContractTests
             _actor.Set(ownerSubject, pending);
 
             await using var context = CreateContext(connectionString);
+            var unitOfWork = new ControlPlaneUnitOfWork(context);
+            var credentialIntents = new CredentialFileIntentCoordinator(
+                new CredentialFileIntentRepository(context),
+                unitOfWork,
+                _clock,
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<
+                    CredentialFileIntentCoordinator>.Instance);
             var bootstrap = new ControlPlaneBootstrapService(
                 _actor,
                 new ControlPlaneInitializationRepository(context),
                 new OperatorAccountRepository(context),
                 new BootstrapProofRepository(context),
                 new FixedSecretStore("bootstrap-local-development-only"),
-                new ControlPlaneUnitOfWork(context),
+                credentialIntents,
+                unitOfWork,
                 _clock);
             var issue = await bootstrap.IssueProofAsync(
                 "bootstrap-local-development-only".AsMemory(),

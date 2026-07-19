@@ -60,7 +60,9 @@ public sealed class Task14PartnerFleetControllerTests
             await Assert.That(endpoint.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName)
                 .IsEqualTo(expected.RatePolicy);
             await Assert.That(endpoint.Metadata.GetMetadata<RequestTimeoutAttribute>()?.PolicyName)
-                .IsEqualTo(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy);
+                .IsEqualTo(route.StartsWith(HttpMethods.Get, StringComparison.Ordinal)
+                    ? ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy
+                    : ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy);
             await Assert.That(endpoint.Metadata.GetMetadata<ITagsMetadata>()?.Tags)
                 .IsEquivalentTo(new[] { expected.Tag });
             await Assert.That(endpoint.Metadata.GetMetadata<ApiVersionMetadata>()?.IsApiVersionNeutral)
@@ -201,8 +203,7 @@ public sealed class Task14PartnerFleetControllerTests
         builder.Services.AddControllers()
             .AddApplicationPart(typeof(PartnerController).Assembly);
         var app = builder.Build();
-        app.MapControllers()
-            .WithRequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy);
+        app.MapControllers();
         return app;
     }
 

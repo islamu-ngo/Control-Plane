@@ -47,7 +47,7 @@ public sealed class Task17ManagedInstanceMvcContractTests
             await Assert.That(endpoint.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName)
                 .IsEqualTo(expected.RatePolicy);
             await Assert.That(endpoint.Metadata.GetMetadata<RequestTimeoutAttribute>()?.PolicyName)
-                .IsEqualTo(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy);
+                .IsEqualTo(ExpectedTimeoutPolicy(key));
             await Assert.That(endpoint.Metadata.GetMetadata<IEndpointSummaryMetadata>()?.Summary)
                 .IsEqualTo(expected.Summary);
             await Assert.That(endpoint.Metadata.GetMetadata<IEndpointDescriptionMetadata>()?.Description)
@@ -186,10 +186,20 @@ public sealed class Task17ManagedInstanceMvcContractTests
         builder.Services.AddControllers()
             .AddApplicationPart(typeof(ControlPlaneApiPlatformExtensions).Assembly);
         var app = builder.Build();
-        app.MapControllers()
-            .WithRequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy);
+        app.MapControllers();
         return app;
     }
+
+    private static string ExpectedTimeoutPolicy(string route) => route switch
+    {
+        "POST /api/managed-event-instances/{managedEventInstanceId}/provider-bindings/coolify"
+            or "POST /api/managed-event-instances/{managedEventInstanceId}/status:refresh"
+            or "POST /api/managed-event-instances/{managedEventInstanceId}/provider:reconcile" =>
+            ControlPlaneApiPlatformExtensions.ProviderOperationTimeoutPolicy,
+        _ when route.StartsWith(HttpMethods.Get, StringComparison.Ordinal) =>
+            ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy,
+        _ => ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy
+    };
 
     private static Dictionary<string, RouteEndpoint> Routes(WebApplication app) =>
         ((IEndpointRouteBuilder)app).DataSources

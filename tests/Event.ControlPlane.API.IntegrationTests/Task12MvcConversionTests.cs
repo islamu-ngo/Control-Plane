@@ -123,7 +123,11 @@ public sealed class Task12MvcConversionTests
             await Assert.That(action.GetCustomAttribute<EnableRateLimitingAttribute>()?.PolicyName)
                 .IsEqualTo(expected.RatePolicy);
             await Assert.That(action.GetCustomAttribute<RequestTimeoutAttribute>()?.PolicyName)
-                .IsEqualTo(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy);
+                .IsEqualTo(expected.Controller == typeof(EvidenceController)
+                    ? ControlPlaneApiPlatformExtensions.EvidenceExportTimeoutPolicy
+                    : expected.Method == HttpMethods.Get
+                        ? ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy
+                        : ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy);
             JsonElement operation = OpenApiOperation(openApi.RootElement, expected.Name);
             await Assert.That(action.GetCustomAttribute<EndpointSummaryAttribute>()?.Summary)
                 .IsEqualTo(operation.GetProperty("summary").GetString());
@@ -241,8 +245,7 @@ public sealed class Task12MvcConversionTests
             .AddApplicationPart(typeof(OperatorAuthorityController).Assembly);
         builder.Services.AddSingleton<ISender>(_ => null!);
         WebApplication app = builder.Build();
-        app.MapControllers()
-            .WithRequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy);
+        app.MapControllers();
         return app;
     }
 

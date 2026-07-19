@@ -475,8 +475,7 @@ public sealed class ClientOnboardingContractTests
             .AddApplicationPart(typeof(ControlPlaneApiPlatformExtensions).Assembly);
         var app = builder.Build();
         app.UseControlPlaneApiPlatform();
-        app.MapControllers()
-            .WithRequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy);
+        app.MapControllers();
         await app.StartAsync();
         return app;
     }

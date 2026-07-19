@@ -92,8 +92,7 @@ public sealed class OperatorAdministrationContractTests
         builder.Services.AddControllers()
             .AddApplicationPart(typeof(ControlPlaneApiPlatformExtensions).Assembly);
         var app = builder.Build();
-        app.MapControllers()
-            .WithRequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy);
+        app.MapControllers();
         return app;
     }
 

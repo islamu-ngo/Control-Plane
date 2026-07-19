@@ -80,7 +80,11 @@ public sealed class Task16DeploymentMvcConversionTests
             await Assert.That(action.GetCustomAttribute<EnableRateLimitingAttribute>()?.PolicyName)
                 .IsEqualTo(expected.RatePolicy);
             await Assert.That(action.GetCustomAttribute<RequestTimeoutAttribute>()?.PolicyName)
-                .IsEqualTo(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy);
+                .IsEqualTo(expected.Action is "CreatePreview" or "UpdatePreview"
+                    ? ControlPlaneApiPlatformExtensions.ProviderOperationTimeoutPolicy
+                    : expected.Method == HttpMethods.Get
+                        ? ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy
+                        : ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy);
             await Assert.That(action.GetCustomAttribute<EndpointSummaryAttribute>()?.Summary)
                 .IsEqualTo(expected.Summary);
             await Assert.That(action.GetCustomAttribute<EndpointDescriptionAttribute>()?.Description)

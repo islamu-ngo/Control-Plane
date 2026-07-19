@@ -26,7 +26,7 @@ public sealed class PartnerCustomerController(ISender sender) : ControllerBase
 {
     [HttpPost("", Name = "CreatePartnerCustomerAccount")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy)]
     [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.Create, "POST")]
     [EndpointSummary("Creates a customer for the bound partner automation client")]
     [EndpointDescription("")]

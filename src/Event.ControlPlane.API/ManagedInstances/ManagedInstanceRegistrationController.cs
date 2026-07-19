@@ -19,7 +19,7 @@ namespace Event.ControlPlane.API.ManagedInstances;
 [ApiController]
 [ApiVersionNeutral]
 [Route("api/managed-event-instances")]
-[RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+[RequestTimeout(ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy)]
 [Tags("Managed Event Instances")]
 public sealed class ManagedInstanceRegistrationController(ISender sender) : ControllerBase
 {

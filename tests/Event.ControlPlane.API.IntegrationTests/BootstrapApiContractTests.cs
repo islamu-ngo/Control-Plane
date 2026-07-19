@@ -49,8 +49,7 @@ public sealed class BootstrapApiContractTests
         builder.Services.AddControllers()
             .AddApplicationPart(typeof(ControlPlaneApiPlatformExtensions).Assembly);
         await using var app = builder.Build();
-        app.MapControllers()
-            .WithRequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy);
+        app.MapControllers();
 
         var endpoints = ((IEndpointRouteBuilder)app).DataSources
             .SelectMany(source => source.Endpoints)
@@ -69,7 +68,9 @@ public sealed class BootstrapApiContractTests
             await Assert.That(endpoint.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName)
                 .IsEqualTo(ControlPlaneApiPlatformExtensions.RegistrationRatePolicy);
             await Assert.That(endpoint.Metadata.GetMetadata<RequestTimeoutAttribute>()?.PolicyName)
-                .IsEqualTo(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy);
+                .IsEqualTo(endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Contains(HttpMethods.Get) == true
+                    ? ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy
+                    : ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy);
         }
 
         var mutations = endpoints.Where(endpoint => endpoint.Metadata

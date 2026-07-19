@@ -133,7 +133,7 @@ public sealed class ControlPlaneEndpointBaselineTests
             await Assert.That(EnableRatePolicy(endpoint.Endpoint))
                 .IsEqualTo(ExpectedRatePolicy(endpoint.Path, endpoint.Method));
             await Assert.That(endpoint.Endpoint.Metadata.GetMetadata<RequestTimeoutAttribute>()?.PolicyName)
-                .IsEqualTo(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy);
+                .IsEqualTo(ExpectedTimeoutPolicy(endpoint.Name, endpoint.Method));
             await Assert.That(RuntimeResponseContracts(endpoint.Endpoint))
                 .IsEquivalentTo(OpenApiResponseContracts(operation));
 
@@ -226,8 +226,7 @@ public sealed class ControlPlaneEndpointBaselineTests
         builder.Services.AddControllers()
             .AddApplicationPart(typeof(ControlPlaneApiPlatformExtensions).Assembly);
         var app = builder.Build();
-        app.MapControllers()
-            .WithRequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy);
+        app.MapControllers();
         return app;
     }
 
@@ -288,22 +287,33 @@ public sealed class ControlPlaneEndpointBaselineTests
 
     private static string[] RuntimeResponseContracts(RouteEndpoint endpoint)
     {
+        var contracts = new List<(int StatusCode, IEnumerable<string> ContentTypes)>();
         if (endpoint.Metadata.GetMetadata<ControllerActionDescriptor>() is { } action)
         {
-            return action.MethodInfo.GetCustomAttributes<ProducesResponseTypeAttribute>()
-                .GroupBy(metadata => metadata.StatusCode)
-                .Select(group => $"{group.Key}:{string.Join(',', group
-                    .SelectMany(ContentTypes)
-                    .Distinct(StringComparer.Ordinal)
-                    .Order(StringComparer.Ordinal))}")
-                .Order(StringComparer.Ordinal)
-                .ToArray();
+            contracts.AddRange(action.MethodInfo.GetCustomAttributes<ProducesResponseTypeAttribute>()
+                .Select(metadata => (
+                    metadata.StatusCode,
+                    ContentTypes(metadata).AsEnumerable())));
         }
 
-        return endpoint.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>()
-            .GroupBy(metadata => metadata.StatusCode)
+        contracts.AddRange(endpoint.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>()
+            .Select(metadata => (
+                metadata.StatusCode,
+                metadata.ContentTypes.AsEnumerable())));
+        if (endpoint.Metadata.GetMetadata<EnableRateLimitingAttribute>() is not null)
+        {
+            contracts.Add((StatusCodes.Status429TooManyRequests, ["application/problem+json"]));
+        }
+
+        if (endpoint.Metadata.GetMetadata<RequestTimeoutAttribute>() is not null)
+        {
+            contracts.Add((StatusCodes.Status504GatewayTimeout, ["application/problem+json"]));
+        }
+
+        return contracts
+            .GroupBy(contract => contract.StatusCode)
             .Select(group => $"{group.Key}:{string.Join(',', group
-                .SelectMany(metadata => metadata.ContentTypes)
+                .SelectMany(contract => contract.ContentTypes)
                 .Distinct(StringComparer.Ordinal)
                 .Order(StringComparer.Ordinal))}")
             .Order(StringComparer.Ordinal)
@@ -345,6 +355,37 @@ public sealed class ControlPlaneEndpointBaselineTests
         return HttpMethods.IsGet(method)
             ? ControlPlaneApiPlatformExtensions.ReadRatePolicy
             : ControlPlaneApiPlatformExtensions.WriteRatePolicy;
+    }
+
+    private static string ExpectedTimeoutPolicy(string operationName, string method)
+    {
+        if (string.Equals(operationName, "ExportOperationalEvidence", StringComparison.Ordinal))
+        {
+            return ControlPlaneApiPlatformExtensions.EvidenceExportTimeoutPolicy;
+        }
+
+        if (operationName is
+            "CreateEventDeploymentPreview"
+            or "UpdateEventDeploymentPreview"
+            or "CreateCoolifyConnection"
+            or "ValidateCoolifyConnection"
+            or "RotateCoolifyCredential"
+            or "ListCoolifyProjects"
+            or "ListCoolifyEnvironments"
+            or "ListCoolifyServices"
+            or "ListCoolifyRunningDeployments"
+            or "ListCoolifyServers"
+            or "BindExistingCoolifyResources"
+            or "RefreshManagedEventInstanceStatus"
+            or "ReconcileManagedInstanceProvider"
+            or "CreateWebhookPortalAccess")
+        {
+            return ControlPlaneApiPlatformExtensions.ProviderOperationTimeoutPolicy;
+        }
+
+        return HttpMethods.IsGet(method)
+            ? ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy
+            : ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy;
     }
 
     private static string EnableRatePolicy(RouteEndpoint endpoint) =>

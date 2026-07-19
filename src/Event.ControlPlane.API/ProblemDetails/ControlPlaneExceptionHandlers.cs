@@ -4,6 +4,7 @@
 using Event.ControlPlane.API.Platform;
 using Event.ControlPlane.Application.Authorization;
 using Event.ControlPlane.Application.Common;
+using Event.ControlPlane.Application.Persistence;
 using FluentValidation;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
@@ -89,7 +90,11 @@ internal sealed class ValidationExceptionHandler(
                 Type = "urn:event-control-plane:problem:validation",
                 Detail = "One or more request values are invalid.",
                 Instance = httpContext.Request.Path,
-                Extensions = { ["errors"] = errors }
+                Extensions =
+                {
+                    ["code"] = "validation_failed",
+                    ["errors"] = errors
+                }
             }
         });
     }
@@ -116,12 +121,17 @@ internal sealed class RequestTransportExceptionHandler(
                 "invalid_request",
                 "Invalid Request",
                 "The request body, headers, or route values are invalid."),
-            System.Text.Json.JsonException => new ProblemMapping(
+            InvalidJsonRequestException => new ProblemMapping(
                 StatusCodes.Status400BadRequest,
                 "invalid_json",
                 "Invalid JSON",
                 "The JSON request body is invalid."),
-            DbUpdateConcurrencyException => new ProblemMapping(
+            TransactionCommitUnknownException => new ProblemMapping(
+                StatusCodes.Status500InternalServerError,
+                "transaction_commit_unknown",
+                "Transaction Result Unknown",
+                "The transaction result could not be confirmed. Do not retry automatically."),
+            DbUpdateConcurrencyException or UnitOfWorkConcurrencyException => new ProblemMapping(
                 StatusCodes.Status409Conflict,
                 "concurrency_conflict",
                 "Conflict",
@@ -178,6 +188,7 @@ internal sealed class GlobalExceptionHandler(
             exception.GetType().FullName,
             httpContext.TraceIdentifier,
             httpContext.Items[ControlPlaneApiPlatformExtensions.CorrelationItemKey]);
+        httpContext.Response.StatusCode = StatusCodes.Status500InternalServerError;
         return await problemDetailsService.TryWriteAsync(new ProblemDetailsContext
         {
             HttpContext = httpContext,
@@ -187,7 +198,8 @@ internal sealed class GlobalExceptionHandler(
                 Title = "Unexpected Error",
                 Type = "urn:event-control-plane:problem:unexpected",
                 Detail = "An unexpected error occurred.",
-                Instance = httpContext.Request.Path
+                Instance = httpContext.Request.Path,
+                Extensions = { ["code"] = "unexpected_error" }
             }
         });
     }

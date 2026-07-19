@@ -10,6 +10,7 @@ using Event.ControlPlane.Domain.Deployments;
 using Event.ControlPlane.Domain.Observability;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using MvcProblemDetails = Microsoft.AspNetCore.Mvc.ProblemDetails;
@@ -25,6 +26,7 @@ public sealed class FleetController(ISender sender) : ControllerBase
 {
     [HttpGet("", Name = "GetFleetOperations")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy)]
     [EndpointSummary("Gets the bounded attributed fleet operations projection")]
     [EndpointDescription("")]
     [ProducesResponseType(typeof(FleetOperationsResource), StatusCodes.Status200OK, "application/json")]

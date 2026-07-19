@@ -27,7 +27,7 @@ public sealed class ProvisioningOperationController(ISender sender) : Controller
 {
     [HttpGet("{operationId:guid}", Name = "GetProvisioningOperation")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy)]
     [EndpointSummary("Gets a partner-owned provisioning operation")]
     [EndpointDescription("")]
     [ProducesResponseType(typeof(ProvisioningOperationResource), StatusCodes.Status200OK, "application/json")]
@@ -58,7 +58,7 @@ public sealed class ProvisioningOperationController(ISender sender) : Controller
 
     [HttpPost("{operationId:guid}/cancel", Name = "CancelProvisioningOperation")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy)]
     [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.Cancel, "POST")]
     [EndpointSummary("Cancels an operation only while its operation-specific pre-effect policy permits")]
     [EndpointDescription("")]

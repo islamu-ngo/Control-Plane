@@ -2,6 +2,8 @@
 // ABOUTME: Adds normalized bearer security metadata without exposing provider or credential details.
 
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http.Timeouts;
+using Microsoft.AspNetCore.RateLimiting;
 using Event.ControlPlane.API.Authentication;
 using Event.ControlPlane.API.Infrastructure;
 using Event.ControlPlane.API.Initialization;
@@ -119,6 +121,17 @@ public static class ControlPlaneOpenApiExtensions
                 }
 
                 var metadata = context.Description.ActionDescriptor.EndpointMetadata;
+                bool rateLimited = metadata.OfType<EnableRateLimitingAttribute>().Any();
+                if (rateLimited)
+                {
+                    AddProblemResponse(operation, context.Document!, "429", "Too Many Requests");
+                }
+
+                if (rateLimited || metadata.OfType<RequestTimeoutAttribute>().Any())
+                {
+                    AddProblemResponse(operation, context.Document!, "504", "Gateway Timeout");
+                }
+
                 if (metadata.OfType<RegistrationChallengeAuthenticationMetadata>().Any())
                 {
                     operation.Security ??= [];
@@ -148,6 +161,12 @@ public static class ControlPlaneOpenApiExtensions
             });
             options.AddSchemaTransformer((schema, context, _) =>
             {
+                if (context.JsonTypeInfo.Type == typeof(Microsoft.AspNetCore.Mvc.ProblemDetails))
+                {
+                    schema.AdditionalPropertiesAllowed = true;
+                    return Task.CompletedTask;
+                }
+
                 var properties = context.JsonTypeInfo.Type switch
                 {
                     Type type when type == typeof(CreateCoolifyConnectionRequest)
@@ -186,6 +205,31 @@ public static class ControlPlaneOpenApiExtensions
                 Format = "int32"
             }
         };
+
+    private static void AddProblemResponse(
+        OpenApiOperation operation,
+        OpenApiDocument document,
+        string status,
+        string description)
+    {
+        operation.Responses ??= new OpenApiResponses();
+        if (operation.Responses.ContainsKey(status))
+        {
+            return;
+        }
+
+        operation.Responses[status] = new OpenApiResponse
+        {
+            Description = description,
+            Content = new Dictionary<string, OpenApiMediaType>(StringComparer.Ordinal)
+            {
+                ["application/problem+json"] = new()
+                {
+                    Schema = new OpenApiSchemaReference("ProblemDetails", document)
+                }
+            }
+        };
+    }
 
     public static WebApplication MapControlPlaneOpenApi(this WebApplication app)
     {

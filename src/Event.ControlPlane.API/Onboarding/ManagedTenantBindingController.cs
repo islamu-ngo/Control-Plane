@@ -24,7 +24,7 @@ public sealed class ManagedTenantBindingController(ISender sender) : ControllerB
 {
     [HttpGet("{bindingId:guid}", Name = "GetManagedTenantBinding")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy)]
     [EndpointSummary("Gets one reference-only Event managed tenant binding")]
     [EndpointDescription("")]
     [ProducesResponseType(typeof(ManagedTenantBindingResource), StatusCodes.Status200OK, "application/json")]

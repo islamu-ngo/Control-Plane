@@ -2,8 +2,10 @@
 // ABOUTME: Normalizes correlation, proxy trust, headers, timeouts, rate limits, and RFC7807 responses.
 
 using System.Net;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Event.ControlPlane.API.Authentication;
 using Event.ControlPlane.API.Infrastructure;
 using Event.ControlPlane.Application.Abstractions;
 using System.Threading.RateLimiting;
@@ -23,7 +25,10 @@ namespace Event.ControlPlane.API.Platform;
 
 public static class ControlPlaneApiPlatformExtensions
 {
-    public const string RequestTimeoutPolicy = "control-plane-request";
+    public const string LookupTimeoutPolicy = "control-plane-lookup";
+    public const string MutationTimeoutPolicy = "control-plane-mutation";
+    public const string ProviderOperationTimeoutPolicy = "control-plane-provider-operation";
+    public const string EvidenceExportTimeoutPolicy = "control-plane-evidence-export";
     public const string ReadRatePolicy = "control-plane-read";
     public const string WriteRatePolicy = "control-plane-write";
     public const string RegistrationRatePolicy = "control-plane-registration";
@@ -43,8 +48,7 @@ public static class ControlPlaneApiPlatformExtensions
             .AddJsonOptions(options =>
                 ConfigureJsonSerializerOptions(options.JsonSerializerOptions));
         services.Configure<ApiBehaviorOptions>(options =>
-            options.InvalidModelStateResponseFactory = _ =>
-                throw new BadHttpRequestException("Invalid request."));
+            options.InvalidModelStateResponseFactory = InvalidModelStateResponse);
         services.AddControlPlaneApiVersioning();
         services.Configure<HostOptions>(options =>
             options.ShutdownTimeout = TimeSpan.FromMinutes(2));
@@ -54,6 +58,17 @@ public static class ControlPlaneApiPlatformExtensions
         services.AddAuthorization();
         services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
         {
+            int status = context.ProblemDetails.Status ?? context.HttpContext.Response.StatusCode;
+            string code = context.ProblemDetails.Extensions.TryGetValue("code", out object? value)
+                && value is string configuredCode
+                    ? configuredCode
+                    : $"http-{status}";
+            context.ProblemDetails.Status = status;
+            context.ProblemDetails.Title ??= ReasonPhrases.GetReasonPhrase(status);
+            context.ProblemDetails.Type ??= $"urn:event-control-plane:problem:{code}";
+            context.ProblemDetails.Detail ??= $"The request failed with HTTP status {status}.";
+            context.ProblemDetails.Instance ??= context.HttpContext.Request.Path;
+            context.ProblemDetails.Extensions["code"] = code;
             context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier;
             context.ProblemDetails.Extensions["timestamp"] = DateTimeOffset.UtcNow;
             if (context.HttpContext.Items.TryGetValue(CorrelationItemKey, out var correlationId))
@@ -66,28 +81,18 @@ public static class ControlPlaneApiPlatformExtensions
         services.AddExceptionHandler<ValidationExceptionHandler>();
         services.AddExceptionHandler<GlobalExceptionHandler>();
         services.AddRequestTimeouts(options =>
-            options.AddPolicy(RequestTimeoutPolicy, TimeSpan.FromSeconds(30)));
+        {
+            AddTimeoutPolicy(options, LookupTimeoutPolicy, TimeSpan.FromSeconds(10));
+            AddTimeoutPolicy(options, MutationTimeoutPolicy, TimeSpan.FromSeconds(20));
+            AddTimeoutPolicy(options, ProviderOperationTimeoutPolicy, TimeSpan.FromSeconds(30));
+            AddTimeoutPolicy(options, EvidenceExportTimeoutPolicy, TimeSpan.FromSeconds(60));
+        });
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            options.AddFixedWindowLimiter(ReadRatePolicy, limiter =>
-            {
-                limiter.PermitLimit = 300;
-                limiter.Window = RateWindow;
-                limiter.QueueLimit = 0;
-            });
-            options.AddFixedWindowLimiter(WriteRatePolicy, limiter =>
-            {
-                limiter.PermitLimit = 30;
-                limiter.Window = RateWindow;
-                limiter.QueueLimit = 0;
-            });
-            options.AddFixedWindowLimiter(RegistrationRatePolicy, limiter =>
-            {
-                limiter.PermitLimit = 10;
-                limiter.Window = RateWindow;
-                limiter.QueueLimit = 0;
-            });
+            options.AddPolicy(ReadRatePolicy, context => ActorPartition(context, 300));
+            options.AddPolicy(WriteRatePolicy, context => ActorPartition(context, 30));
+            options.AddPolicy(RegistrationRatePolicy, context => IpPartition(context, 10));
             options.OnRejected = WriteRateLimitProblemAsync;
         });
         services.Configure<ForwardedHeadersOptions>(options =>
@@ -106,9 +111,10 @@ public static class ControlPlaneApiPlatformExtensions
         app.UseForwardedHeaders();
         app.Use(CorrelateAsync);
         app.Use(SecurityHeadersAsync);
+        app.UseSerilogRequestLogging();
         app.UseExceptionHandler(new ExceptionHandlerOptions
         {
-            SuppressDiagnosticsCallback = _ => false
+            SuppressDiagnosticsCallback = _ => true
         });
         app.UseStatusCodePages(async statusCodeContext =>
         {
@@ -133,7 +139,6 @@ public static class ControlPlaneApiPlatformExtensions
                 }
             });
         });
-        app.UseSerilogRequestLogging();
         if (!app.Environment.IsDevelopment())
         {
             app.UseHsts();
@@ -141,8 +146,8 @@ public static class ControlPlaneApiPlatformExtensions
 
         app.UseRouting();
         app.UseRequestTimeouts();
-        app.UseRateLimiter();
         app.UseAuthentication();
+        app.UseRateLimiter();
         app.UseAuthorization();
         return app;
     }
@@ -153,7 +158,11 @@ public static class ControlPlaneApiPlatformExtensions
             ?? TryNormalizeCorrelationId(context.Request.Headers[RequestIdHeader])
             ?? Guid.CreateVersion7().ToString("N");
         context.Items[CorrelationItemKey] = correlationId;
-        context.Response.Headers[CorrelationHeader] = correlationId;
+        context.Response.OnStarting(() =>
+        {
+            context.Response.Headers[CorrelationHeader] = correlationId;
+            return Task.CompletedTask;
+        });
         using (LogContext.PushProperty("CorrelationId", correlationId))
         {
             await next(context);
@@ -163,9 +172,36 @@ public static class ControlPlaneApiPlatformExtensions
     private static void ConfigureJsonSerializerOptions(JsonSerializerOptions options)
     {
         options.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+        options.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow;
+        options.AllowDuplicateProperties = false;
         options.Converters.Add(new JsonStringEnumConverter(
             JsonNamingPolicy.CamelCase,
             allowIntegerValues: false));
+    }
+
+    private static IActionResult InvalidModelStateResponse(ActionContext context)
+    {
+        bool invalidJson = context.ModelState.Any(entry =>
+            entry.Key.StartsWith('$')
+            || entry.Value?.Errors.Any(error => ContainsJsonException(error.Exception)) == true);
+        throw invalidJson
+            ? new InvalidJsonRequestException()
+            : new BadHttpRequestException("Invalid request.");
+    }
+
+    private static bool ContainsJsonException(Exception? exception)
+    {
+        while (exception is not null)
+        {
+            if (exception is JsonException)
+            {
+                return true;
+            }
+
+            exception = exception.InnerException;
+        }
+
+        return false;
     }
 
     private static async Task SecurityHeadersAsync(HttpContext context, RequestDelegate next)
@@ -199,7 +235,7 @@ public static class ControlPlaneApiPlatformExtensions
         if (rejected.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
         {
             rejected.HttpContext.Response.Headers.RetryAfter =
-                Math.Ceiling(retryAfter.TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                Math.Ceiling(retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
         }
 
         var policyName = rejected.HttpContext.GetEndpoint()?
@@ -226,6 +262,82 @@ public static class ControlPlaneApiPlatformExtensions
                 Extensions = { ["code"] = "rate_limit_exceeded" }
             }
         });
+    }
+
+    internal static Task WriteTimeoutProblemAsync(HttpContext context)
+    {
+        var problemDetails = context.RequestServices.GetRequiredService<IProblemDetailsService>();
+        return problemDetails.TryWriteAsync(new ProblemDetailsContext
+        {
+            HttpContext = context,
+            ProblemDetails = new Microsoft.AspNetCore.Mvc.ProblemDetails
+            {
+                Status = StatusCodes.Status504GatewayTimeout,
+                Title = "Gateway Timeout",
+                Type = "urn:event-control-plane:problem:request_timeout",
+                Detail = "The request did not complete within its bounded timeout.",
+                Instance = context.Request.Path,
+                Extensions = { ["code"] = "request_timeout" }
+            }
+        }).AsTask();
+    }
+
+    private static void AddTimeoutPolicy(
+        RequestTimeoutOptions options,
+        string name,
+        TimeSpan timeout) =>
+        options.AddPolicy(name, new RequestTimeoutPolicy
+        {
+            Timeout = timeout,
+            TimeoutStatusCode = StatusCodes.Status504GatewayTimeout,
+            WriteTimeoutResponse = WriteTimeoutProblemAsync
+        });
+
+    private static RateLimitPartition<string> ActorPartition(HttpContext context, int permitLimit)
+    {
+        string key;
+        if (context.User.Identity?.IsAuthenticated == true
+            && context.Items[RequestContextKeys.CurrentActorKind] is CurrentActorKind actorKind
+            && ControlPlaneJwtAuthenticationExtensions.RequiredSubject(context.User) is { } subject)
+        {
+            key = actorKind switch
+            {
+                CurrentActorKind.HumanOperator => $"human:{subject}",
+                CurrentActorKind.PartnerMachine
+                    when ControlPlaneJwtAuthenticationExtensions.RequiredPartnerAccountId(context.User) is { } partnerId =>
+                    $"partner:{partnerId:N}:{subject}",
+                _ => RemoteIpKey(context)
+            };
+        }
+        else
+        {
+            key = RemoteIpKey(context);
+        }
+
+        return FixedWindowPartition(key, permitLimit);
+    }
+
+    private static RateLimitPartition<string> IpPartition(HttpContext context, int permitLimit) =>
+        FixedWindowPartition(RemoteIpKey(context), permitLimit);
+
+    private static RateLimitPartition<string> FixedWindowPartition(string key, int permitLimit) =>
+        RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = permitLimit,
+            Window = RateWindow,
+            QueueLimit = 0,
+            AutoReplenishment = true
+        });
+
+    private static string RemoteIpKey(HttpContext context)
+    {
+        IPAddress? address = context.Connection.RemoteIpAddress;
+        if (address?.IsIPv4MappedToIPv6 == true)
+        {
+            address = address.MapToIPv4();
+        }
+
+        return $"ip:{address?.ToString() ?? "unknown"}";
     }
 
     private static void AddTrustedProxies(
@@ -261,4 +373,12 @@ public static class ControlPlaneApiPlatformExtensions
             .Select(child => child.Value)
             .Where(value => !string.IsNullOrWhiteSpace(value))
             .Select(value => value!);
+}
+
+internal sealed class InvalidJsonRequestException : Exception
+{
+    public InvalidJsonRequestException()
+        : base("The JSON request body is invalid.")
+    {
+    }
 }

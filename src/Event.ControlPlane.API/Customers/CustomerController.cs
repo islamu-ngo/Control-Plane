@@ -35,7 +35,7 @@ public sealed class CustomerController(ISender sender) : ControllerBase
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy)]
     public async Task<ActionResult> List(
         [FromQuery] int? pageNumber,
         [FromQuery] int? pageSize,
@@ -62,7 +62,7 @@ public sealed class CustomerController(ISender sender) : ControllerBase
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy)]
     [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.Create, "POST")]
     public async Task<ActionResult> Create(
         [FromBody] CreateCustomerAccountRequest request,
@@ -91,7 +91,7 @@ public sealed class CustomerController(ISender sender) : ControllerBase
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy)]
     [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.Update, "PUT")]
     public async Task<ActionResult> Update(
         Guid customerAccountId,
@@ -121,7 +121,7 @@ public sealed class CustomerController(ISender sender) : ControllerBase
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy)]
     [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.Archive, "POST")]
     public async Task<ActionResult> Archive(
         Guid customerAccountId,
@@ -148,7 +148,7 @@ public sealed class CustomerController(ISender sender) : ControllerBase
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy)]
     [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.Restore, "POST")]
     public async Task<ActionResult> Restore(
         Guid customerAccountId,
@@ -173,7 +173,7 @@ public sealed class CustomerController(ISender sender) : ControllerBase
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy)]
     public async Task<ActionResult> Get(
         Guid customerAccountId,
         CancellationToken cancellationToken)
@@ -193,7 +193,7 @@ public sealed class CustomerController(ISender sender) : ControllerBase
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy)]
     public async Task<ActionResult> GetSummary(
         Guid customerAccountId,
         CancellationToken cancellationToken)

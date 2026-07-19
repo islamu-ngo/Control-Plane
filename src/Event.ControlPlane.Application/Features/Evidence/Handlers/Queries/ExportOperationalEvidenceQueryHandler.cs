@@ -230,7 +230,7 @@ public sealed class ExportOperationalEvidenceQueryHandler(
     private sealed record OperationalEvidenceRecord(
         string RecordType,
         Guid Id,
-        Guid PartnerAccountId,
+        Guid? PartnerAccountId,
         Guid? CustomerAccountId,
         Guid? DeploymentId,
         DateTimeOffset OccurredAt,

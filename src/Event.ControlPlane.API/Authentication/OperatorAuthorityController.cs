@@ -23,7 +23,7 @@ public sealed class OperatorAuthorityController(ISender sender) : ControllerBase
 {
     [HttpGet("", Name = "GetOperatorAuthority")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy)]
     [EndpointSummary("Gets the authenticated operator authority projection")]
     [EndpointDescription("Returns normalized server-verified authority without identity-provider payloads.")]
     [ProducesResponseType(typeof(OperatorAuthorityResponse), StatusCodes.Status200OK, "application/json")]

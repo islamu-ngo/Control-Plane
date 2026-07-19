@@ -27,7 +27,6 @@ namespace Event.ControlPlane.API.ManagedInstances;
 [ApiVersionNeutral]
 [Route("api/managed-event-instances")]
 [Authorize(Policy = ControlPlaneJwtAuthenticationExtensions.HumanOperatorPolicy)]
-[RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
 [Tags("Managed Event Instances")]
 public sealed class ManagedEventInstanceController(ISender sender) : ControllerBase
 {
@@ -40,6 +39,7 @@ public sealed class ManagedEventInstanceController(ISender sender) : ControllerB
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy)]
     public async Task<ActionResult> List(
         [FromQuery] int? pageNumber,
         [FromQuery] int? pageSize,
@@ -68,6 +68,7 @@ public sealed class ManagedEventInstanceController(ISender sender) : ControllerB
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy)]
     [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.Adopt, "POST")]
     public async Task<ActionResult> Adopt(
         [FromBody] AdoptExistingEventInstanceRequest request,
@@ -95,6 +96,7 @@ public sealed class ManagedEventInstanceController(ISender sender) : ControllerB
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy)]
     public async Task<ActionResult> Get(
         Guid managedEventInstanceId,
         [FromHeader(Name = SupportGrantHeaders.HeaderName)] Guid? supportGrantId,
@@ -133,6 +135,7 @@ public sealed class ManagedEventInstanceController(ISender sender) : ControllerB
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status503ServiceUnavailable, "application/problem+json")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.ProviderOperationTimeoutPolicy)]
     [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.BindProviderResources, "POST")]
     public async Task<ActionResult> BindCoolifyResources(
         Guid managedEventInstanceId,
@@ -163,7 +166,9 @@ public sealed class ManagedEventInstanceController(ISender sender) : ControllerB
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy)]
     [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.IssueRegistrationChallenge, "POST")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<ActionResult> IssueRegistrationChallenge(
         Guid managedEventInstanceId,
         CancellationToken cancellationToken)
@@ -187,6 +192,7 @@ public sealed class ManagedEventInstanceController(ISender sender) : ControllerB
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status503ServiceUnavailable, "application/problem+json")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.ProviderOperationTimeoutPolicy)]
     [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.RefreshStatus, "POST")]
     public async Task<ActionResult> RefreshStatus(
         Guid managedEventInstanceId,
@@ -225,6 +231,7 @@ public sealed class ManagedEventInstanceController(ISender sender) : ControllerB
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy)]
     [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.Redeploy, "POST")]
     public async Task<ActionResult> Redeploy(
         Guid managedEventInstanceId,
@@ -250,6 +257,7 @@ public sealed class ManagedEventInstanceController(ISender sender) : ControllerB
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy)]
     [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.Restart, "POST")]
     public async Task<ActionResult> Restart(
         Guid managedEventInstanceId,

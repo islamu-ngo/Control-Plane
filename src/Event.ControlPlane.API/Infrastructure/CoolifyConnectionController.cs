@@ -23,7 +23,7 @@ public sealed class CoolifyConnectionController(ISender sender) : ControllerBase
 {
     [HttpPost("", Name = "CreateCoolifyConnection")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.ProviderOperationTimeoutPolicy)]
     [EndpointSummary("Creates and validates a Coolify connection")]
     [EndpointDescription("")]
     [ProducesResponseType(typeof(CoolifyConnectionResource), StatusCodes.Status201Created, "application/json")]
@@ -52,7 +52,7 @@ public sealed class CoolifyConnectionController(ISender sender) : ControllerBase
 
     [HttpPost("{connectionId:guid}/validate", Name = "ValidateCoolifyConnection")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.ProviderOperationTimeoutPolicy)]
     [EndpointSummary("Validates a Coolify connection")]
     [EndpointDescription("")]
     [ProducesResponseType(typeof(CoolifyConnectionResource), StatusCodes.Status200OK, "application/json")]
@@ -74,7 +74,7 @@ public sealed class CoolifyConnectionController(ISender sender) : ControllerBase
 
     [HttpPost("{connectionId:guid}/rotate-credential", Name = "RotateCoolifyCredential")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.ProviderOperationTimeoutPolicy)]
     [EndpointSummary("Validates and rotates a Coolify credential")]
     [EndpointDescription("")]
     [ProducesResponseType(typeof(CoolifyConnectionResource), StatusCodes.Status200OK, "application/json")]
@@ -101,7 +101,7 @@ public sealed class CoolifyConnectionController(ISender sender) : ControllerBase
 
     [HttpPost("{connectionId:guid}/disable", Name = "DisableCoolifyConnection")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy)]
     [EndpointSummary("Disables a Coolify connection")]
     [EndpointDescription("")]
     [ProducesResponseType(typeof(CoolifyConnectionResource), StatusCodes.Status200OK, "application/json")]
@@ -121,7 +121,7 @@ public sealed class CoolifyConnectionController(ISender sender) : ControllerBase
 
     [HttpPost("{connectionId:guid}/revoke", Name = "RevokeCoolifyConnection")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy)]
     [EndpointSummary("Revokes a Coolify connection and deletes its stored credential")]
     [EndpointDescription("")]
     [ProducesResponseType(typeof(CoolifyConnectionResource), StatusCodes.Status200OK, "application/json")]

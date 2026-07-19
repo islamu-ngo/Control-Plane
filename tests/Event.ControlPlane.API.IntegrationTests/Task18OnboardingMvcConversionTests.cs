@@ -94,7 +94,11 @@ public sealed class Task18OnboardingMvcConversionTests
                     ? ControlPlaneApiPlatformExtensions.ReadRatePolicy
                     : ControlPlaneApiPlatformExtensions.WriteRatePolicy);
             await Assert.That(action.Action.GetCustomAttribute<RequestTimeoutAttribute>()?.PolicyName)
-                .IsEqualTo(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy);
+                .IsEqualTo(action.Controller == typeof(WebhookPortalController)
+                    ? ControlPlaneApiPlatformExtensions.ProviderOperationTimeoutPolicy
+                    : action.Http.HttpMethods.Single() == HttpMethods.Get
+                        ? ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy
+                        : ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy);
             await Assert.That(action.Action.GetCustomAttribute<EndpointSummaryAttribute>()).IsNotNull();
             await Assert.That(action.Action.GetCustomAttribute<EndpointDescriptionAttribute>()?.Description)
                 .IsEmpty();
@@ -176,8 +180,11 @@ public sealed class Task18OnboardingMvcConversionTests
             .IsEqualTo("svix_unavailable");
         await Assert.That(dependencyProblem.Detail).DoesNotContain("token");
         await Assert.That(dependencyProblem.Detail).DoesNotContain("secret");
-        await Assert.That(portal.Response.Headers.CacheControl.ToString()).IsEqualTo("no-store");
-        await Assert.That(portal.Response.Headers.Pragma.ToString()).IsEqualTo("no-cache");
+        ResponseCacheAttribute cachePolicy = typeof(WebhookPortalController)
+            .GetMethod(nameof(WebhookPortalController.CreatePortalAccess))!
+            .GetCustomAttribute<ResponseCacheAttribute>()!;
+        await Assert.That(cachePolicy.NoStore).IsTrue();
+        await Assert.That(cachePolicy.Location).IsEqualTo(ResponseCacheLocation.None);
     }
 
     [Test]

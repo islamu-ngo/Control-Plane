@@ -54,7 +54,7 @@ public sealed class CerbosDeploymentConfigurationTests
         Require(compose, "./policies/cerbos:/policies:ro", "Compose read-only policy mount", violations);
         Require(compose, "./docker/cerbos/cerbos.yaml:/config/cerbos.yaml:ro", "Compose read-only config mount", violations);
         Require(compose, "Cerbos__Endpoint: http://cerbos-authorization:3593", "Compose API endpoint", violations);
-        Require(compose, $"Cerbos__PolicyBundleVersion: {version}", "Compose expected bundle version", violations);
+        Require(compose, $"Cerbos__PolicyBundleVersion: \"{version}\"", "Compose expected bundle version", violations);
         Require(compose, "cerbos-policy-validation:\n        condition: service_completed_successfully", "validation-before-Cerbos ordering", violations);
         Require(compose, "cerbos-authorization:\n        condition: service_healthy", "Cerbos-before-API ordering", violations);
 

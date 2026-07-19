@@ -147,6 +147,12 @@ public sealed class Task11MvcInfrastructureTests
                 .IsEqualTo("application/problem+json");
             await Assert.That(problem.RootElement.GetProperty("code").GetString())
                 .IsEqualTo("authorization_service_unavailable");
+            await Assert.That(problem.RootElement.GetProperty("type").GetString())
+                .IsEqualTo("urn:event-control-plane:problem:authorization_service_unavailable");
+            await Assert.That(problem.RootElement.GetProperty("detail").GetString())
+                .IsEqualTo("The authorization service could not determine the available actions.");
+            await Assert.That(problem.RootElement.GetProperty("instance").GetString())
+                .IsEqualTo("/task11/hal/wrapped");
             await Assert.That(problem.RootElement.GetProperty("traceId").GetString()).IsNotEmpty();
             await Assert.That(problem.RootElement.GetProperty("timestamp").GetDateTimeOffset())
                 .IsGreaterThan(DateTimeOffset.UnixEpoch);

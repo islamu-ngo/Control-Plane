@@ -26,7 +26,7 @@ public sealed class SupportGrantController(ISender sender) : ControllerBase
 {
     [HttpPost("", Name = "CreateSupportGrant")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy)]
     [EndpointSummary("Creates one time-bounded managed-instance support grant")]
     [EndpointDescription("")]
     [ProducesResponseType(typeof(SupportGrantResource), StatusCodes.Status201Created, "application/json")]
@@ -48,7 +48,7 @@ public sealed class SupportGrantController(ISender sender) : ControllerBase
 
     [HttpGet("", Name = "ListSupportGrants")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy)]
     [EndpointSummary("Lists bounded support grants owned by the active partner")]
     [EndpointDescription("")]
     [ProducesResponseType(typeof(ControlPlanePagedResource<SupportGrantResource>), StatusCodes.Status200OK, "application/json")]
@@ -77,7 +77,7 @@ public sealed class SupportGrantController(ISender sender) : ControllerBase
 
     [HttpGet("{supportGrantId:guid}", Name = "GetSupportGrant")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy)]
     [EndpointSummary("Gets one support grant owned by the active partner")]
     [EndpointDescription("")]
     [ProducesResponseType(typeof(SupportGrantResource), StatusCodes.Status200OK, "application/json")]
@@ -94,7 +94,7 @@ public sealed class SupportGrantController(ISender sender) : ControllerBase
 
     [HttpPost("{supportGrantId:guid}/revoke", Name = "RevokeSupportGrant")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy)]
     [EndpointSummary("Revokes one active support grant")]
     [EndpointDescription("")]
     [ProducesResponseType(typeof(SupportGrantResource), StatusCodes.Status200OK, "application/json")]

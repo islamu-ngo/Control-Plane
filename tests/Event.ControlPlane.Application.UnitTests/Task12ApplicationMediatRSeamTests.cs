@@ -117,14 +117,18 @@ public sealed class Task12ApplicationMediatRSeamTests
         var operators = new OperatorRepository(account);
         var proofs = new ProofRepository();
         var secrets = new DeploymentSecretStore();
+        var unitOfWork = new RecordingUnitOfWork();
+        var clock = new FixedClock();
+        var credentialIntents = CredentialFileIntentTestSupport.Create(unitOfWork, clock);
         var service = new ControlPlaneBootstrapService(
             new Actor(new HashSet<string>(), account),
             initializationRepository,
             operators,
             proofs,
             secrets,
-            new RecordingUnitOfWork(),
-            new FixedClock());
+            credentialIntents.Coordinator,
+            unitOfWork,
+            clock);
         return new Fixture(service, initialization, account, secrets);
     }
 
@@ -204,7 +208,22 @@ public sealed class Task12ApplicationMediatRSeamTests
 
     private sealed class DeploymentSecretStore : IDeploymentBootstrapSecretStore
     {
+        private static readonly DeploymentBootstrapCredentialReference CandidateReference =
+            new("deployment-bootstrap:01980f69ac0070008000000000000001");
+        private readonly Dictionary<string, string> _secrets = new(StringComparer.Ordinal)
+        {
+            [ControlPlaneInitialization.InitialDeploymentSecretCredentialReference] = DeploymentSecret
+        };
+
         public string Secret { get; private set; } = DeploymentSecret;
+
+        public DeploymentBootstrapCredentialReference ReserveReference() => CandidateReference;
+
+        public Task<TResult> UseAsync<TResult>(
+            DeploymentBootstrapCredentialReference reference,
+            UseCredentialAsync<TResult> useSecret,
+            CancellationToken cancellationToken) =>
+            useSecret(_secrets[reference.Value].AsMemory(), cancellationToken);
 
         public Task<TResult> UseAsync<TResult>(
             UseCredentialAsync<TResult> useSecret,
@@ -216,6 +235,16 @@ public sealed class Task12ApplicationMediatRSeamTests
             CancellationToken cancellationToken)
         {
             Secret = new string(replacement.Span);
+            return Task.CompletedTask;
+        }
+
+        public Task StoreAsync(
+            DeploymentBootstrapCredentialReference reference,
+            ReadOnlyMemory<char> replacement,
+            CancellationToken cancellationToken)
+        {
+            Secret = new string(replacement.Span);
+            _secrets.Add(reference.Value, Secret);
             return Task.CompletedTask;
         }
     }

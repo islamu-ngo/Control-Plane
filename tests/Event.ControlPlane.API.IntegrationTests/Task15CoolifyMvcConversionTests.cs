@@ -14,7 +14,6 @@ using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.Mvc.Formatters;
 using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Event.ControlPlane.API.IntegrationTests;
 
@@ -97,7 +96,13 @@ public sealed class Task15CoolifyMvcConversionTests
                 await Assert.That(action.GetCustomAttribute<EnableRateLimitingAttribute>()?.PolicyName)
                     .IsEqualTo(expected.RatePolicy);
                 await Assert.That(action.GetCustomAttribute<RequestTimeoutAttribute>()?.PolicyName)
-                    .IsEqualTo(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy);
+                    .IsEqualTo(expected.Action is "Create" or "Validate" or "RotateCredential"
+                        || expected.Controller == "CoolifyDiscoveryController"
+                        && expected.Action is not ("List" or "Get")
+                            ? ControlPlaneApiPlatformExtensions.ProviderOperationTimeoutPolicy
+                            : expected.Method == HttpMethods.Get
+                                ? ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy
+                                : ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy);
                 await Assert.That(action.GetCustomAttribute<EndpointSummaryAttribute>()?.Summary)
                     .IsEqualTo(expected.Summary);
                 await Assert.That(action.GetCustomAttribute<EndpointDescriptionAttribute>()?.Description)
@@ -153,6 +158,19 @@ public sealed class Task15CoolifyMvcConversionTests
     }
 
     [Test]
+    public async Task CollectionCreateHal_UsesTheExactControllerRouteWithoutTrailingSlash()
+    {
+        var links = (IReadOnlyDictionary<string, ControlPlaneHalLink>)typeof(CoolifyDiscoveryController)
+            .GetMethod("CollectionLinks", BindingFlags.Static | BindingFlags.NonPublic)!
+            .Invoke(null, null)!;
+
+        await Assert.That(links[ControlPlaneMutationRelations.Create].Href)
+            .IsEqualTo("/api/infrastructure-connections/coolify");
+        await Assert.That(links[ControlPlaneMutationRelations.Create].Method)
+            .IsEqualTo(HttpMethods.Post);
+    }
+
+    [Test]
     public async Task InvalidRotationInput_FailsBeforeCredentialOrProviderAccessWithoutLeakingSecret()
     {
         const string canary = "task15-invalid-rotation-secret-canary";
@@ -162,7 +180,8 @@ public sealed class Task15CoolifyMvcConversionTests
             null!,
             null!,
             null!,
-            NullLogger<RotateCoolifyCredentialCommandHandler>.Instance);
+            null!,
+            null!);
         var command = new RotateCoolifyCredentialCommand(
             Guid.Parse("01980ae1-0800-7000-8000-000000000002"),
             [],

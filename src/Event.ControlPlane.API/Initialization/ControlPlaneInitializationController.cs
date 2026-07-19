@@ -25,7 +25,7 @@ public sealed class ControlPlaneInitializationController(ISender sender) : Contr
 {
     [HttpGet("", Name = "GetControlPlaneInitialization")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.RegistrationRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy)]
     [EndpointSummary("Gets the authenticated Control Plane initialization state")]
     [EndpointDescription("")]
     [ProducesResponseType(typeof(ControlPlaneInitializationResource), StatusCodes.Status200OK, "application/json")]
@@ -40,7 +40,7 @@ public sealed class ControlPlaneInitializationController(ISender sender) : Contr
 
     [HttpPost("proof", Name = "IssueBootstrapProof")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.RegistrationRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy)]
     [EndpointSummary("Issues a short-lived subject-bound bootstrap proof")]
     [EndpointDescription("")]
     [ProducesResponseType(typeof(BootstrapProofResponse), StatusCodes.Status200OK, "application/json")]
@@ -51,6 +51,7 @@ public sealed class ControlPlaneInitializationController(ISender sender) : Contr
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status504GatewayTimeout, "application/problem+json")]
     [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.IssueBootstrapProof, "POST")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<ActionResult> IssueProof(
         [FromBody] IssueBootstrapProofRequest request,
         CancellationToken cancellationToken)
@@ -64,7 +65,7 @@ public sealed class ControlPlaneInitializationController(ISender sender) : Contr
 
     [HttpPost("owner", Name = "ClaimFirstOwner")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.RegistrationRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy)]
     [EndpointSummary("Consumes a bootstrap proof and claims the first Owner")]
     [EndpointDescription("")]
     [ProducesResponseType(typeof(BootstrapClaimResponse), StatusCodes.Status200OK, "application/json")]
@@ -88,7 +89,7 @@ public sealed class ControlPlaneInitializationController(ISender sender) : Contr
 
     [HttpPost("secret", Name = "RotateBootstrapSecret")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.RegistrationRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.MutationTimeoutPolicy)]
     [EndpointSummary("Rotates the deployment bootstrap secret while initialization is open")]
     [EndpointDescription("")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

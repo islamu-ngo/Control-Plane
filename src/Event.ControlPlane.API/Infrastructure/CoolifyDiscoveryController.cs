@@ -27,7 +27,7 @@ public sealed class CoolifyDiscoveryController(ISender sender) : ControllerBase
 {
     [HttpGet("", Name = "ListInfrastructureConnections")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy)]
     [EndpointSummary("Lists Coolify connections owned by the active partner")]
     [EndpointDescription("")]
     [ProducesResponseType(typeof(ControlPlanePagedResource<CoolifyConnectionResource>), StatusCodes.Status200OK, "application/json")]
@@ -54,7 +54,7 @@ public sealed class CoolifyDiscoveryController(ISender sender) : ControllerBase
 
     [HttpGet("{connectionId:guid}", Name = "GetCoolifyConnection")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy)]
     [EndpointSummary("Gets a Coolify connection and its current affordances")]
     [EndpointDescription("")]
     [ProducesResponseType(typeof(CoolifyConnectionResource), StatusCodes.Status200OK, "application/json")]
@@ -72,7 +72,7 @@ public sealed class CoolifyDiscoveryController(ISender sender) : ControllerBase
 
     [HttpGet("{connectionId:guid}/projects", Name = "ListCoolifyProjects")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.ProviderOperationTimeoutPolicy)]
     [EndpointSummary("Lists safe Coolify project summaries")]
     [EndpointDescription("")]
     [ProducesResponseType(typeof(IReadOnlyList<CoolifyProjectSummary>), StatusCodes.Status200OK, "application/json")]
@@ -94,7 +94,7 @@ public sealed class CoolifyDiscoveryController(ISender sender) : ControllerBase
 
     [HttpGet("{connectionId:guid}/projects/{projectUuid}/environments", Name = "ListCoolifyEnvironments")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.ProviderOperationTimeoutPolicy)]
     [EndpointSummary("Lists safe Coolify environment summaries for a project")]
     [EndpointDescription("")]
     [ProducesResponseType(typeof(IReadOnlyList<CoolifyEnvironmentSummary>), StatusCodes.Status200OK, "application/json")]
@@ -118,7 +118,7 @@ public sealed class CoolifyDiscoveryController(ISender sender) : ControllerBase
 
     [HttpGet("{connectionId:guid}/services", Name = "ListCoolifyServices")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.ProviderOperationTimeoutPolicy)]
     [EndpointSummary("Lists safe Coolify service summaries")]
     [EndpointDescription("")]
     [ProducesResponseType(typeof(IReadOnlyList<CoolifyServiceSummary>), StatusCodes.Status200OK, "application/json")]
@@ -140,7 +140,7 @@ public sealed class CoolifyDiscoveryController(ISender sender) : ControllerBase
 
     [HttpGet("{connectionId:guid}/running-deployments", Name = "ListCoolifyRunningDeployments")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.ProviderOperationTimeoutPolicy)]
     [EndpointSummary("Lists safe summaries from the Coolify running deployment queue")]
     [EndpointDescription("")]
     [ProducesResponseType(typeof(IReadOnlyList<CoolifyRunningDeploymentSummary>), StatusCodes.Status200OK, "application/json")]
@@ -162,7 +162,7 @@ public sealed class CoolifyDiscoveryController(ISender sender) : ControllerBase
 
     [HttpGet("{connectionId:guid}/servers", Name = "ListCoolifyServers")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.ProviderOperationTimeoutPolicy)]
     [EndpointSummary("Lists safe Coolify server summaries")]
     [EndpointDescription("")]
     [ProducesResponseType(typeof(IReadOnlyList<CoolifyServerSummary>), StatusCodes.Status200OK, "application/json")]
@@ -191,7 +191,7 @@ public sealed class CoolifyDiscoveryController(ISender sender) : ControllerBase
         ControlPlaneMutationRelations.Add(
             links,
             ControlPlaneMutationRelations.Create,
-            "/api/infrastructure-connections/coolify/",
+            "/api/infrastructure-connections/coolify",
             HttpMethods.Post,
             "infrastructure_connection");
         return links;

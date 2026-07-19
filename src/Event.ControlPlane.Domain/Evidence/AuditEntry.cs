@@ -46,7 +46,7 @@ public sealed class AuditEntry
     }
 
     public Guid Id { get; }
-    public Guid PartnerAccountId { get; private set; }
+    public Guid? PartnerAccountId { get; private set; }
     public Guid? CustomerAccountId { get; private set; }
     public Guid? DeploymentId { get; private set; }
     public AuditActorKind ActorKind { get; }

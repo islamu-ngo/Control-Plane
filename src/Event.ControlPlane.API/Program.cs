@@ -11,9 +11,11 @@ using Event.ControlPlane.API.OpenApi;
 using Event.ControlPlane.API.Operations;
 using Event.ControlPlane.API.Partners;
 using Event.ControlPlane.API.Platform;
+using Event.ControlPlane.API.Security;
 using Event.ControlPlane.API.Webhooks;
 using Event.ControlPlane.Application;
 using Event.ControlPlane.Infrastructure;
+using Event.ControlPlane.Infrastructure.Provisioning;
 using Event.ControlPlane.Persistence;
 using Event.ControlPlane.ServiceDefaults;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -25,6 +27,12 @@ var generatingOpenApi = string.Equals(
     Assembly.GetEntryAssembly()?.GetName().Name,
     "GetDocument.Insider",
     StringComparison.Ordinal);
+if (!generatingOpenApi)
+{
+    ControlPlaneProductionConfiguration.ValidateProxyBoundary(
+        builder.Configuration,
+        builder.Environment);
+}
 
 builder.Logging.ClearProviders();
 builder.Host.UseSerilog((context, services, configuration) => configuration
@@ -40,10 +48,11 @@ builder.Host.UseSerilog((context, services, configuration) => configuration
 builder.AddControlPlaneServiceDefaults();
 builder.Services.AddControlPlaneApiPlatform(builder.Configuration);
 builder.Services.AddControlPlaneOpenApi();
-builder.Services.AddControlPlaneApplication();
 builder.Services.AddPartnerBootstrapVisibility(builder.Environment.IsDevelopment() || generatingOpenApi);
 if (!generatingOpenApi)
 {
+    builder.Services.AddControlPlaneApplication();
+    builder.Configuration.AddControlPlaneDeploymentSecrets(builder.Environment.IsProduction());
     builder.Services.AddControlPlaneJwtAuthentication(builder.Configuration, builder.Environment);
     builder.Services.AddControlPlanePersistence(builder.Configuration);
     builder.Services.AddControlPlaneInfrastructure(builder.Configuration);
@@ -53,6 +62,7 @@ if (!generatingOpenApi)
     builder.Services.AddProvisioningOperationRunner(builder.Configuration);
     builder.Services.AddOutboundWebhookPublicationWorker(builder.Configuration);
     builder.Services.AddRegistrationChallengeCleanupWorker(builder.Configuration);
+    builder.Services.AddCredentialFileIntentWorker(builder.Configuration);
     builder.Services.AddHealthChecks()
         .AddCheck<ControlPlaneDatabaseHealthCheck>(
             "control-plane-database",
@@ -90,7 +100,7 @@ app.UseControlPlaneApiPlatform();
 app.MapControlPlaneHealthEndpoints();
 app.MapControlPlaneTelemetryEndpoints();
 app.MapControlPlaneOpenApi();
-app.MapControllers().WithRequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy);
+app.MapControllers();
 app.ValidateMutationRelations();
 
 await app.RunAsync();

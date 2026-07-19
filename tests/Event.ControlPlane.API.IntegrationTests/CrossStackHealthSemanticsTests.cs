@@ -29,6 +29,9 @@ public sealed class CrossStackHealthSemanticsTests
             ControlPlaneWorkerState.RegistrationCleanup,
             CancellationToken.None)).IsTrue();
         await Assert.That(await gate.CanClaimAsync(
+            ControlPlaneWorkerState.CredentialFileCleanup,
+            CancellationToken.None)).IsTrue();
+        await Assert.That(await gate.CanClaimAsync(
             ControlPlaneWorkerState.WebhookPublications,
             CancellationToken.None)).IsFalse();
         await Assert.That(await gate.CanClaimAsync(

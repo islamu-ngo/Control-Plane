@@ -25,7 +25,7 @@ public sealed class EvidenceController(ISender sender) : ControllerBase
 {
     [HttpGet("export", Name = "ExportOperationalEvidence")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.EvidenceExportTimeoutPolicy)]
     [EndpointSummary("Exports bounded attributed operational evidence as NDJSON")]
     [EndpointDescription("")]
     [ProducesResponseType(typeof(void), StatusCodes.Status200OK, "application/x-ndjson")]

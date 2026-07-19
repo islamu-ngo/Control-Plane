@@ -25,7 +25,7 @@ public sealed class WebhookPortalController(ISender sender) : ControllerBase
 {
     [HttpPost("portal-access", Name = "CreateWebhookPortalAccess")]
     [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
-    [RequestTimeout(ControlPlaneApiPlatformExtensions.RequestTimeoutPolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.ProviderOperationTimeoutPolicy)]
     [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.ManageWebhooks, "POST")]
     [EndpointSummary("Creates short-lived owner-scoped Svix App Portal access")]
     [EndpointDescription("")]
@@ -36,13 +36,12 @@ public sealed class WebhookPortalController(ISender sender) : ControllerBase
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status503ServiceUnavailable, "application/problem+json")]
     [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<ActionResult> CreatePortalAccess(CancellationToken cancellationToken)
     {
         var result = await sender.Send(
             new CreateWebhookPortalAccessCommand(),
             cancellationToken);
-        Response.Headers.CacheControl = "no-store";
-        Response.Headers.Pragma = "no-cache";
         return result.ToActionResult(value => TypedResults.Ok(
             new WebhookPortalAccessResource(value.Url, value.ExpiresAt)));
     }

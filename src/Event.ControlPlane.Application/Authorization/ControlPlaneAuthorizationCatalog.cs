@@ -11,9 +11,11 @@ using Event.ControlPlane.Application.Features.ManagedInstances;
 using Event.ControlPlane.Application.Features.Onboarding;
 using Event.ControlPlane.Application.Features.Operations;
 using Event.ControlPlane.Application.Features.Operators;
+using Event.ControlPlane.Application.Features.OperatorAuthority;
 using Event.ControlPlane.Application.Features.Partners;
 using Event.ControlPlane.Application.Features.Support;
 using Event.ControlPlane.Application.Webhooks;
+using MediatR;
 
 namespace Event.ControlPlane.Application.Authorization;
 
@@ -47,19 +49,22 @@ public static class ControlPlaneAuthorizationCatalog
     {
         Type[] expectedRequests = typeof(IAuthorizedRequest).Assembly
             .GetTypes()
-            .Where(type => !type.IsAbstract && typeof(IAuthorizedRequest).IsAssignableFrom(type))
-            .Append(typeof(CompleteManagedInstanceRegistrationCommand))
+            .Where(type => !type.IsAbstract && typeof(IBaseRequest).IsAssignableFrom(type))
             .ToArray();
         Type[] catalogRequests = Entries
             .Where(entry => entry.RequestType is not null)
             .Select(entry => entry.RequestType!)
             .ToArray();
+        Type[] unrestrictedRequests = UnrestrictedRequestTypes.ToArray();
 
         if (catalogRequests.Length != catalogRequests.Distinct().Count()
-            || !expectedRequests.ToHashSet().SetEquals(catalogRequests))
+            || unrestrictedRequests.Length != unrestrictedRequests.Distinct().Count()
+            || catalogRequests.Intersect(unrestrictedRequests).Any()
+            || !expectedRequests.ToHashSet().SetEquals(
+                catalogRequests.Concat(unrestrictedRequests)))
         {
             throw new InvalidOperationException(
-                "The authorization catalog must contain every sensitive request exactly once.");
+                "Every concrete MediatR request must be classified exactly once.");
         }
 
         if (Entries.Any(entry => string.IsNullOrWhiteSpace(entry.Operation)
@@ -80,6 +85,12 @@ public static class ControlPlaneAuthorizationCatalog
     private static List<ControlPlaneAuthorizationCatalogEntry> BuildEntries() =>
     [
         Enrollment<GetCurrentOperatorQuery>("operator_account", "read_self"),
+        Entry<GetOperatorAuthorityQuery>(
+            "operator_account",
+            "read_self",
+            ControlPlaneAuthorizationClassification.OperatorEnrollment,
+            EnrollmentPrincipal,
+            ControlPlaneResourceAttributes.None),
         Owner<GetOperatorAccountQuery>("operator_account", "read", resource: Entity),
         Owner<ListOperatorAccountsQuery>("operator_account", "list"),
         Owner<ActivateOperatorCommand>("operator_account", "activate", "activate", EntityWithStatus),
