@@ -38,6 +38,7 @@ internal sealed class PartnerAccountRepository(ControlPlaneDbContext dbContext) 
         }
 
         await dbContext.Entry(tracked).ReloadAsync(cancellationToken);
+        await dbContext.Entry(tracked.CapacityPolicy).ReloadAsync(cancellationToken);
         return tracked;
     }
 

@@ -31,6 +31,45 @@ public sealed class DedicatedOnboardingExecutionTests
     private static readonly DateTimeOffset Now = new(2026, 7, 12, 20, 0, 0, TimeSpan.Zero);
 
     [Test]
+    public async Task CleanupCompletion_PreservesReasonChangedWhileTheFileWasBeingDeleted()
+    {
+        var challenge = RegistrationChallenge.CreateSha256(
+            Guid.CreateVersion7(),
+            null,
+            Guid.CreateVersion7(),
+            SHA256.HashData(Encoding.UTF8.GetBytes("cleanup-reason-token")),
+            RegistrationChallenge.MaximumAttempts,
+            Now,
+            Now.Add(RegistrationChallenge.MaximumLifetime));
+        var challenges = new ChallengeRepository();
+        await challenges.AddAsync(challenge, CancellationToken.None);
+        var clock = new MutableClock(challenge.ExpiresAt.AddTicks(1));
+        var secretStore = new RegistrationSecretStore(
+            failFirstUse: false,
+            onRevoke: () => challenge.RequestBootstrapSecretCleanup(
+                RegistrationChallengeCleanupReason.ParentTerminated,
+                clock.UtcNow));
+        var processor = new RegistrationChallengeCleanupProcessor(
+            challenges,
+            secretStore,
+            new ImmediateUnitOfWork(),
+            new AuditWriter(),
+            new UuidGenerator(),
+            clock);
+
+        var completed = await processor.TryCleanupAsync(
+            challenge.Id,
+            null,
+            CancellationToken.None);
+
+        await Assert.That(completed).IsTrue();
+        await Assert.That(challenge.CleanupState)
+            .IsEqualTo(RegistrationChallengeCleanupState.Completed);
+        await Assert.That(challenge.CleanupReason)
+            .IsEqualTo(RegistrationChallengeCleanupReason.ParentTerminated);
+    }
+
+    [Test]
     public async Task Coordinator_ReusesOneSecretAndCompletesExactSingleTenantInstance()
     {
         var fixture = CreateFixture();
@@ -443,7 +482,7 @@ public sealed class DedicatedOnboardingExecutionTests
         }
     }
 
-    private sealed class RegistrationSecretStore(bool failFirstUse)
+    private sealed class RegistrationSecretStore(bool failFirstUse, Action? onRevoke = null)
         : IRegistrationBootstrapSecretStore
     {
         private bool _created;
@@ -481,6 +520,7 @@ public sealed class DedicatedOnboardingExecutionTests
         public Task RevokeAsync(Guid challengeId, CancellationToken cancellationToken)
         {
             Revoked = true;
+            onRevoke?.Invoke();
             return Task.CompletedTask;
         }
     }

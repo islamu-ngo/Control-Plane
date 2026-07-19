@@ -97,6 +97,8 @@ public sealed class ProvisionApprovedRevisionCommandHandler(
         }
 
         var requestHash = HashRequest(request);
+        var partnerAccountId = context.Value.Partner.Id;
+        var customerAccountId = context.Value.Customer.Id;
         return await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
@@ -115,12 +117,12 @@ public sealed class ProvisionApprovedRevisionCommandHandler(
                     return existingResult;
                 }
 
-                await capacity.AcquireLockAsync(context.Value.Partner, transactionCancellationToken);
+                await capacity.AcquireLockAsync(partnerAccountId, transactionCancellationToken);
                 var partner = await partnerAccounts.ReloadAsync(
-                    context.Value.Partner.Id,
+                    partnerAccountId,
                     transactionCancellationToken);
                 var customer = await customerAccounts.ReloadAsync(
-                    context.Value.Customer.Id,
+                    customerAccountId,
                     transactionCancellationToken);
                 var deployment = await deployments.ReloadAsync(
                     request.DeploymentId,
@@ -359,4 +361,3 @@ public sealed class ProvisionApprovedRevisionCommandHandler(
     private static CommandResult<ProvisioningOperationView> Succeeded(ProvisioningOperation operation) =>
         CommandResult<ProvisioningOperationView>.Succeeded(ProvisioningOperationView.From(operation));
 }
-

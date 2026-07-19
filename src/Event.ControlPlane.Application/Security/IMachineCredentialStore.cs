@@ -5,6 +5,15 @@ namespace Event.ControlPlane.Application.Security;
 
 public interface IMachineCredentialStore
 {
+    MachineCredentialReference ReserveReference() =>
+        throw new NotSupportedException("This credential store cannot pre-reserve references.");
+
+    Task StoreAsync(
+        MachineCredentialReference reference,
+        ReadOnlyMemory<char> credential,
+        CancellationToken cancellationToken) =>
+        throw new NotSupportedException("This credential store cannot materialize reserved references.");
+
     Task<MachineCredentialReference> StoreAsync(
         ReadOnlyMemory<char> credential,
         CancellationToken cancellationToken);

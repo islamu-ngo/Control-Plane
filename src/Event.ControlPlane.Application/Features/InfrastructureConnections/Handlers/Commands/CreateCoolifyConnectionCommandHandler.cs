@@ -7,6 +7,7 @@ using Event.ControlPlane.Application.Infrastructure;
 using Event.ControlPlane.Application.Persistence;
 using Event.ControlPlane.Application.Security;
 using Event.ControlPlane.Domain.Infrastructure;
+using Event.ControlPlane.Domain.Security;
 using FluentValidation;
 using MediatR;
 
@@ -16,6 +17,7 @@ public sealed class CreateCoolifyConnectionCommandHandler(
     ActivePartnerConnectionAccess access,
     IInfrastructureConnectionRepository connections,
     IConnectorCredentialStore credentialStore,
+    CredentialFileIntentCoordinator credentialIntents,
     ICoolifyClient coolifyClient,
     IUnitOfWork unitOfWork,
     IUuidGenerator uuidGenerator,
@@ -34,9 +36,23 @@ public sealed class CreateCoolifyConnectionCommandHandler(
             return CommandResult<InfrastructureConnectionView>.Failed(partnerResult.Error!);
         }
 
-        var credentialReference = await credentialStore.StoreAsync(
-            request.Credential,
-            cancellationToken);
+        var partnerAccountId = partnerResult.Value!.Id;
+        var credentialReference = credentialStore.ReserveReference();
+        var stagedIntent = (await credentialIntents.StageAsync(
+            [(CredentialFileKind.Connector, credentialReference.Value)],
+            cancellationToken))[0];
+        try
+        {
+            await credentialStore.StoreAsync(
+                credentialReference,
+                request.Credential,
+                cancellationToken);
+        }
+        catch
+        {
+            await credentialIntents.AbandonBestEffortAsync([stagedIntent.Id]);
+            throw;
+        }
         CommandResult<CoolifyConnectionCapabilities> validation;
         try
         {
@@ -48,45 +64,70 @@ public sealed class CreateCoolifyConnectionCommandHandler(
         }
         catch
         {
-            await credentialStore.RevokeAsync(credentialReference, CancellationToken.None);
+            await credentialIntents.AbandonBestEffortAsync([stagedIntent.Id]);
             throw;
         }
 
         if (!validation.IsSuccess)
         {
-            await credentialStore.RevokeAsync(credentialReference, CancellationToken.None);
+            await credentialIntents.AbandonBestEffortAsync([stagedIntent.Id]);
             return CommandResult<InfrastructureConnectionView>.Failed(validation.Error!);
         }
 
         var now = clock.UtcNow;
-        InfrastructureConnection connection;
+        var connectionId = uuidGenerator.New();
+        CommandResult<InfrastructureConnection> persisted;
         try
         {
-            connection = InfrastructureConnection.CreateCoolify(
-                uuidGenerator.New(),
-                partnerResult.Value!.Id,
-                request.Endpoint,
-                request.TeamReference,
-                credentialReference.Value,
-                request.TokenPermissions,
-                now);
-            connection.RecordSuccessfulValidation(
-                validation.Value!.ProviderVersion,
-                validation.Value.SnapshotVersion,
-                validation.Value.EffectiveFor(request.TokenPermissions),
-                now);
+            persisted = await unitOfWork.ExecuteInTransactionAsync(
+                async transactionCancellationToken =>
+                {
+                    var currentPartner = await access.GetPartnerAsync(transactionCancellationToken);
+                    if (!currentPartner.IsSuccess || currentPartner.Value!.Id != partnerAccountId)
+                    {
+                        return CommandResult<InfrastructureConnection>.Failed(
+                            currentPartner.IsSuccess
+                                ? new ApplicationError(
+                                    "partner_not_bootstrapped",
+                                    ApplicationErrorCategory.Conflict,
+                                    "Bootstrap the partner account before configuring infrastructure.")
+                                : currentPartner.Error!);
+                    }
+
+                    var created = InfrastructureConnection.CreateCoolify(
+                        connectionId,
+                        partnerAccountId,
+                        request.Endpoint,
+                        request.TeamReference,
+                        credentialReference.Value,
+                        request.TokenPermissions,
+                        now);
+                    created.RecordSuccessfulValidation(
+                        validation.Value!.ProviderVersion,
+                        validation.Value.SnapshotVersion,
+                        validation.Value.EffectiveFor(request.TokenPermissions),
+                        now);
+                    await connections.AddAsync(created, transactionCancellationToken);
+                    await credentialIntents.BindInCurrentTransactionAsync(
+                        stagedIntent.Id,
+                        transactionCancellationToken);
+                    return CommandResult<InfrastructureConnection>.Succeeded(created);
+                },
+                cancellationToken);
         }
-        catch
+        catch (Exception exception) when (exception is not TransactionCommitUnknownException)
         {
-            await credentialStore.RevokeAsync(credentialReference, CancellationToken.None);
+            await credentialIntents.AbandonBestEffortAsync([stagedIntent.Id]);
             throw;
         }
 
-        await unitOfWork.ExecuteInTransactionAsync(
-            transactionCancellationToken =>
-                connections.AddAsync(connection, transactionCancellationToken),
-            cancellationToken);
+        if (!persisted.IsSuccess)
+        {
+            await credentialIntents.AbandonBestEffortAsync([stagedIntent.Id]);
+            return CommandResult<InfrastructureConnectionView>.Failed(persisted.Error!);
+        }
+
         return CommandResult<InfrastructureConnectionView>.Succeeded(
-            InfrastructureConnectionView.From(connection));
+            InfrastructureConnectionView.From(persisted.Value!));
     }
 }

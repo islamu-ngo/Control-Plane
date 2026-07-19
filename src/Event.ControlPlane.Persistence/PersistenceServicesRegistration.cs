@@ -55,6 +55,7 @@ public static class PersistenceServicesRegistration
         services.AddScoped<ICommercialAttributionRepository, CommercialAttributionRepository>();
         services.AddScoped<IOutboxRepository, OutboxRepository>();
         services.AddScoped<IIdempotencyRepository, IdempotencyRepository>();
+        services.AddScoped<ICredentialFileIntentRepository, CredentialFileIntentRepository>();
         services.AddScoped<IInstanceSnapshotRepository, InstanceSnapshotRepository>();
         services.AddScoped<IBackupSnapshotRepository, BackupSnapshotRepository>();
         services.AddScoped<IProviderReconciliationSnapshotRepository, ProviderReconciliationSnapshotRepository>();

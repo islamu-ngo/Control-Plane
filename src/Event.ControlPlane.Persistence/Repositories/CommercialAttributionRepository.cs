@@ -25,6 +25,24 @@ internal sealed class CommercialAttributionRepository(ControlPlaneDbContext dbCo
         CommercialAttributionEntry entry,
         CancellationToken cancellationToken)
     {
+        if (dbContext.Database.CurrentTransaction is not null)
+        {
+            var lockKey = $"{entry.PartnerAccountId:D}:{entry.FactKey}";
+            await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, {0x434F4D4D46414354L}))",
+                cancellationToken);
+            if (await dbContext.CommercialAttributionEntries.AnyAsync(
+                    existing => existing.PartnerAccountId == entry.PartnerAccountId
+                        && existing.FactKey == entry.FactKey,
+                    cancellationToken))
+            {
+                return false;
+            }
+
+            await dbContext.CommercialAttributionEntries.AddAsync(entry, cancellationToken);
+            return true;
+        }
+
         await dbContext.CommercialAttributionEntries.AddAsync(entry, cancellationToken);
         try
         {

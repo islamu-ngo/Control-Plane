@@ -79,11 +79,11 @@ public sealed class BindExistingCoolifyResourcesCommandHandler(
         }
 
         var now = clock.UtcNow;
-        var created = CreateBindings(request, now);
-        await unitOfWork.ExecuteInTransactionAsync(
+        var created = await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
-                foreach (var binding in created)
+                var attemptBindings = CreateBindings(request, now);
+                foreach (var binding in attemptBindings)
                 {
                     await bindings.AddAsync(binding, transactionCancellationToken);
                 }
@@ -101,11 +101,12 @@ public sealed class BindExistingCoolifyResourcesCommandHandler(
                         new Dictionary<string, string>(StringComparer.Ordinal)
                         {
                             ["infrastructureConnectionId"] = request.InfrastructureConnectionId.ToString("D"),
-                            ["resourceCount"] = created.Count.ToString(
+                            ["resourceCount"] = attemptBindings.Count.ToString(
                                 System.Globalization.CultureInfo.InvariantCulture)
                         },
                         now),
                     transactionCancellationToken);
+                return attemptBindings;
             },
             cancellationToken);
         return CommandResult<IReadOnlyList<ManagedInstanceProviderResourceBindingView>>.Succeeded(
@@ -117,7 +118,7 @@ public sealed class BindExistingCoolifyResourcesCommandHandler(
         BindExistingCoolifyResourcesCommand request,
         CancellationToken cancellationToken)
     {
-        var credential = new ConnectorCredentialReference(connection.CredentialReference);
+        var credential = new ConnectorCredentialReference(connection.RequireCredentialReference());
         var serversTask = coolifyClient.ListServersAsync(connection.Endpoint, credential, cancellationToken);
         var projectsTask = coolifyClient.ListProjectsAsync(connection.Endpoint, credential, cancellationToken);
         var servicesTask = coolifyClient.ListServicesAsync(connection.Endpoint, credential, cancellationToken);
@@ -195,4 +196,3 @@ public sealed class BindExistingCoolifyResourcesCommandHandler(
             null,
             observedAt);
 }
-

@@ -258,6 +258,11 @@ public sealed partial class ProvisioningOperationProcessor
             return;
         }
 
+        var partnerAccountId = order.PartnerAccountId;
+        var customerAccountId = order.CustomerAccountId;
+        var orderId = order.Id;
+        var operationId = operation.Id;
+        var deploymentId = context.Deployment.Id;
         var preparationError = await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
@@ -269,22 +274,22 @@ public sealed partial class ProvisioningOperationProcessor
                         "Dedicated managed-instance capacity services are unavailable.");
                 }
 
-                await capacity.AcquireLockAsync(order.PartnerAccountId, transactionCancellationToken);
+                await capacity.AcquireLockAsync(partnerAccountId, transactionCancellationToken);
                 var partner = await partnerAccounts.ReloadAsync(
-                    order.PartnerAccountId,
+                    partnerAccountId,
                     transactionCancellationToken);
                 var customer = await customerAccounts.ReloadAsync(
-                    order.CustomerAccountId,
+                    customerAccountId,
                     transactionCancellationToken);
                 var lockedOrder = await onboardingOrders!.ReloadAsync(
-                    order.PartnerAccountId,
-                    order.Id,
+                    partnerAccountId,
+                    orderId,
                     transactionCancellationToken);
                 var lockedOperation = await operationRepository.ReloadAsync(
-                    operation.Id,
+                    operationId,
                     transactionCancellationToken);
                 var deployment = await deployments.ReloadAsync(
-                    context.Deployment.Id,
+                    deploymentId,
                     transactionCancellationToken);
                 if (partner is null
                     || partner.Status != AccountStatus.Active
@@ -294,7 +299,7 @@ public sealed partial class ProvisioningOperationProcessor
                     || lockedOrder is null
                     || lockedOrder.CustomerAccountId != customer.Id
                     || lockedOrder.FulfillmentMode != ClientFulfillmentMode.DedicatedInstance
-                    || lockedOrder.CurrentOperationId != operation.Id
+                    || lockedOrder.CurrentOperationId != operationId
                     || lockedOrder.PreparedManagedInstanceId is not null
                     || lockedOperation is null
                     || lockedOperation.ClientOnboardingOrderId != lockedOrder.Id
@@ -407,15 +412,19 @@ public sealed partial class ProvisioningOperationProcessor
 
         var attemptId = uuidGenerator.New();
         var startedAt = clock.UtcNow;
-        await unitOfWork.ExecuteInTransactionAsync(
-            _ =>
+        var operationId = operation.Id;
+        operation = await unitOfWork.ExecuteInTransactionAsync(
+            async transactionCancellationToken =>
             {
-                operation.StartAttempt(
+                var lockedOperation = await ReloadRequiredOperationAsync(
+                    operationId,
+                    transactionCancellationToken);
+                lockedOperation.StartAttempt(
                     attemptId,
                     ProvisioningOperationSteps.PrepareDedicatedRegistration,
                     leaseOwner,
                     startedAt);
-                return Task.CompletedTask;
+                return lockedOperation;
             },
             cancellationToken);
 
@@ -492,9 +501,30 @@ public sealed partial class ProvisioningOperationProcessor
         CancellationToken cancellationToken)
     {
         var completedAt = clock.UtcNow;
+        var operationId = operation.Id;
+        var partnerAccountId = order.PartnerAccountId;
+        var orderId = order.Id;
+        var deploymentId = context.Deployment.Id;
+        var deploymentRevision = context.Revision.Revision;
         await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
+                var lockedOperation = await ReloadRequiredOperationAsync(
+                    operationId,
+                    transactionCancellationToken);
+                var lockedOrder = await ReloadRequiredOnboardingOrderAsync(
+                    partnerAccountId,
+                    orderId,
+                    transactionCancellationToken);
+                var lockedDeployment = await deployments.ReloadAsync(
+                    deploymentId,
+                    transactionCancellationToken)
+                    ?? throw new InvalidOperationException("The dedicated deployment no longer exists.");
+                var lockedRevision = await revisions.ReloadAsync(
+                    deploymentId,
+                    deploymentRevision,
+                    transactionCancellationToken)
+                    ?? throw new InvalidOperationException("The dedicated deployment revision no longer exists.");
                 var challenge = await registrationChallenges!.GetByIdAsync(
                     challengeId,
                     transactionCancellationToken);
@@ -502,26 +532,29 @@ public sealed partial class ProvisioningOperationProcessor
                 {
                     challenge = RegistrationChallenge.CreateSha256(
                         challengeId,
-                        context.Deployment.Id,
-                        order.PreparedManagedInstanceId!.Value,
+                        lockedDeployment.Id,
+                        lockedOrder.PreparedManagedInstanceId!.Value,
                         tokenHash,
                         maximumAttempts: 5,
                         completedAt,
                         completedAt.Add(RegistrationChallenge.MaximumLifetime));
                     await registrationChallenges.AddAsync(challenge, transactionCancellationToken);
                 }
-                else if (challenge.ManagedEventInstanceId != order.PreparedManagedInstanceId
-                    || challenge.DeploymentId != context.Deployment.Id
+                else if (challenge.ManagedEventInstanceId != lockedOrder.PreparedManagedInstanceId
+                    || challenge.DeploymentId != lockedDeployment.Id
                     || !CryptographicOperations.FixedTimeEquals(challenge.ChallengeHash, tokenHash))
                 {
                     throw new InvalidOperationException("The persisted registration challenge conflicts with its bootstrap secret.");
                 }
 
-                var child = order.EventDeploymentProvisioningOperationId is { } childId
+                var child = lockedOrder.EventDeploymentProvisioningOperationId is { } childId
                     ? await operationsByIdAsync(childId, transactionCancellationToken)
                     : null;
                 if (child is null
-                    && await FindDeploymentOperationAsync(context, transactionCancellationToken) is not null)
+                    && await FindDeploymentOperationAsync(
+                        lockedDeployment.Id,
+                        lockedRevision.Revision,
+                        transactionCancellationToken) is not null)
                 {
                     throw new InvalidOperationException(
                         "The approved deployment revision already belongs to another provisioning operation.");
@@ -531,32 +564,32 @@ public sealed partial class ProvisioningOperationProcessor
                 {
                     child = ProvisioningOperation.CreateInternalProvision(
                         uuidGenerator.New(),
-                        context.Deployment.Id,
-                        context.Deployment.DesiredStateVersion,
-                        context.Revision.Revision,
-                        context.Revision.SpecificationHash,
-                        context.Revision.PreviewHash,
-                        operation.CorrelationId ?? operation.Id.ToString("N"),
+                        lockedDeployment.Id,
+                        lockedDeployment.DesiredStateVersion,
+                        lockedRevision.Revision,
+                        lockedRevision.SpecificationHash,
+                        lockedRevision.PreviewHash,
+                        lockedOperation.CorrelationId ?? lockedOperation.Id.ToString("N"),
                         completedAt);
                     await AddOperationAsync(child, transactionCancellationToken);
                 }
 
-                EnsureChildDeploymentOperation(context, child);
-                order.RecordEventDeploymentProvisioningOperation(child.Id, completedAt);
-                order.WaitForProvider(completedAt);
-                order.AppendEvent(
+                EnsureChildDeploymentOperation(lockedDeployment, lockedRevision, child);
+                lockedOrder.RecordEventDeploymentProvisioningOperation(child.Id, completedAt);
+                lockedOrder.WaitForProvider(completedAt);
+                lockedOrder.AppendEvent(
                     uuidGenerator.New(),
                     ClientOnboardingOrderEventKind.WaitingForProvider,
                     "provisioning-operation-runner",
-                    operation.CorrelationId ?? operation.Id.ToString("N"),
-                    operation.Id,
+                    lockedOperation.CorrelationId ?? lockedOperation.Id.ToString("N"),
+                    lockedOperation.Id,
                     null,
                     completedAt);
                 await webhookPublications!.EnqueueAsync(
-                        order,
-                        order.Events[^1],
+                        lockedOrder,
+                        lockedOrder.Events[^1],
                         transactionCancellationToken);
-                operation.CompleteAttempt(
+                lockedOperation.CompleteAttempt(
                     attemptId,
                     leaseOwner,
                     true,
@@ -564,15 +597,15 @@ public sealed partial class ProvisioningOperationProcessor
                     null,
                     child.Id.ToString("D"),
                     completedAt);
-                operation.AdvanceStep(
+                lockedOperation.AdvanceStep(
                     leaseOwner,
                     ProvisioningOperationSteps.PrepareDedicatedRegistration,
                     ProvisioningOperationSteps.WaitForDedicatedProvisioning,
                     completedAt);
-                operation.ReleaseLease(leaseOwner, completedAt);
+                lockedOperation.ReleaseLease(leaseOwner, completedAt);
                 await AppendDedicatedAuditAsync(
-                    operation,
-                    order,
+                    lockedOperation,
+                    lockedOrder,
                     "client-onboarding.dedicated-provisioning-scheduled",
                     AuditOutcome.Succeeded,
                     child.Id.ToString("D"),
@@ -593,23 +626,25 @@ public sealed partial class ProvisioningOperationProcessor
         operationRepository.AddAsync(operation, cancellationToken);
 
     private Task<ProvisioningOperation?> FindDeploymentOperationAsync(
-        DedicatedOnboardingContext context,
+        Guid deploymentId,
+        long deploymentRevision,
         CancellationToken cancellationToken) =>
         operationRepository.GetByDeploymentRevisionAsync(
-            context.Deployment.Id,
-            context.Revision.Revision,
+            deploymentId,
+            deploymentRevision,
             cancellationToken);
 
     private static void EnsureChildDeploymentOperation(
-        DedicatedOnboardingContext context,
+        EventDeployment deployment,
+        EventDeploymentRevision revision,
         ProvisioningOperation child)
     {
         if (child.Kind != ProvisioningOperationKind.Provision
-            || child.DeploymentId != context.Deployment.Id
-            || child.ApprovedRevision != context.Revision.Revision
-            || child.DesiredStateVersion != context.Deployment.DesiredStateVersion
-            || !string.Equals(child.SpecificationHash, context.Revision.SpecificationHash, StringComparison.Ordinal)
-            || !string.Equals(child.DesiredStateHash, context.Revision.PreviewHash, StringComparison.Ordinal))
+            || child.DeploymentId != deployment.Id
+            || child.ApprovedRevision != revision.Revision
+            || child.DesiredStateVersion != deployment.DesiredStateVersion
+            || !string.Equals(child.SpecificationHash, revision.SpecificationHash, StringComparison.Ordinal)
+            || !string.Equals(child.DesiredStateHash, revision.PreviewHash, StringComparison.Ordinal))
         {
             throw new InvalidOperationException("The deployment operation conflicts with dedicated onboarding evidence.");
         }
@@ -662,28 +697,39 @@ public sealed partial class ProvisioningOperationProcessor
         }
 
         var completedAt = clock.UtcNow;
+        var operationId = operation.Id;
+        var partnerAccountId = order.PartnerAccountId;
+        var orderId = order.Id;
+        var completedChildId = child.Id;
         await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
+                var lockedOperation = await ReloadRequiredOperationAsync(
+                    operationId,
+                    transactionCancellationToken);
+                var lockedOrder = await ReloadRequiredOnboardingOrderAsync(
+                    partnerAccountId,
+                    orderId,
+                    transactionCancellationToken);
                 CompleteDedicatedStep(
-                    operation,
+                    lockedOperation,
                     leaseOwner,
                     ProvisioningOperationSteps.WaitForDedicatedProvisioning,
                     ProvisioningOperationSteps.WaitForDedicatedRegistration,
-                    child.Id.ToString("D"),
+                    completedChildId.ToString("D"),
                     completedAt);
-                order.WaitForEventRegistration(completedAt);
-                order.AppendEvent(
+                lockedOrder.WaitForEventRegistration(completedAt);
+                lockedOrder.AppendEvent(
                     uuidGenerator.New(),
                     ClientOnboardingOrderEventKind.WaitingForEventRegistration,
                     "provisioning-operation-runner",
-                    operation.CorrelationId ?? operation.Id.ToString("N"),
-                    operation.Id,
+                    lockedOperation.CorrelationId ?? lockedOperation.Id.ToString("N"),
+                    lockedOperation.Id,
                     null,
                     completedAt);
                 await webhookPublications!.EnqueueAsync(
-                        order,
-                        order.Events[^1],
+                        lockedOrder,
+                        lockedOrder.Events[^1],
                         transactionCancellationToken);
             },
             cancellationToken);
@@ -825,13 +871,18 @@ public sealed partial class ProvisioningOperationProcessor
         }
 
         var receivedAt = clock.UtcNow;
+        var operationId = operation.Id;
+        var managedInstanceId = context.Instance.Id;
         await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
+                var lockedOperation = await ReloadRequiredOperationAsync(
+                    operationId,
+                    transactionCancellationToken);
                 await instanceSnapshots!.AddAsync(
                     InstanceSnapshot.Create(
                         uuidGenerator.New(),
-                        context.Instance.Id,
+                        managedInstanceId,
                         status.HealthState,
                         InstanceCompatibilityState.Compatible,
                         status.EventVersion,
@@ -843,7 +894,7 @@ public sealed partial class ProvisioningOperationProcessor
                         receivedAt),
                     transactionCancellationToken);
                 CompleteDedicatedStep(
-                    operation,
+                    lockedOperation,
                     leaseOwner,
                     ProvisioningOperationSteps.VerifyDedicatedHealth,
                     ProvisioningOperationSteps.VerifyDedicatedPostflight,
@@ -946,8 +997,12 @@ public sealed partial class ProvisioningOperationProcessor
             return;
         }
 
+        var deploymentId = context.Deployment.Id;
+        var managedInstanceId = context.Instance.Id;
+        var expectedInfrastructureConnectionId = context.Connection.Id;
+        var expectedTargetServerUuid = context.Deployment.DesiredState.TargetServerUuid;
         var deploymentResources = await resources.ListByDeploymentAsync(
-            context.Deployment.Id,
+            deploymentId,
             cancellationToken);
         var expectedKinds = new[]
         {
@@ -970,43 +1025,12 @@ public sealed partial class ProvisioningOperationProcessor
             return;
         }
 
-        var expectedBindings = new List<DedicatedProviderBindingExpectation>
-        {
-            new(
-                context.Deployment.Id,
-                context.Instance!.Id,
-                context.Connection.Id,
-                ManagedInstanceProviderResourceKind.Server,
-                ManagedInstanceProviderResourceRole.Placement,
-                context.Deployment.DesiredState.TargetServerUuid,
-                ProviderResourceOwnership.PreExisting,
-                null)
-        };
-        foreach (var resource in deploymentResources)
-        {
-            var (kind, role) = resource.Kind switch
-            {
-                DeploymentProviderResourceKind.Project => (
-                    ManagedInstanceProviderResourceKind.Project,
-                    ManagedInstanceProviderResourceRole.Placement),
-                DeploymentProviderResourceKind.Environment => (
-                    ManagedInstanceProviderResourceKind.Environment,
-                    ManagedInstanceProviderResourceRole.Placement),
-                DeploymentProviderResourceKind.Service => (
-                    ManagedInstanceProviderResourceKind.Service,
-                    ManagedInstanceProviderResourceRole.Runtime),
-                _ => throw new InvalidOperationException("Unexpected dedicated provider resource kind.")
-            };
-            expectedBindings.Add(new(
-                context.Deployment.Id,
-                context.Instance.Id,
-                resource.InfrastructureConnectionId,
-                kind,
-                role,
-                resource.ExternalReference,
-                resource.Ownership,
-                resource.CreatedByOperationId));
-        }
+        var expectedBindings = BuildDedicatedProviderBindingExpectations(
+            deploymentId,
+            managedInstanceId,
+            expectedInfrastructureConnectionId,
+            expectedTargetServerUuid,
+            deploymentResources);
 
         var currentBindings = await managedInstanceBindings.ListByInstanceAsync(
             context.Instance.Id,
@@ -1032,12 +1056,67 @@ public sealed partial class ProvisioningOperationProcessor
         }
 
         var completedAt = clock.UtcNow;
+        var operationId = operation.Id;
+        var partnerAccountId = order.PartnerAccountId;
+        var orderId = order.Id;
         await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
-                if (currentBindings.Count == 0)
+                var lockedOperation = await ReloadRequiredOperationAsync(
+                    operationId,
+                    transactionCancellationToken);
+                var lockedOrder = await ReloadRequiredOnboardingOrderAsync(
+                    partnerAccountId,
+                    orderId,
+                    transactionCancellationToken);
+                var lockedInstance = await ReloadRequiredManagedInstanceAsync(
+                    managedInstanceId,
+                    transactionCancellationToken);
+                var lockedDeployment = await deployments.ReloadAsync(
+                    deploymentId,
+                    transactionCancellationToken);
+                if (lockedDeployment is null
+                    || lockedInstance.DeploymentId != lockedDeployment.Id
+                    || lockedDeployment.InfrastructureConnectionId != expectedInfrastructureConnectionId)
                 {
-                    foreach (var expected in expectedBindings)
+                    throw new InvalidOperationException(
+                        "The managed instance deployment evidence changed before completion.");
+                }
+
+                var attemptResources = await resources.ListByDeploymentAsync(
+                    deploymentId,
+                    transactionCancellationToken);
+                if (attemptResources.Count != expectedKinds.Length
+                    || expectedKinds.Any(
+                        kind => attemptResources.Count(resource => resource.Kind == kind) != 1))
+                {
+                    throw new InvalidOperationException(
+                        "The deployment provider resources changed before completion.");
+                }
+
+                var attemptExpectedBindings = BuildDedicatedProviderBindingExpectations(
+                    deploymentId,
+                    managedInstanceId,
+                    lockedDeployment.InfrastructureConnectionId,
+                    lockedDeployment.DesiredState.TargetServerUuid,
+                    attemptResources);
+                var lockedBindings = await managedInstanceBindings.ListByInstanceAsync(
+                    managedInstanceId,
+                    transactionCancellationToken);
+                if (lockedBindings.Count != 0
+                    && !HasExactDedicatedProviderBindings(
+                        lockedInstance,
+                        deploymentId,
+                        attemptExpectedBindings,
+                        lockedBindings))
+                {
+                    throw new InvalidOperationException(
+                        "The managed instance provider bindings changed before completion.");
+                }
+
+                if (lockedBindings.Count == 0)
+                {
+                    foreach (var expected in attemptExpectedBindings)
                     {
                         await managedInstanceBindings.AddAsync(
                             ManagedInstanceProviderResourceBinding.Create(
@@ -1055,53 +1134,53 @@ public sealed partial class ProvisioningOperationProcessor
                 }
 
                 var attemptId = uuidGenerator.New();
-                operation.StartAttempt(
+                lockedOperation.StartAttempt(
                     attemptId,
                     ProvisioningOperationSteps.VerifyDedicatedPostflight,
                     leaseOwner,
                     completedAt);
-                operation.CompleteAttempt(
+                lockedOperation.CompleteAttempt(
                     attemptId,
                     leaseOwner,
                     true,
                     null,
                     null,
-                    context.Instance.EventInstanceId!.Value.ToString("D"),
+                    lockedInstance.EventInstanceId!.Value.ToString("D"),
                     completedAt);
-                order.CompleteWithManagedInstance(context.Instance.Id, completedAt);
-                order.AppendEvent(
+                lockedOrder.CompleteWithManagedInstance(lockedInstance.Id, completedAt);
+                lockedOrder.AppendEvent(
                     uuidGenerator.New(),
                     ClientOnboardingOrderEventKind.Completed,
                     "provisioning-operation-runner",
-                    operation.CorrelationId ?? operation.Id.ToString("N"),
-                    operation.Id,
+                    lockedOperation.CorrelationId ?? lockedOperation.Id.ToString("N"),
+                    lockedOperation.Id,
                     null,
                     completedAt);
                 await webhookPublications!.EnqueueAsync(
-                        order,
-                        order.Events[^1],
+                        lockedOrder,
+                        lockedOrder.Events[^1],
                         transactionCancellationToken);
-                operation.MarkSucceeded(
+                lockedOperation.MarkSucceeded(
                     leaseOwner,
-                    operation.DesiredStateVersion,
-                    operation.DesiredStateHash!,
+                    lockedOperation.DesiredStateVersion,
+                    lockedOperation.DesiredStateHash!,
                     completedAt);
                 await AppendCommercialFactAsync(
-                    $"managed-event-instance:{context.Instance.Id:D}:dedicated-completed",
+                    $"managed-event-instance:{lockedInstance.Id:D}:dedicated-completed",
                     "managed-instance.dedicated-completed",
-                    order.PartnerAccountId,
-                    order.CustomerAccountId,
-                    context.Instance.Id,
-                    context.Deployment.Id,
-                    operation.CorrelationId ?? operation.Id.ToString("N"),
+                    lockedOrder.PartnerAccountId,
+                    lockedOrder.CustomerAccountId,
+                    lockedInstance.Id,
+                    deploymentId,
+                    lockedOperation.CorrelationId ?? lockedOperation.Id.ToString("N"),
                     completedAt,
                     transactionCancellationToken);
                 await AppendDedicatedAuditAsync(
-                    operation,
-                    order,
+                    lockedOperation,
+                    lockedOrder,
                     "client-onboarding.dedicated-completed",
                     AuditOutcome.Succeeded,
-                    context.Instance.Id.ToString("D"),
+                    lockedInstance.Id.ToString("D"),
                     completedAt,
                     transactionCancellationToken);
             },
@@ -1120,6 +1199,55 @@ public sealed partial class ProvisioningOperationProcessor
             && currentBindings.Count(expected.Matches) == 1)
         && currentBindings.All(current =>
             expectedBindings.Count(expected => expected.Matches(current)) == 1);
+
+    private static IReadOnlyList<DedicatedProviderBindingExpectation>
+        BuildDedicatedProviderBindingExpectations(
+            Guid deploymentId,
+            Guid managedInstanceId,
+            Guid infrastructureConnectionId,
+            string targetServerUuid,
+            IReadOnlyList<DeploymentProviderResource> deploymentResources)
+    {
+        var expectations = new List<DedicatedProviderBindingExpectation>
+        {
+            new(
+                deploymentId,
+                managedInstanceId,
+                infrastructureConnectionId,
+                ManagedInstanceProviderResourceKind.Server,
+                ManagedInstanceProviderResourceRole.Placement,
+                targetServerUuid,
+                ProviderResourceOwnership.PreExisting,
+                null)
+        };
+        foreach (var resource in deploymentResources)
+        {
+            var (kind, role) = resource.Kind switch
+            {
+                DeploymentProviderResourceKind.Project => (
+                    ManagedInstanceProviderResourceKind.Project,
+                    ManagedInstanceProviderResourceRole.Placement),
+                DeploymentProviderResourceKind.Environment => (
+                    ManagedInstanceProviderResourceKind.Environment,
+                    ManagedInstanceProviderResourceRole.Placement),
+                DeploymentProviderResourceKind.Service => (
+                    ManagedInstanceProviderResourceKind.Service,
+                    ManagedInstanceProviderResourceRole.Runtime),
+                _ => throw new InvalidOperationException("Unexpected dedicated provider resource kind.")
+            };
+            expectations.Add(new(
+                deploymentId,
+                managedInstanceId,
+                resource.InfrastructureConnectionId,
+                kind,
+                role,
+                resource.ExternalReference,
+                resource.Ownership,
+                resource.CreatedByOperationId));
+        }
+
+        return expectations;
+    }
 
     private sealed record DedicatedProviderBindingExpectation(
         Guid DeploymentId,
@@ -1192,17 +1320,20 @@ public sealed partial class ProvisioningOperationProcessor
         CancellationToken cancellationToken)
     {
         var completedAt = clock.UtcNow;
+        var operationId = operation.Id;
         await unitOfWork.ExecuteInTransactionAsync(
-            _ =>
+            async transactionCancellationToken =>
             {
+                var lockedOperation = await ReloadRequiredOperationAsync(
+                    operationId,
+                    transactionCancellationToken);
                 CompleteDedicatedStep(
-                    operation,
+                    lockedOperation,
                     leaseOwner,
                     completedStep,
                     nextStep,
                     externalReference,
                     completedAt);
-                return Task.CompletedTask;
             },
             cancellationToken);
     }
@@ -1235,14 +1366,17 @@ public sealed partial class ProvisioningOperationProcessor
         CancellationToken cancellationToken)
     {
         var deferredAt = clock.UtcNow;
+        var operationId = operation.Id;
         await unitOfWork.ExecuteInTransactionAsync(
-            _ =>
+            async transactionCancellationToken =>
             {
-                operation.DeferWithoutAttempt(
+                var lockedOperation = await ReloadRequiredOperationAsync(
+                    operationId,
+                    transactionCancellationToken);
+                lockedOperation.DeferWithoutAttempt(
                     leaseOwner,
                     deferredAt.Add(DedicatedPollDelay),
                     deferredAt);
-                return Task.CompletedTask;
             },
             cancellationToken);
     }
@@ -1256,10 +1390,21 @@ public sealed partial class ProvisioningOperationProcessor
         CancellationToken cancellationToken)
     {
         var failedAt = clock.UtcNow;
-        await unitOfWork.ExecuteInTransactionAsync(
+        var operationId = operation.Id;
+        var partnerAccountId = order.PartnerAccountId;
+        var orderId = order.Id;
+        var registrationChallengeId = order.RegistrationChallengeId;
+        operation = await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
-                operation.CompleteAttempt(
+                var lockedOperation = await ReloadRequiredOperationAsync(
+                    operationId,
+                    transactionCancellationToken);
+                var lockedOrder = await ReloadRequiredOnboardingOrderAsync(
+                    partnerAccountId,
+                    orderId,
+                    transactionCancellationToken);
+                lockedOperation.CompleteAttempt(
                     attemptId,
                     leaseOwner,
                     false,
@@ -1268,28 +1413,31 @@ public sealed partial class ProvisioningOperationProcessor
                     null,
                     failedAt);
                 if (error.Category == ApplicationErrorCategory.Dependency
-                    && operation.Attempts.Count < ProvisioningOperation.MaximumAttempts)
+                    && lockedOperation.Attempts.Count < ProvisioningOperation.MaximumAttempts)
                 {
-                    operation.ScheduleRetry(
+                    lockedOperation.ScheduleRetry(
                         leaseOwner,
                         failedAt.Add(DedicatedPollDelay),
                         failedAt);
-                    return;
+                    return lockedOperation;
                 }
 
                 await MarkDedicatedFailedAsync(
-                    operation,
-                    order,
+                    lockedOperation,
+                    lockedOrder,
                     leaseOwner,
                     error,
                     failedAt,
                     transactionCancellationToken,
                     markDrifted: false);
+                return lockedOperation;
             },
             cancellationToken);
         if (operation.Status == ProvisioningOperationStatus.Failed)
         {
-            await TryCleanupTerminalRegistrationSecretAsync(order, cancellationToken);
+            await TryCleanupTerminalRegistrationSecretAsync(
+                registrationChallengeId,
+                cancellationToken);
         }
     }
 
@@ -1302,18 +1450,35 @@ public sealed partial class ProvisioningOperationProcessor
         bool markDrifted = false)
     {
         var failedAt = clock.UtcNow;
+        var operationId = operation.Id;
+        var partnerAccountId = order?.PartnerAccountId;
+        var orderId = order?.Id;
+        var registrationChallengeId = order?.RegistrationChallengeId;
         await unitOfWork.ExecuteInTransactionAsync(
-            transactionCancellationToken =>
-                MarkDedicatedFailedAsync(
-                    operation,
-                    order,
+            async transactionCancellationToken =>
+            {
+                var lockedOperation = await ReloadRequiredOperationAsync(
+                    operationId,
+                    transactionCancellationToken);
+                var lockedOrder = partnerAccountId is { } partnerId && orderId is { } id
+                    ? await ReloadRequiredOnboardingOrderAsync(
+                        partnerId,
+                        id,
+                        transactionCancellationToken)
+                    : null;
+                await MarkDedicatedFailedAsync(
+                    lockedOperation,
+                    lockedOrder,
                     leaseOwner,
                     error,
                     failedAt,
                     transactionCancellationToken,
-                    markDrifted),
+                    markDrifted);
+            },
             cancellationToken);
-        await TryCleanupTerminalRegistrationSecretAsync(order, cancellationToken);
+        await TryCleanupTerminalRegistrationSecretAsync(
+            registrationChallengeId,
+            cancellationToken);
     }
 
     private async Task MarkDedicatedFailedAsync(
@@ -1384,10 +1549,21 @@ public sealed partial class ProvisioningOperationProcessor
         CancellationToken cancellationToken)
     {
         var cancelledAt = clock.UtcNow;
+        var operationId = operation.Id;
+        var partnerAccountId = order.PartnerAccountId;
+        var orderId = order.Id;
+        var registrationChallengeId = order.RegistrationChallengeId;
         await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
-                if (order.EventDeploymentProvisioningOperationId is { } childId)
+                var lockedOperation = await ReloadRequiredOperationAsync(
+                    operationId,
+                    transactionCancellationToken);
+                var lockedOrder = await ReloadRequiredOnboardingOrderAsync(
+                    partnerAccountId,
+                    orderId,
+                    transactionCancellationToken);
+                if (lockedOrder.EventDeploymentProvisioningOperationId is { } childId)
                 {
                     var child = await operationRepository.GetByIdAsync(childId, transactionCancellationToken);
                     if (child is not null && child.Status is ProvisioningOperationStatus.Pending or ProvisioningOperationStatus.Running)
@@ -1396,33 +1572,33 @@ public sealed partial class ProvisioningOperationProcessor
                     }
                 }
 
-                if (order.RegistrationChallengeId is { } registrationChallengeId)
+                if (lockedOrder.RegistrationChallengeId is { } lockedChallengeId)
                 {
                     var challenge = await registrationChallenges!.GetByIdAsync(
-                        registrationChallengeId,
+                        lockedChallengeId,
                         transactionCancellationToken);
                     challenge?.RequestBootstrapSecretCleanup(
                         RegistrationChallengeCleanupReason.ParentTerminated,
                         cancelledAt);
                 }
 
-                operation.AcknowledgeCancellation(leaseOwner, cancelledAt);
-                order.Cancel(cancelledAt);
-                order.AppendEvent(
+                lockedOperation.AcknowledgeCancellation(leaseOwner, cancelledAt);
+                lockedOrder.Cancel(cancelledAt);
+                lockedOrder.AppendEvent(
                     uuidGenerator.New(),
                     ClientOnboardingOrderEventKind.Cancelled,
                     "provisioning-operation-runner",
-                    operation.CorrelationId ?? operation.Id.ToString("N"),
-                    operation.Id,
+                    lockedOperation.CorrelationId ?? lockedOperation.Id.ToString("N"),
+                    lockedOperation.Id,
                     null,
                     cancelledAt);
                 await webhookPublications!.EnqueueAsync(
-                        order,
-                        order.Events[^1],
+                        lockedOrder,
+                        lockedOrder.Events[^1],
                         transactionCancellationToken);
                 await AppendDedicatedAuditAsync(
-                    operation,
-                    order,
+                    lockedOperation,
+                    lockedOrder,
                     "client-onboarding.dedicated-cancelled",
                     AuditOutcome.Succeeded,
                     null,
@@ -1430,21 +1606,22 @@ public sealed partial class ProvisioningOperationProcessor
                     transactionCancellationToken);
             },
             cancellationToken);
-        await TryCleanupTerminalRegistrationSecretAsync(order, cancellationToken);
+        await TryCleanupTerminalRegistrationSecretAsync(
+            registrationChallengeId,
+            cancellationToken);
     }
 
     private async Task TryCleanupTerminalRegistrationSecretAsync(
-        ClientOnboardingOrder? order,
+        Guid? challengeId,
         CancellationToken cancellationToken)
     {
-        if (order?.RegistrationChallengeId is not { } challengeId
-            || registrationChallengeCleanup is null)
+        if (challengeId is null || registrationChallengeCleanup is null)
         {
             return;
         }
 
         await registrationChallengeCleanup.TryCleanupAsync(
-            challengeId,
+            challengeId.Value,
             RegistrationChallengeCleanupReason.ParentTerminated,
             cancellationToken);
     }

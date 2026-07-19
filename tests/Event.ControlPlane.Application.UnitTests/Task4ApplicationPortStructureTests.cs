@@ -65,7 +65,8 @@ public sealed class Task4ApplicationPortStructureTests
         typeof(IDeploymentBootstrapSecretStore),
         typeof(IConnectorCredentialStore),
         typeof(IMachineCredentialStore),
-        typeof(IRegistrationBootstrapSecretStore)
+        typeof(IRegistrationBootstrapSecretStore),
+        typeof(ICredentialFileIntentRepository)
     ];
 
     [Test]
@@ -91,8 +92,8 @@ public sealed class Task4ApplicationPortStructureTests
             .Where(descriptor => ExpectedPorts.Contains(descriptor.ServiceType))
             .ToArray();
 
-        await Assert.That(ExpectedPorts).Count().IsEqualTo(43);
-        await Assert.That(ExpectedPorts.Distinct()).Count().IsEqualTo(43);
+        await Assert.That(ExpectedPorts).Count().IsEqualTo(44);
+        await Assert.That(ExpectedPorts.Distinct()).Count().IsEqualTo(44);
         await Assert.That(ExpectedPorts.All(type => type is { IsInterface: true, IsPublic: true })).IsTrue();
         await Assert.That(actualPorts).IsEquivalentTo(ExpectedPorts);
         await Assert.That(applicationAdapters).IsEmpty();

@@ -39,6 +39,22 @@ internal sealed class RegistrationChallengeRepository(ControlPlaneDbContext dbCo
             entity => entity.Id == id,
             cancellationToken);
 
+    public async Task<RegistrationChallenge?> ReloadAsync(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        var tracked = dbContext.RegistrationChallenges.Local.SingleOrDefault(entity => entity.Id == id);
+        if (tracked is null)
+        {
+            return await dbContext.RegistrationChallenges.SingleOrDefaultAsync(
+                entity => entity.Id == id,
+                cancellationToken);
+        }
+
+        await dbContext.Entry(tracked).ReloadAsync(cancellationToken);
+        return tracked;
+    }
+
     public async Task<IReadOnlyList<RegistrationChallenge>> ListCleanupDueAsync(
         DateTimeOffset dueAt,
         int maximumCount,

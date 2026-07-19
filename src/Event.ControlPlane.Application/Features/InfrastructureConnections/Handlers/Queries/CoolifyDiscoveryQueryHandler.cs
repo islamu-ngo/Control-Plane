@@ -131,7 +131,7 @@ public sealed class CoolifyDiscoveryQueryHandler(
             requiredCapability);
 
     private static ConnectorCredentialReference Credential(InfrastructureConnection connection) =>
-        new(connection.CredentialReference);
+        new(connection.RequireCredentialReference());
 
     private static Task ValidateIdAsync<TRequest>(
         TRequest request,

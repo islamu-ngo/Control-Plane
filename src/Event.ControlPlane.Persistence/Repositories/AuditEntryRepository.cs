@@ -28,8 +28,19 @@ internal sealed class AuditEntryRepository(ControlPlaneDbContext dbContext) :
     {
         var partner = await dbContext.PartnerAccounts.SingleOrDefaultAsync(
             entity => entity.Status == AccountStatus.Active,
-            cancellationToken)
-            ?? throw new InvalidOperationException("Audit evidence requires one active partner account.");
+            cancellationToken);
+        if (partner is null)
+        {
+            if (await dbContext.PartnerAccounts.AnyAsync(cancellationToken)
+                || !IsPrePartnerCredentialAudit(auditEntry))
+            {
+                throw new InvalidOperationException("Audit evidence requires one active partner account.");
+            }
+
+            await AddAsync(auditEntry, cancellationToken);
+            return;
+        }
+
         var attribution = await ResolveAuditAttributionAsync(
             auditEntry,
             partner.Id,
@@ -37,6 +48,12 @@ internal sealed class AuditEntryRepository(ControlPlaneDbContext dbContext) :
         auditEntry.Attribute(partner.Id, attribution.CustomerAccountId, attribution.DeploymentId);
         await AddAsync(auditEntry, cancellationToken);
     }
+
+    private static bool IsPrePartnerCredentialAudit(AuditEntry entry) =>
+        entry.ActorKind == AuditActorKind.Service
+        && string.Equals(entry.ActorId, "credential-file-cleanup-worker", StringComparison.Ordinal)
+        && string.Equals(entry.ResourceType, "credential-file-intent", StringComparison.Ordinal)
+        && entry.Action is "credential-file.deleted" or "credential-file.cleanup-failed";
 
     private async Task<AuditAttribution> ResolveAuditAttributionAsync(
         AuditEntry auditEntry,

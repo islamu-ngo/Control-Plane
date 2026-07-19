@@ -12,6 +12,19 @@ namespace Event.ControlPlane.Persistence.Repositories;
 internal sealed class EventDeploymentRepository(ControlPlaneDbContext dbContext) :
     IEventDeploymentRepository
 {
+    public async Task AcquireMutationLockAsync(Guid id, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException(
+                "Deployment mutation locks require an active database transaction.");
+        }
+
+        await dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({id.ToString("D")}, {0x4445504C4F594D54L}))",
+            cancellationToken);
+    }
+
     Task<EventDeployment?> IEventDeploymentRepository.GetByIdAsync(Guid id, CancellationToken cancellationToken) =>
         dbContext.EventDeployments.SingleOrDefaultAsync(entity => entity.Id == id, cancellationToken);
 
@@ -28,6 +41,12 @@ internal sealed class EventDeploymentRepository(ControlPlaneDbContext dbContext)
         }
 
         await dbContext.Entry(tracked).ReloadAsync(cancellationToken);
+        await dbContext.Entry(tracked.DesiredState).ReloadAsync(cancellationToken);
+        await dbContext.Entry(tracked.DesiredState.Domains).ReloadAsync(cancellationToken);
+        await dbContext.Entry(tracked.DesiredState.Identity).ReloadAsync(cancellationToken);
+        await dbContext.Entry(tracked.DesiredState.Storage).ReloadAsync(cancellationToken);
+        await dbContext.Entry(tracked.DesiredState.Email).ReloadAsync(cancellationToken);
+        await dbContext.Entry(tracked.DesiredState.Secrets).ReloadAsync(cancellationToken);
         return tracked;
     }
 

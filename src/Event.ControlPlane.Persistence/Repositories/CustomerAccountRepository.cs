@@ -61,9 +61,14 @@ internal sealed class CustomerAccountRepository(ControlPlaneDbContext dbContext)
         CustomerAccount customerAccount,
         CancellationToken cancellationToken)
     {
+        await dbContext.CustomerAccounts.AddAsync(customerAccount, cancellationToken);
+        if (dbContext.Database.CurrentTransaction is not null)
+        {
+            return true;
+        }
+
         try
         {
-            await dbContext.CustomerAccounts.AddAsync(customerAccount, cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
             return true;
         }

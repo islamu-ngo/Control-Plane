@@ -15,7 +15,9 @@ using MediatR;
 namespace Event.ControlPlane.Application.Features.Deployments;
 public sealed class EventDeploymentRevisionCommandHandler(
     ActivePartnerDeploymentAccess access,
+    IEventDeploymentRepository deployments,
     IEventDeploymentRevisionRepository revisions,
+    IInfrastructureConnectionRepository infrastructureConnections,
     DeploymentSpecificationCanonicalizer canonicalizer,
     IUnitOfWork unitOfWork,
     IClock clock,
@@ -40,96 +42,114 @@ public sealed class EventDeploymentRevisionCommandHandler(
             return RevisionFailed(context.Error!);
         }
 
-        var revision = await revisions.GetAsync(
-            request.DeploymentId,
-            request.Revision,
-            cancellationToken);
-        var latest = await revisions.GetLatestAsync(request.DeploymentId, cancellationToken);
-        if (revision is null || latest?.Id != revision.Id)
-        {
-            return RevisionFailed(new ApplicationError(
-                "deployment_revision_not_current",
-                ApplicationErrorCategory.Conflict,
-                "Only the current deployment preview revision can be approved."));
-        }
+        var auditEntryId = uuidGenerator.New();
+        var approvedAt = clock.UtcNow;
+        return await unitOfWork.ExecuteInTransactionAsync(
+            async transactionCancellationToken =>
+            {
+                await deployments.AcquireMutationLockAsync(
+                    request.DeploymentId,
+                    transactionCancellationToken);
+                var deployment = await deployments.ReloadAsync(
+                    request.DeploymentId,
+                    transactionCancellationToken);
+                var revision = await revisions.ReloadAsync(
+                    request.DeploymentId,
+                    request.Revision,
+                    transactionCancellationToken);
+                var latest = await revisions.GetLatestAsync(
+                    request.DeploymentId,
+                    transactionCancellationToken);
+                if (deployment is null || revision is null || latest?.Id != revision.Id)
+                {
+                    return RevisionFailed(new ApplicationError(
+                        "deployment_revision_not_current",
+                        ApplicationErrorCategory.Conflict,
+                        "Only the current deployment preview revision can be approved."));
+                }
 
-        var (_, currentSpecificationHash) = canonicalizer.CanonicalizeSpecification(
-            context.Value!.Deployment.DesiredState);
-        if (!string.Equals(currentSpecificationHash, request.SpecificationHash, StringComparison.Ordinal))
-        {
-            return RevisionFailed(new ApplicationError(
-                "deployment_specification_changed",
-                ApplicationErrorCategory.Conflict,
-                "The deployment specification changed after this preview."));
-        }
+                var (_, currentSpecificationHash) = canonicalizer.CanonicalizeSpecification(
+                    deployment.DesiredState);
+                if (!string.Equals(
+                        currentSpecificationHash,
+                        request.SpecificationHash,
+                        StringComparison.Ordinal))
+                {
+                    return RevisionFailed(new ApplicationError(
+                        "deployment_specification_changed",
+                        ApplicationErrorCategory.Conflict,
+                        "The deployment specification changed after this preview."));
+                }
 
-        if (revision.Status == EventDeploymentRevisionStatus.Approved)
-        {
-            return string.Equals(revision.SpecificationHash, request.SpecificationHash, StringComparison.Ordinal)
-                && string.Equals(revision.PreviewHash, request.PreviewHash, StringComparison.Ordinal)
-                ? CommandResult<EventDeploymentRevisionView>.Succeeded(
-                    DeploymentRevisionView.From(
-                        revision,
-                        canonicalizer.ReadPreview(revision.PreviewJson),
-                        ActivePartnerDeploymentAccess.CanProvision(
-                            context.Value.Connection,
-                            context.Value.Deployment.DesiredState)))
-                : RevisionFailed(new ApplicationError(
-                    "deployment_preview_hash_mismatch",
-                    ApplicationErrorCategory.Conflict,
-                    "The approval hashes do not match the deployment preview."));
-        }
+                var connection = await infrastructureConnections.ReloadAsync(
+                    deployment.InfrastructureConnectionId,
+                    transactionCancellationToken);
+                if (connection is null)
+                {
+                    return RevisionFailed(new ApplicationError(
+                        "deployment_not_found",
+                        ApplicationErrorCategory.NotFound,
+                        "The Event deployment was not found."));
+                }
 
-        try
-        {
-            await unitOfWork.ExecuteInTransactionAsync(
-                transactionCancellationToken =>
+                if (revision.Status == EventDeploymentRevisionStatus.Approved)
+                {
+                    return string.Equals(
+                            revision.SpecificationHash,
+                            request.SpecificationHash,
+                            StringComparison.Ordinal)
+                        && string.Equals(
+                            revision.PreviewHash,
+                            request.PreviewHash,
+                            StringComparison.Ordinal)
+                        ? Succeeded(revision, deployment, connection)
+                        : RevisionFailed(new ApplicationError(
+                            "deployment_preview_hash_mismatch",
+                            ApplicationErrorCategory.Conflict,
+                            "The approval hashes do not match the deployment preview."));
+                }
+
+                try
                 {
                     revision.Approve(
                         request.SpecificationHash,
                         request.PreviewHash,
-                        clock.UtcNow);
-                    return auditWriter.AppendAsync(
-                        AuditEntry.Create(
-                            uuidGenerator.New(),
-                            AuditActorKind.HumanOperator,
-                            currentActor.Subject!,
-                            "event-deployment.preview-approved",
-                            "event-deployment",
-                            request.DeploymentId.ToString("D"),
-                            AuditOutcome.Succeeded,
-                            requestContext.CorrelationId,
-                            new Dictionary<string, string>(StringComparer.Ordinal)
-                            {
-                                ["revision"] = revision.Revision.ToString(
-                                    System.Globalization.CultureInfo.InvariantCulture),
-                                ["specificationHash"] = revision.SpecificationHash,
-                                ["previewHash"] = revision.PreviewHash
-                            },
-                            clock.UtcNow),
-                        transactionCancellationToken);
-                },
-                cancellationToken);
-        }
-        catch (InvalidOperationException)
-        {
-            return RevisionFailed(new ApplicationError(
-                revision.HasBlockedSteps
-                    ? "deployment_preview_blocked"
-                    : "deployment_preview_hash_mismatch",
-                ApplicationErrorCategory.Conflict,
-                revision.HasBlockedSteps
-                    ? "Resolve every blocked preview step before approval."
-                    : "The approval hashes do not match the deployment preview."));
-        }
+                        approvedAt);
+                }
+                catch (InvalidOperationException)
+                {
+                    return RevisionFailed(new ApplicationError(
+                        revision.HasBlockedSteps
+                            ? "deployment_preview_blocked"
+                            : "deployment_preview_hash_mismatch",
+                        ApplicationErrorCategory.Conflict,
+                        revision.HasBlockedSteps
+                            ? "Resolve every blocked preview step before approval."
+                            : "The approval hashes do not match the deployment preview."));
+                }
 
-        return CommandResult<EventDeploymentRevisionView>.Succeeded(
-            DeploymentRevisionView.From(
-                revision,
-                canonicalizer.ReadPreview(revision.PreviewJson),
-                ActivePartnerDeploymentAccess.CanProvision(
-                    context.Value.Connection,
-                    context.Value.Deployment.DesiredState)));
+                await auditWriter.AppendAsync(
+                    AuditEntry.Create(
+                        auditEntryId,
+                        AuditActorKind.HumanOperator,
+                        currentActor.Subject!,
+                        "event-deployment.preview-approved",
+                        "event-deployment",
+                        request.DeploymentId.ToString("D"),
+                        AuditOutcome.Succeeded,
+                        requestContext.CorrelationId,
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["revision"] = revision.Revision.ToString(
+                                System.Globalization.CultureInfo.InvariantCulture),
+                            ["specificationHash"] = revision.SpecificationHash,
+                            ["previewHash"] = revision.PreviewHash
+                        },
+                        approvedAt),
+                    transactionCancellationToken);
+                return Succeeded(revision, deployment, connection);
+            },
+            cancellationToken);
     }
 
     public async Task<CommandResult<EventDeploymentView>> Handle(
@@ -205,4 +225,14 @@ public sealed class EventDeploymentRevisionCommandHandler(
 
     private static CommandResult<EventDeploymentRevisionView> RevisionFailed(ApplicationError error) =>
         CommandResult<EventDeploymentRevisionView>.Failed(error);
+
+    private CommandResult<EventDeploymentRevisionView> Succeeded(
+        EventDeploymentRevision revision,
+        EventDeployment deployment,
+        InfrastructureConnection connection) =>
+        CommandResult<EventDeploymentRevisionView>.Succeeded(
+            DeploymentRevisionView.From(
+                revision,
+                canonicalizer.ReadPreview(revision.PreviewJson),
+                ActivePartnerDeploymentAccess.CanProvision(connection, deployment.DesiredState)));
 }

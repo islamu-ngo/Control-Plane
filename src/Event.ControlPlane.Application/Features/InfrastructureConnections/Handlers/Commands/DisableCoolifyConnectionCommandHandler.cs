@@ -12,6 +12,7 @@ namespace Event.ControlPlane.Application.Features.InfrastructureConnections;
 
 public sealed class DisableCoolifyConnectionCommandHandler(
     ActivePartnerConnectionAccess access,
+    IInfrastructureConnectionRepository connections,
     IUnitOfWork unitOfWork,
     IClock clock)
     : IRequestHandler<DisableCoolifyConnectionCommand, CommandResult<InfrastructureConnectionView>>
@@ -41,10 +42,11 @@ public sealed class DisableCoolifyConnectionCommandHandler(
         if (connection.Status == InfrastructureConnectionStatus.Enabled)
         {
             await unitOfWork.ExecuteInTransactionAsync(
-                transactionCancellationToken =>
+                async transactionCancellationToken =>
                 {
+                    connection = await connections.ReloadAsync(connection.Id, transactionCancellationToken)
+                        ?? throw new InvalidOperationException("The Coolify connection could not be reloaded.");
                     connection.SetEnabled(false, clock.UtcNow);
-                    return Task.CompletedTask;
                 },
                 cancellationToken);
         }

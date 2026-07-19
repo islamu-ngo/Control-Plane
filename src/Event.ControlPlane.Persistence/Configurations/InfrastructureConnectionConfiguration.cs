@@ -20,7 +20,7 @@ public sealed class InfrastructureConnectionConfiguration : IEntityTypeConfigura
             .HasMaxLength(2_048)
             .IsRequired();
         builder.Property(entity => entity.TeamReference).HasMaxLength(200).IsRequired();
-        builder.Property(entity => entity.CredentialReference).HasMaxLength(500).IsRequired();
+        builder.Property(entity => entity.CredentialReference).HasMaxLength(500);
         builder.Property(entity => entity.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
         builder.Property(entity => entity.LastSuccessfulValidationAt);
         builder.Property(entity => entity.LastValidationErrorCode).HasMaxLength(100);

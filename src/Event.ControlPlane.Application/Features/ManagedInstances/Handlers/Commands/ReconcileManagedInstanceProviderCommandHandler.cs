@@ -22,6 +22,7 @@ namespace Event.ControlPlane.Application.Features.ManagedInstances;
 public sealed class ReconcileManagedInstanceProviderCommandHandler(
     ActivePartnerManagedInstanceAccess instanceAccess,
     ActivePartnerDeploymentAccess deploymentAccess,
+    IEventDeploymentRepository deployments,
     IEventDeploymentRevisionRepository revisions,
     IDeploymentProviderResourceRepository deploymentResources,
     IManagedInstanceProviderResourceBindingRepository instanceBindings,
@@ -174,7 +175,7 @@ public sealed class ReconcileManagedInstanceProviderCommandHandler(
             expected.Service.ExternalReference,
             definition,
             expectedEnvironment,
-            new ConnectorCredentialReference(connection.CredentialReference),
+            new ConnectorCredentialReference(connection.RequireCredentialReference()),
             cancellationToken);
         if (!observation.IsSuccess)
         {
@@ -197,30 +198,82 @@ public sealed class ReconcileManagedInstanceProviderCommandHandler(
             observation.Value!.ObservedStateHash,
             expected.Service.Ownership.ToString(),
             string.Join('\n', observation.Value.DriftCodes.Order()));
-        var candidate = ProviderReconciliationSnapshot.Create(
-            uuidGenerator.New(),
-            instanceContext.Value.Partner.Id,
-            instanceContext.Value.Customer.Id,
-            instance.Id,
-            deployment.Id,
-            connection.Id,
-            revision.Revision,
-            revision.SpecificationHash,
-            revision.PreviewHash,
-            desiredStateHash,
-            observation.Value.ObservedStateHash,
-            materialHash,
-            observation.Value.DriftCodes,
-            expected.Service.Ownership,
-            observedAt);
-        var persisted = await unitOfWork.ExecuteInTransactionAsync(
+        var candidateId = uuidGenerator.New();
+        var partnerId = instanceContext.Value.Partner.Id;
+        var customerId = instanceContext.Value.Customer.Id;
+        var instanceId = instance.Id;
+        var connectionId = connection.Id;
+        var revisionNumber = revision.Revision;
+        var revisionSpecificationHash = revision.SpecificationHash;
+        var revisionPreviewHash = revision.PreviewHash;
+        var observedStateHash = observation.Value.ObservedStateHash;
+        var driftCodes = observation.Value.DriftCodes.ToArray();
+        var serviceOwnership = expected.Service.Ownership;
+        var auditEntryId = uuidGenerator.New();
+        var persistedResult = await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
-                await snapshots.AcquireMutationLockAsync(
-                    instance.Id,
+                await deployments.AcquireMutationLockAsync(
+                    deploymentId,
                     transactionCancellationToken);
+                await snapshots.AcquireMutationLockAsync(
+                    instanceId,
+                    transactionCancellationToken);
+                var lockedDeployment = await deployments.ReloadAsync(
+                    deploymentId,
+                    transactionCancellationToken);
+                var lockedRevision = await revisions.GetLatestAsync(
+                    deploymentId,
+                    transactionCancellationToken);
+                if (lockedDeployment is null
+                    || lockedRevision is null
+                    || lockedDeployment.InfrastructureConnectionId != connectionId)
+                {
+                    return CommandResult<ProviderReconciliationSnapshot>.Failed(Conflict(
+                        "provider_reconciliation_desired_state_mismatch",
+                        "The deployment desired state changed during provider observation."));
+                }
+
+                var (_, lockedSpecificationHash) = canonicalizer.CanonicalizeSpecification(
+                    lockedDeployment.DesiredState);
+                if (lockedRevision.Revision != revisionNumber
+                    || lockedRevision.Revision != lockedDeployment.DesiredStateVersion
+                    || !string.Equals(
+                        lockedRevision.SpecificationHash,
+                        revisionSpecificationHash,
+                        StringComparison.Ordinal)
+                    || !string.Equals(
+                        lockedRevision.PreviewHash,
+                        revisionPreviewHash,
+                        StringComparison.Ordinal)
+                    || !string.Equals(
+                        lockedSpecificationHash,
+                        revisionSpecificationHash,
+                        StringComparison.Ordinal))
+                {
+                    return CommandResult<ProviderReconciliationSnapshot>.Failed(Conflict(
+                        "provider_reconciliation_desired_state_mismatch",
+                        "The deployment desired state changed during provider observation."));
+                }
+
+                var candidate = ProviderReconciliationSnapshot.Create(
+                    candidateId,
+                    partnerId,
+                    customerId,
+                    instanceId,
+                    deploymentId,
+                    connectionId,
+                    revisionNumber,
+                    revisionSpecificationHash,
+                    revisionPreviewHash,
+                    desiredStateHash,
+                    observedStateHash,
+                    materialHash,
+                    driftCodes,
+                    serviceOwnership,
+                    observedAt);
                 var existing = await snapshots.GetInObservationBucketAsync(
-                    instance.Id,
+                    instanceId,
                     candidate.MaterialHash,
                     candidate.ObservationBucket,
                     transactionCancellationToken);
@@ -230,7 +283,7 @@ public sealed class ReconcileManagedInstanceProviderCommandHandler(
                     snapshot = await snapshots.TryAddAsync(candidate, transactionCancellationToken)
                         ? candidate
                         : await snapshots.GetInObservationBucketAsync(
-                            instance.Id,
+                            instanceId,
                             candidate.MaterialHash,
                             candidate.ObservationBucket,
                             transactionCancellationToken)
@@ -239,33 +292,44 @@ public sealed class ReconcileManagedInstanceProviderCommandHandler(
                 }
 
                 await snapshots.PruneAsync(
-                    instance.Id,
+                    instanceId,
                     MaximumStoredSnapshots,
                     transactionCancellationToken);
                 await incidentReconciler.ReconcileProviderObservationAsync(
-                    instance.Id,
+                    instanceId,
                     snapshot!.IsDrifted,
                     !snapshot.IsIndeterminate,
                     observedAt,
                     transactionCancellationToken);
                 await auditWriter.AppendAsync(
                     CreateAudit(
+                        auditEntryId,
                         "managed-event-instance.provider-reconciled",
-                        instance.Id,
+                        instanceId,
                         AuditOutcome.Succeeded,
                         observedAt,
                         new Dictionary<string, string>(StringComparer.Ordinal)
                         {
                             ["snapshotId"] = snapshot.Id.ToString("D"),
-                            ["snapshotReused"] = (snapshot.Id != candidate.Id).ToString(),
+                            ["snapshotReused"] = (snapshot.Id != candidateId).ToString(),
                             ["drifted"] = snapshot.IsDrifted.ToString(),
                             ["indeterminate"] = snapshot.IsIndeterminate.ToString(),
                             ["serviceOwnership"] = snapshot.ServiceOwnership.ToString()
                         }),
                     transactionCancellationToken);
-                return snapshot;
+                return CommandResult<ProviderReconciliationSnapshot>.Succeeded(snapshot);
             },
             cancellationToken);
+        if (!persistedResult.IsSuccess)
+        {
+            return await FailWithEvidenceAsync(
+                instanceId,
+                persistedResult.Error!,
+                ProviderFailureKind.ReferenceDrift,
+                cancellationToken);
+        }
+
+        var persisted = persistedResult.Value!;
         var outcome = persisted.IsIndeterminate
             ? "indeterminate"
             : persisted.IsDrifted
@@ -290,6 +354,7 @@ public sealed class ReconcileManagedInstanceProviderCommandHandler(
         CancellationToken cancellationToken)
     {
         var occurredAt = clock.UtcNow;
+        var auditEntryId = uuidGenerator.New();
         await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
@@ -310,6 +375,7 @@ public sealed class ReconcileManagedInstanceProviderCommandHandler(
 
                 await auditWriter.AppendAsync(
                     CreateAudit(
+                        auditEntryId,
                         "managed-event-instance.provider-reconciliation-failed",
                         managedEventInstanceId,
                         AuditOutcome.Failed,
@@ -326,13 +392,14 @@ public sealed class ReconcileManagedInstanceProviderCommandHandler(
     }
 
     private AuditEntry CreateAudit(
+        Guid auditEntryId,
         string action,
         Guid managedEventInstanceId,
         AuditOutcome outcome,
         DateTimeOffset occurredAt,
         IReadOnlyDictionary<string, string> metadata) =>
         AuditEntry.Create(
-            uuidGenerator.New(),
+            auditEntryId,
             AuditActorKind.HumanOperator,
             currentActor.Subject!,
             action,
@@ -468,4 +535,3 @@ public sealed class ReconcileManagedInstanceProviderCommandHandler(
         ReadUnavailable
     }
 }
-

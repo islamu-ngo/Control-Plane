@@ -32,6 +32,7 @@ public sealed record RefreshManagedEventInstanceStatusCommand(Guid ManagedEventI
 
 public sealed class RefreshManagedEventInstanceStatusCommandHandler(
     ActivePartnerManagedInstanceAccess access,
+    IManagedEventInstanceRepository managedInstances,
     IMachineCredentialMetadataRepository machineCredentials,
     IEventManagementClient eventManagementClient,
     IInstanceSnapshotRepository snapshots,
@@ -127,26 +128,29 @@ public sealed class RefreshManagedEventInstanceStatusCommandHandler(
             && string.Equals(status.RegistrationState, "Registered", StringComparison.Ordinal)
                 ? InstanceCompatibilityState.Compatible
                 : InstanceCompatibilityState.Unsupported;
-        var snapshot = InstanceSnapshot.Create(
-            uuidGenerator.New(),
-            instance.Id,
-            status.HealthState,
-            compatibility,
-            status.EventVersion,
-            new Dictionary<string, string>(StringComparer.Ordinal)
-            {
-                ["deploymentMode"] = status.DeploymentMode.ToString(),
-                ["managementApiVersion"] = status.ManagementApiVersion,
-                ["registrationState"] = status.RegistrationState
-            },
-            status.ObservedAt,
-            now);
+        var snapshotId = uuidGenerator.New();
         var fresh = now - status.ObservedAt <= TimeSpan.FromMinutes(2);
 
         await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
+                instance = await managedInstances.ReloadAsync(instance.Id, transactionCancellationToken)
+                    ?? throw new InvalidOperationException("The managed Event instance could not be reloaded.");
                 instance.RecordCompatibility(status.EventVersion, compatibility, now);
+                var snapshot = InstanceSnapshot.Create(
+                    snapshotId,
+                    instance.Id,
+                    status.HealthState,
+                    compatibility,
+                    status.EventVersion,
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["deploymentMode"] = status.DeploymentMode.ToString(),
+                        ["managementApiVersion"] = status.ManagementApiVersion,
+                        ["registrationState"] = status.RegistrationState
+                    },
+                    status.ObservedAt,
+                    now);
                 await snapshots.AddAsync(snapshot, transactionCancellationToken);
                 await operationalIncidents.ReconcileEventObservationAsync(
                     instance.Id,

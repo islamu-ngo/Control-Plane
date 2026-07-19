@@ -46,6 +46,20 @@ internal sealed class ProtectedCredentialStore :
         CancellationToken cancellationToken) =>
         StoreConnectorAsync(credential, cancellationToken);
 
+    ConnectorCredentialReference IConnectorCredentialStore.ReserveReference() =>
+        new($"connector:{Guid.CreateVersion7():N}");
+
+    Task IConnectorCredentialStore.StoreAsync(
+        ConnectorCredentialReference reference,
+        ReadOnlyMemory<char> credential,
+        CancellationToken cancellationToken) =>
+        StoreWithReferenceAsync(
+            reference.Value,
+            "connector",
+            _connectorProtector,
+            credential,
+            cancellationToken);
+
     Task<TResult> IConnectorCredentialStore.UseAsync<TResult>(
         ConnectorCredentialReference reference,
         UseCredentialAsync<TResult> useCredential,
@@ -80,6 +94,20 @@ internal sealed class ProtectedCredentialStore :
         ReadOnlyMemory<char> credential,
         CancellationToken cancellationToken) =>
         StoreMachineAsync(credential, cancellationToken);
+
+    MachineCredentialReference IMachineCredentialStore.ReserveReference() =>
+        new($"machine:{Guid.CreateVersion7():N}");
+
+    Task IMachineCredentialStore.StoreAsync(
+        MachineCredentialReference reference,
+        ReadOnlyMemory<char> credential,
+        CancellationToken cancellationToken) =>
+        StoreWithReferenceAsync(
+            reference.Value,
+            "machine",
+            _machineProtector,
+            credential,
+            cancellationToken);
 
     Task<TResult> IMachineCredentialStore.UseAsync<TResult>(
         MachineCredentialReference reference,

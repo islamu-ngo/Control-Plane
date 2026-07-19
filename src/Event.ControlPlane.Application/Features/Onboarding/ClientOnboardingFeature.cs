@@ -126,16 +126,30 @@ public sealed class ClientOnboardingHandler(
                     return replay;
                 }
 
-                if (tenantPreview is not null)
+                var attemptTenantPreview = tenantPreview is null
+                    ? null
+                    : Copy(tenantPreview);
+                var attemptDedicatedPreview = dedicatedPreview is null
+                    ? null
+                    : Copy(dedicatedPreview);
+                if (attemptTenantPreview is not null)
                 {
-                    await tenantPreviews!.AddAsync(tenantPreview, transactionCancellationToken);
+                    await tenantPreviews!.AddAsync(attemptTenantPreview, transactionCancellationToken);
                 }
 
-                if (dedicatedPreview is not null)
+                if (attemptDedicatedPreview is not null)
                 {
-                    await dedicatedPreviews!.AddAsync(dedicatedPreview, transactionCancellationToken);
+                    await dedicatedPreviews!.AddAsync(attemptDedicatedPreview, transactionCancellationToken);
                 }
 
+                var attemptPreviewId = attemptTenantPreview?.Id ?? attemptDedicatedPreview?.Id;
+                var attemptPreviewHash = attemptTenantPreview?.PreviewHash
+                    ?? attemptDedicatedPreview?.PreviewHash;
+                var attemptView = preview with
+                {
+                    PreviewId = attemptPreviewId,
+                    PreviewHash = attemptPreviewHash
+                };
                 var now = clock.UtcNow;
                 await auditWriter.AppendAsync(
                     AuditEntry.Create(
@@ -152,25 +166,70 @@ public sealed class ClientOnboardingHandler(
                             ["customerAccountId"] = context.Value.Customer.Id.ToString("D"),
                             ["profileRevisionId"] = context.Value.ProfileRevision.Id.ToString("D"),
                             ["fulfillmentMode"] = context.Value.Fulfillment.FulfillmentMode.ToString(),
-                            ["previewId"] = (tenantPreview?.Id ?? dedicatedPreview?.Id)?.ToString("D") ?? "none",
-                            ["previewHash"] = tenantPreview?.PreviewHash ?? dedicatedPreview?.PreviewHash ?? "none"
+                            ["previewId"] = attemptPreviewId?.ToString("D") ?? "none",
+                            ["previewHash"] = attemptPreviewHash ?? "none"
                         },
                         now),
                     transactionCancellationToken);
                 if (!await idempotency.CompleteAsync(
                         decision.RecordId,
                         200,
-                        JsonSerializer.Serialize(preview),
+                        JsonSerializer.Serialize(attemptView),
                         transactionCancellationToken))
                 {
                     throw new InvalidOperationException(
                         "The onboarding preview idempotency result could not be recorded.");
                 }
 
-                return CommandResult<ClientOnboardingPreviewView>.Succeeded(preview);
+                return CommandResult<ClientOnboardingPreviewView>.Succeeded(attemptView);
             },
             cancellationToken);
     }
+
+    private static ClientOnboardingTenantPreview Copy(ClientOnboardingTenantPreview preview) =>
+        ClientOnboardingTenantPreview.Create(
+            preview.Id,
+            preview.PartnerAccountId,
+            preview.CustomerAccountId,
+            preview.ProfileRevisionId,
+            preview.ProfileHash,
+            preview.TargetManagedInstanceId,
+            preview.EventInstanceId,
+            preview.RequestHash,
+            preview.TenantIntentJson,
+            preview.EventNormalizedRequestHash,
+            preview.PreflightEvidenceJson,
+            preview.PreflightHash,
+            preview.PolicyEvidenceHash,
+            preview.PreviewHash,
+            preview.EventVersion,
+            preview.ManagementApiVersion,
+            preview.RegistrationState,
+            preview.EventCorrelationId,
+            preview.AssessedAt,
+            preview.ExpiresAt,
+            preview.CreatedAt);
+
+    private static ClientOnboardingDedicatedPreview Copy(ClientOnboardingDedicatedPreview preview) =>
+        ClientOnboardingDedicatedPreview.Create(
+            preview.Id,
+            preview.PartnerAccountId,
+            preview.CustomerAccountId,
+            preview.ProfileRevisionId,
+            preview.ProfileHash,
+            preview.DeploymentId,
+            preview.DeploymentRevisionId,
+            preview.DeploymentRevision,
+            preview.RequestHash,
+            preview.SpecificationHash,
+            preview.DeploymentPreviewHash,
+            preview.InfrastructureConnectionId,
+            preview.CapabilityEvidenceHash,
+            preview.TargetServerUuid,
+            preview.PreviewHash,
+            preview.AssessedAt,
+            preview.ExpiresAt,
+            preview.CreatedAt);
 
     public async Task<CommandResult<ClientOnboardingOrderView>> Handle(
         CreateClientOnboardingCommand request,

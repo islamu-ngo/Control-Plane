@@ -79,10 +79,11 @@ public sealed class RegistrationChallengeCleanupProcessor(
             && reason != RegistrationChallengeCleanupReason.Expired)
         {
             await unitOfWork.ExecuteInTransactionAsync(
-                _ =>
+                async transactionCancellationToken =>
                 {
+                    challenge = await challenges.ReloadAsync(challenge.Id, transactionCancellationToken)
+                        ?? throw new InvalidOperationException("The registration challenge could not be reloaded.");
                     challenge.RequestBootstrapSecretCleanup(reason.Value, now);
-                    return Task.CompletedTask;
                 },
                 cancellationToken);
         }
@@ -112,7 +113,10 @@ public sealed class RegistrationChallengeCleanupProcessor(
         await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
-                challenge.CompleteBootstrapSecretCleanup(reason.Value, completedAt);
+                challenge = await challenges.ReloadAsync(challenge.Id, transactionCancellationToken)
+                    ?? throw new InvalidOperationException("The registration challenge could not be reloaded.");
+                var completionReason = challenge.CleanupReason ?? reason.Value;
+                challenge.CompleteBootstrapSecretCleanup(completionReason, completedAt);
                 if (operationalIncidents is not null)
                 {
                     await operationalIncidents.ReconcileCleanupBacklogAsync(
@@ -152,15 +156,18 @@ public sealed class RegistrationChallengeCleanupProcessor(
         CancellationToken cancellationToken)
     {
         var failedAt = clock.UtcNow;
-        var exponent = Math.Min(challenge.CleanupAttemptCount, 6);
-        var delaySeconds = Math.Min(
-            MaximumRetryDelaySeconds,
-            InitialRetryDelaySeconds * (1 << exponent));
         await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
+                challenge = await challenges.ReloadAsync(challenge.Id, transactionCancellationToken)
+                    ?? throw new InvalidOperationException("The registration challenge could not be reloaded.");
+                var exponent = Math.Min(challenge.CleanupAttemptCount, 6);
+                var delaySeconds = Math.Min(
+                    MaximumRetryDelaySeconds,
+                    InitialRetryDelaySeconds * (1 << exponent));
+                var failureReason = challenge.CleanupReason ?? reason;
                 challenge.RecordBootstrapSecretCleanupFailure(
-                    reason,
+                    failureReason,
                     "registration_bootstrap_secret_store_unavailable",
                     failedAt,
                     failedAt.AddSeconds(delaySeconds));

@@ -14,6 +14,7 @@ namespace Event.ControlPlane.Application.Features.InfrastructureConnections;
 
 public sealed class ValidateCoolifyConnectionCommandHandler(
     ActivePartnerConnectionAccess access,
+    IInfrastructureConnectionRepository connections,
     ICoolifyClient coolifyClient,
     IUnitOfWork unitOfWork,
     IClock clock)
@@ -46,15 +47,29 @@ public sealed class ValidateCoolifyConnectionCommandHandler(
                 "Rotate the Coolify credential and declare its non-root token permissions before validation."));
         }
 
+        var validatedCredentialReference = connection.RequireCredentialReference();
         var validation = await coolifyClient.ValidateConnectionAsync(
             connection.Endpoint,
             connection.TeamReference,
-            new ConnectorCredentialReference(connection.CredentialReference),
+            new ConnectorCredentialReference(validatedCredentialReference),
             cancellationToken);
         var now = clock.UtcNow;
+        var credentialChanged = false;
         await unitOfWork.ExecuteInTransactionAsync(
-            transactionCancellationToken =>
+            async transactionCancellationToken =>
             {
+                connection = await connections.ReloadAsync(connection.Id, transactionCancellationToken)
+                    ?? throw new InvalidOperationException("The Coolify connection could not be reloaded.");
+                if (connection.Status != InfrastructureConnectionStatus.Enabled
+                    || !string.Equals(
+                        connection.CredentialReference,
+                        validatedCredentialReference,
+                        StringComparison.Ordinal))
+                {
+                    credentialChanged = true;
+                    return;
+                }
+
                 if (validation.IsSuccess)
                 {
                     connection.RecordSuccessfulValidation(
@@ -67,10 +82,16 @@ public sealed class ValidateCoolifyConnectionCommandHandler(
                 {
                     connection.RecordFailedValidation(validation.Error!.Code, now);
                 }
-
-                return Task.CompletedTask;
             },
             cancellationToken);
+        if (credentialChanged)
+        {
+            return CommandResult<InfrastructureConnectionView>.Failed(new ApplicationError(
+                "coolify_credential_changed",
+                ApplicationErrorCategory.Conflict,
+                "The Coolify credential changed during validation. Retry the validation."));
+        }
+
         return validation.IsSuccess
             ? CommandResult<InfrastructureConnectionView>.Succeeded(
                 InfrastructureConnectionView.From(connection))

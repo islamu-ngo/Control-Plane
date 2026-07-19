@@ -56,15 +56,20 @@ public sealed class AdoptExistingEventInstanceCommandHandler(
             return ManagedEventInstanceFeatureResults.Failed<ManagedEventInstanceView>(context.Error!);
         }
 
+        var partnerAccountId = context.Value!.Partner.Id;
+        var customerAccountId = context.Value.Customer.Id;
+        var managedInstanceId = uuidGenerator.New();
+        var auditEntryId = uuidGenerator.New();
+        var attributionEntryId = uuidGenerator.New();
         return await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
-                await capacity.AcquireLockAsync(context.Value!.Partner, transactionCancellationToken);
+                await capacity.AcquireLockAsync(partnerAccountId, transactionCancellationToken);
                 var partner = await partnerAccounts.ReloadAsync(
-                    context.Value.Partner.Id,
+                    partnerAccountId,
                     transactionCancellationToken);
                 var customer = await customerAccounts.ReloadAsync(
-                    context.Value.Customer.Id,
+                    customerAccountId,
                     transactionCancellationToken);
                 if (partner is null
                     || partner.Status != Event.ControlPlane.Domain.Accounts.AccountStatus.Active
@@ -100,7 +105,7 @@ public sealed class AdoptExistingEventInstanceCommandHandler(
 
                 var now = clock.UtcNow;
                 var instance = ManagedEventInstance.CreateAdopted(
-                    uuidGenerator.New(),
+                    managedInstanceId,
                     customer.Id,
                     request.DisplayName,
                     request.EventDeploymentMode,
@@ -110,6 +115,7 @@ public sealed class AdoptExistingEventInstanceCommandHandler(
                 await managedInstances.AddAsync(instance, transactionCancellationToken);
                 await auditWriter.AppendAsync(
                     CreateAudit(
+                        auditEntryId,
                         "managed-event-instance.adopted",
                         instance.Id,
                         now,
@@ -122,7 +128,7 @@ public sealed class AdoptExistingEventInstanceCommandHandler(
                     transactionCancellationToken);
                 await commercialAttributions.TryAddAsync(
                     CommercialAttributionEntry.Create(
-                        uuidGenerator.New(),
+                        attributionEntryId,
                         partner.Id,
                         customer.Id,
                         null,
@@ -145,12 +151,13 @@ public sealed class AdoptExistingEventInstanceCommandHandler(
     }
 
     private AuditEntry CreateAudit(
+        Guid auditEntryId,
         string action,
         Guid instanceId,
         DateTimeOffset occurredAt,
         IReadOnlyDictionary<string, string> metadata) =>
         AuditEntry.Create(
-            uuidGenerator.New(),
+            auditEntryId,
             AuditActorKind.HumanOperator,
             currentActor.Subject!,
             action,
@@ -161,4 +168,3 @@ public sealed class AdoptExistingEventInstanceCommandHandler(
             metadata,
             occurredAt);
 }
-

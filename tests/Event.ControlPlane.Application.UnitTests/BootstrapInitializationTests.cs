@@ -125,14 +125,20 @@ public sealed class BootstrapInitializationTests
             DeploymentSecret.AsMemory(),
             "replacement-deployment-secret-with-high-entropy".AsMemory(),
             CancellationToken.None);
+        var replay = await open.Service.RotateDeploymentSecretAsync(
+            DeploymentSecret.AsMemory(),
+            "replacement-deployment-secret-with-high-entropy".AsMemory(),
+            CancellationToken.None);
         var rejected = await closed.Service.RotateDeploymentSecretAsync(
             DeploymentSecret.AsMemory(),
             "another-replacement-deployment-secret".AsMemory(),
             CancellationToken.None);
 
         await Assert.That(rotated).IsEqualTo(BootstrapSecretRotationStatus.Rotated);
+        await Assert.That(replay).IsEqualTo(BootstrapSecretRotationStatus.Rotated);
         await Assert.That(open.Secrets.Secret).IsEqualTo(
             "replacement-deployment-secret-with-high-entropy");
+        await Assert.That(open.Secrets.RotateCount).IsEqualTo(1);
         await Assert.That(rejected).IsEqualTo(BootstrapSecretRotationStatus.Closed);
         await Assert.That(closed.Secrets.ReadCount).IsEqualTo(0);
         await Assert.That(closed.Secrets.RotateCount).IsEqualTo(0);
@@ -165,6 +171,8 @@ public sealed class BootstrapInitializationTests
         var proofs = new ProofRepository();
         var secrets = new DeploymentSecretStore();
         var unitOfWork = new RecordingUnitOfWork();
+        var clock = new FixedClock();
+        var credentialIntents = CredentialFileIntentTestSupport.Create(unitOfWork, clock);
         var actor = new BootstrapActor(authenticated, account);
         var service = new ControlPlaneBootstrapService(
             actor,
@@ -172,8 +180,9 @@ public sealed class BootstrapInitializationTests
             operators,
             proofs,
             secrets,
+            credentialIntents.Coordinator,
             unitOfWork,
-            new FixedClock());
+            clock);
         return new Fixture(
             service,
             initialization,
@@ -255,9 +264,27 @@ public sealed class BootstrapInitializationTests
 
     private sealed class DeploymentSecretStore : IDeploymentBootstrapSecretStore
     {
+        private static readonly DeploymentBootstrapCredentialReference CandidateReference =
+            new("deployment-bootstrap:01980f5ba40070008000000000000002");
+        private readonly Dictionary<string, string> _secrets = new(StringComparer.Ordinal)
+        {
+            [ControlPlaneInitialization.InitialDeploymentSecretCredentialReference] = DeploymentSecret
+        };
+
         public string Secret { get; private set; } = DeploymentSecret;
         public int ReadCount { get; private set; }
         public int RotateCount { get; private set; }
+
+        public DeploymentBootstrapCredentialReference ReserveReference() => CandidateReference;
+
+        public Task<TResult> UseAsync<TResult>(
+            DeploymentBootstrapCredentialReference reference,
+            UseCredentialAsync<TResult> useSecret,
+            CancellationToken cancellationToken)
+        {
+            ReadCount++;
+            return useSecret(_secrets[reference.Value].AsMemory(), cancellationToken);
+        }
 
         public Task<TResult> UseAsync<TResult>(
             UseCredentialAsync<TResult> useSecret,
@@ -273,6 +300,25 @@ public sealed class BootstrapInitializationTests
         {
             RotateCount++;
             Secret = new string(replacement.Span);
+            return Task.CompletedTask;
+        }
+
+        public Task StoreAsync(
+            DeploymentBootstrapCredentialReference reference,
+            ReadOnlyMemory<char> replacement,
+            CancellationToken cancellationToken)
+        {
+            RotateCount++;
+            Secret = new string(replacement.Span);
+            _secrets.Add(reference.Value, Secret);
+            return Task.CompletedTask;
+        }
+
+        public Task RevokeAsync(
+            DeploymentBootstrapCredentialReference reference,
+            CancellationToken cancellationToken)
+        {
+            _secrets.Remove(reference.Value);
             return Task.CompletedTask;
         }
     }

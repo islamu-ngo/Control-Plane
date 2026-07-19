@@ -52,7 +52,7 @@ public sealed class InfrastructureConnectionTests
     }
 
     [Test]
-    public async Task Revocation_IsTerminalAndRetainsOpaqueState()
+    public async Task Revocation_IsTerminalAndClearsTheLiveCredentialReference()
     {
         var connection = CreateConnection();
         connection.RecordSuccessfulValidation(
@@ -63,7 +63,9 @@ public sealed class InfrastructureConnectionTests
         connection.Revoke(CreatedAt.AddMinutes(2));
 
         await Assert.That(connection.Status).IsEqualTo(InfrastructureConnectionStatus.Revoked);
-        await Assert.That(connection.CredentialReference).IsEqualTo("credential-ref");
+        await Assert.That(connection.CredentialReference).IsNull();
+        await Assert.That(() => connection.RequireCredentialReference())
+            .Throws<InvalidOperationException>();
         await Assert.That(connection.Capabilities).IsEquivalentTo(["projects.read"]);
         await Assert.That(connection.LastSuccessfulValidationAt).IsEqualTo(CreatedAt.AddMinutes(1));
         await Assert.That(() => connection.SetEnabled(true, CreatedAt.AddMinutes(3)))

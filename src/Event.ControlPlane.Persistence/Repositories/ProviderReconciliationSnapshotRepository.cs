@@ -69,9 +69,14 @@ internal sealed class ProviderReconciliationSnapshotRepository(ControlPlaneDbCon
         ProviderReconciliationSnapshot snapshot,
         CancellationToken cancellationToken)
     {
+        await dbContext.ProviderReconciliationSnapshots.AddAsync(snapshot, cancellationToken);
+        if (dbContext.Database.CurrentTransaction is not null)
+        {
+            return true;
+        }
+
         try
         {
-            await dbContext.ProviderReconciliationSnapshots.AddAsync(snapshot, cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
             return true;
         }

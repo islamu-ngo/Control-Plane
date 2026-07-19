@@ -4,7 +4,6 @@
 using Event.ControlPlane.Application.Persistence;
 using Event.ControlPlane.Domain.Messaging;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 namespace Event.ControlPlane.Persistence.Repositories;
 
@@ -22,17 +21,37 @@ internal sealed class IdempotencyRepository(ControlPlaneDbContext dbContext) :
 
     public async Task<bool> TryAddAsync(IdempotencyRecord record, CancellationToken cancellationToken)
     {
-        try
-        {
-            await dbContext.IdempotencyRecords.AddAsync(record, cancellationToken);
-            await dbContext.SaveChangesAsync(cancellationToken);
-            return true;
-        }
-        catch (DbUpdateException exception) when (IsUniqueViolation(exception))
-        {
-            dbContext.Entry(record).State = EntityState.Detached;
-            return false;
-        }
+        EnsureTransactionOwned();
+        var inserted = await dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO idempotency_records (
+                id,
+                route,
+                actor_id,
+                key,
+                request_hash,
+                status,
+                result_status_code,
+                result,
+                created_at,
+                expires_at,
+                completed_at)
+            VALUES (
+                {record.Id},
+                {record.Route},
+                {record.ActorId},
+                {record.Key},
+                {record.RequestHash},
+                {record.Status.ToString()},
+                {record.ResultStatusCode},
+                {record.Result},
+                {record.CreatedAt},
+                {record.ExpiresAt},
+                {record.CompletedAt})
+            ON CONFLICT (route, actor_id, key) DO NOTHING
+            """,
+            cancellationToken);
+        return inserted == 1;
     }
 
     public async Task<bool> CompleteAsync(
@@ -42,6 +61,7 @@ internal sealed class IdempotencyRepository(ControlPlaneDbContext dbContext) :
         DateTimeOffset completedAt,
         CancellationToken cancellationToken)
     {
+        EnsureTransactionOwned();
         var record = await dbContext.IdempotencyRecords.SingleOrDefaultAsync(
             entity => entity.Id == id && entity.Status == IdempotencyRecordStatus.InProgress,
             cancellationToken);
@@ -51,7 +71,7 @@ internal sealed class IdempotencyRepository(ControlPlaneDbContext dbContext) :
         }
 
         record.Complete(statusCode, result, completedAt);
-        return await SaveRaceAsync(cancellationToken);
+        return true;
     }
 
     public async Task<bool> FailAsync(
@@ -61,6 +81,7 @@ internal sealed class IdempotencyRepository(ControlPlaneDbContext dbContext) :
         DateTimeOffset completedAt,
         CancellationToken cancellationToken)
     {
+        EnsureTransactionOwned();
         var record = await dbContext.IdempotencyRecords.SingleOrDefaultAsync(
             entity => entity.Id == id && entity.Status == IdempotencyRecordStatus.InProgress,
             cancellationToken);
@@ -70,22 +91,16 @@ internal sealed class IdempotencyRepository(ControlPlaneDbContext dbContext) :
         }
 
         record.Fail(statusCode, result, completedAt);
-        return await SaveRaceAsync(cancellationToken);
+        return true;
     }
 
-    private async Task<bool> SaveRaceAsync(CancellationToken cancellationToken)
+    private void EnsureTransactionOwned()
     {
-        try
+        if (dbContext.Database.CurrentTransaction is null)
         {
-            return await dbContext.SaveChangesAsync(cancellationToken) > 0;
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return false;
+            throw new InvalidOperationException(
+                "Idempotency mutations require a unit-of-work transaction.");
         }
     }
-
-    private static bool IsUniqueViolation(DbUpdateException exception) =>
-        exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
 
 }

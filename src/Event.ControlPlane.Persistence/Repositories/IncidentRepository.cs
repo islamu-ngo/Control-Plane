@@ -73,6 +73,26 @@ internal sealed class IncidentRepository(ControlPlaneDbContext dbContext) :
 
     public async Task<bool> TryAddAsync(Incident incident, CancellationToken cancellationToken)
     {
+        if (dbContext.Database.CurrentTransaction is not null)
+        {
+            var lockKey = $"{incident.PartnerAccountId:D}:{incident.ManagedEventInstanceId:D}:{incident.Code}";
+            await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, {0x494E434944454E54L}))",
+                cancellationToken);
+            if (await dbContext.Incidents.AnyAsync(
+                    existing => existing.PartnerAccountId == incident.PartnerAccountId
+                        && existing.ManagedEventInstanceId == incident.ManagedEventInstanceId
+                        && existing.Code == incident.Code
+                        && existing.Status != IncidentStatus.Resolved,
+                    cancellationToken))
+            {
+                return false;
+            }
+
+            await dbContext.Incidents.AddAsync(incident, cancellationToken);
+            return true;
+        }
+
         await dbContext.Incidents.AddAsync(incident, cancellationToken);
         try
         {

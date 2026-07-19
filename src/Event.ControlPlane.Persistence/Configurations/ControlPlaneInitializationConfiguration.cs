@@ -20,6 +20,9 @@ public sealed class ControlPlaneInitializationConfiguration
         builder.Property(entity => entity.Id).ValueGeneratedNever();
         builder.Property<uint>("xmin").IsRowVersion();
         builder.Property(entity => entity.IsClosed).IsRequired();
+        builder.Property(entity => entity.DeploymentSecretCredentialReference)
+            .HasMaxLength(500)
+            .IsRequired();
         builder.Property(entity => entity.Revision).IsRequired();
         builder.Property(entity => entity.CreatedAt).IsRequired();
         builder.Property(entity => entity.UpdatedAt).IsRequired();
@@ -34,6 +37,9 @@ public sealed class ControlPlaneInitializationConfiguration
                 $"id = {ControlPlaneInitialization.SingletonId}");
             table.HasCheckConstraint("ck_control_plane_initialization_revision", "revision > 0");
             table.HasCheckConstraint(
+                "ck_control_plane_initialization_deployment_secret_reference",
+                "deployment_secret_credential_reference ~ '^deployment-bootstrap:[0-9a-f]{32}$'");
+            table.HasCheckConstraint(
                 "ck_control_plane_initialization_closed_state",
                 "(is_closed AND closed_at IS NOT NULL AND closed_by_operator_account_id IS NOT NULL) OR "
                 + "(NOT is_closed AND closed_at IS NULL AND closed_by_operator_account_id IS NULL)");
@@ -42,6 +48,8 @@ public sealed class ControlPlaneInitializationConfiguration
         {
             Id = ControlPlaneInitialization.SingletonId,
             IsClosed = false,
+            DeploymentSecretCredentialReference =
+                ControlPlaneInitialization.InitialDeploymentSecretCredentialReference,
             ClosedByOperatorAccountId = (Guid?)null,
             ClosedAt = (DateTimeOffset?)null,
             Revision = 1L,

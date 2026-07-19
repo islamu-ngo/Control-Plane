@@ -37,8 +37,9 @@ public sealed class CreatePartnerCustomerAccountCommandHandler(
     {
         await new CreatePartnerCustomerAccountCommandValidator()
             .ValidateAndThrowAsync(request, cancellationToken);
-        var partner = currentActor.PartnerAccountId is { Version: 7 } partnerAccountId
-            ? await partnerAccounts.GetByIdAsync(partnerAccountId, cancellationToken)
+        var partnerAccountId = currentActor.PartnerAccountId;
+        var partner = partnerAccountId is { Version: 7 } id
+            ? await partnerAccounts.GetByIdAsync(id, cancellationToken)
             : null;
         if (partner is null || partner.Status != AccountStatus.Active)
         {
@@ -61,7 +62,7 @@ public sealed class CreatePartnerCustomerAccountCommandHandler(
             {
                 var decision = await idempotency.BeginAsync(
                     "partner-customers.create",
-                    partner.Id.ToString("D"),
+                    partnerAccountId!.Value.ToString("D"),
                     request.IdempotencyKey,
                     hash,
                     IdempotencyRetention,
@@ -70,13 +71,13 @@ public sealed class CreatePartnerCustomerAccountCommandHandler(
                 {
                     return await ResolveExistingAsync(
                         decision,
-                        partner.Id,
+                        partnerAccountId.Value,
                         transactionCancellationToken);
                 }
 
-                await capacity.AcquireLockAsync(partner, transactionCancellationToken);
+                await capacity.AcquireLockAsync(partnerAccountId.Value, transactionCancellationToken);
                 var lockedPartner = await partnerAccounts.ReloadAsync(
-                    partner.Id,
+                    partnerAccountId.Value,
                     transactionCancellationToken);
                 if (lockedPartner is null || lockedPartner.Status != AccountStatus.Active)
                 {

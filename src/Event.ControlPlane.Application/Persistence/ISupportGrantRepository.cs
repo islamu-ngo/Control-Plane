@@ -10,6 +10,8 @@ namespace Event.ControlPlane.Application.Persistence;
 public interface ISupportGrantRepository
 {
     Task<SupportGrant?> GetByIdAsync(Guid id, CancellationToken cancellationToken);
+    Task<SupportGrant?> ReloadAsync(Guid id, CancellationToken cancellationToken) =>
+        GetByIdAsync(id, cancellationToken);
     Task<SupportGrant?> GetByIdNoTrackingAsync(Guid id, CancellationToken cancellationToken) =>
         GetByIdAsync(id, cancellationToken);
     Task<PaginatedResult<SupportGrant>> ListAsync(

@@ -10,6 +10,7 @@ using Event.ControlPlane.Domain.Observability;
 using Event.ControlPlane.Domain.Onboarding;
 using Event.ControlPlane.Domain.Operations;
 using Event.ControlPlane.Domain.Registration;
+using Event.ControlPlane.Domain.Security;
 using Event.ControlPlane.Domain.Support;
 using Event.ControlPlane.Domain.Webhooks;
 using Microsoft.EntityFrameworkCore;
@@ -59,6 +60,7 @@ public sealed class ControlPlaneDbContext(DbContextOptions<ControlPlaneDbContext
     public DbSet<CommercialAttributionEntry> CommercialAttributionEntries => Set<CommercialAttributionEntry>();
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
+    public DbSet<CredentialFileIntent> CredentialFileIntents => Set<CredentialFileIntent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

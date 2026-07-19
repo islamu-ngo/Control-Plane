@@ -21,6 +21,7 @@ using Event.ControlPlane.Domain.Messaging;
 using Event.ControlPlane.Domain.Observability;
 using Event.ControlPlane.Domain.Operations;
 using Event.ControlPlane.Domain.Registration;
+using Event.ControlPlane.Domain.Security;
 
 namespace Event.ControlPlane.Application.UnitTests;
 
@@ -85,6 +86,53 @@ public sealed class ManagedEventInstanceFeatureTests
         await Assert.That(result.Value.Origin).IsEqualTo(ManagedEventInstanceOrigin.Adopted);
         await Assert.That(result.Value.EventDeploymentMode).IsEqualTo(EventDeploymentMode.SingleTenant);
         await Assert.That(audits.Entries).HasSingleItem();
+    }
+
+    [Test]
+    public async Task AdoptExistingSingleTenant_RetryConstructsFreshEntityWithStableIdentity()
+    {
+        var partner = PartnerAccount.Create(PartnerId, "ISLAMU", Now);
+        var customer = CustomerAccount.Create(CustomerId, PartnerId, "ISLAMU", null, null, Now);
+        var instances = new StubManagedInstanceRepository();
+        var partners = new StubPartnerRepository(partner);
+        var customers = new StubCustomerRepository(customer);
+        var handler = new AdoptExistingEventInstanceCommandHandler(
+            new ActivePartnerManagedInstanceAccess(
+                partners,
+                customers,
+                instances,
+                new StubInfrastructureRepository(null)),
+            partners,
+            customers,
+            instances,
+            CapacityPolicyTestFixtures.Create(
+                partners,
+                customers,
+                managedInstances: instances),
+            new RetryingUnitOfWork(instances.Reset),
+            new SequenceUuidGenerator(
+                InstanceId,
+                Guid.Parse("01980b25-6400-7000-8000-000000000005"),
+                Guid.Parse("01980b25-6400-7000-8000-000000000006")),
+            new FixedClock(Now.AddMinutes(1)),
+            new HumanActor(),
+            new FixedRequestContext(),
+            new RecordingAuditWriter(),
+            new InMemoryCommercialAttributionRepository());
+
+        var result = await handler.Handle(
+            new AdoptExistingEventInstanceCommand(
+                CustomerId,
+                "ISLAMU Event Production",
+                EventDeploymentMode.SingleTenant,
+                ManagedEventEnvironment.Production,
+                new Uri("https://events.islamu.example")),
+            CancellationToken.None);
+
+        await Assert.That(result.IsSuccess).IsTrue();
+        await Assert.That(instances.Added).Count().IsEqualTo(2);
+        await Assert.That(ReferenceEquals(instances.Added[0], instances.Added[1])).IsFalse();
+        await Assert.That(instances.Added.Select(value => value.Id).Distinct()).HasSingleItem();
     }
 
     [Test]
@@ -345,9 +393,11 @@ public sealed class ManagedEventInstanceFeatureTests
             Now);
         var coolify = new DiscoveryOnlyCoolifyClient();
         var audits = new RecordingAuditWriter();
+        var operations = new RecordingProvisioningOperationRepository();
+        operations.Values.Add(operation);
         var processor = new ProvisioningOperationProcessor(
             new ReclaimingLeaseManager(operation),
-            new RecordingProvisioningOperationRepository(),
+            operations,
             null!,
             null!,
             null!,
@@ -452,9 +502,11 @@ public sealed class ManagedEventInstanceFeatureTests
         var eventProxy = (HealthyEventManagementProxy)(object)eventClient;
         eventProxy.Instance = instance;
         eventProxy.Clock = clock;
+        var operations = new RecordingProvisioningOperationRepository();
+        operations.Values.Add(operation);
         var processor = new ProvisioningOperationProcessor(
             new SuccessfulLeaseManager(operation),
-            new RecordingProvisioningOperationRepository(),
+            operations,
             null!,
             null!,
             null!,
@@ -529,9 +581,10 @@ public sealed class ManagedEventInstanceFeatureTests
             Guid.Parse("01980b25-6400-7000-8000-000000000012"),
             Guid.Parse("01980b25-6400-7000-8000-000000000013"),
             Guid.Parse("01980b25-6400-7000-8000-000000000014"));
-        var clock = new FixedClock(Now.AddMinutes(1));
+        var clock = new MutableClock(Now.AddMinutes(1));
         var issue = new IssueManagedInstanceRegistrationChallengeCommandHandler(
             Access(partner, customer, instances),
+            instances,
             challenges,
             new ImmediateUnitOfWork(),
             ids,
@@ -554,30 +607,388 @@ public sealed class ManagedEventInstanceFeatureTests
             registrationAttemptId,
             eventInstanceId,
             expiry);
+        var registrationUnitOfWork = new ImmediateUnitOfWork();
+        var registrationIntents = CredentialFileIntentTestSupport.Create(
+            registrationUnitOfWork,
+            clock);
         var complete = new CompleteManagedInstanceRegistrationCommandHandler(
             instances,
             challenges,
             credentials,
             credentialStore,
-            new ImmediateUnitOfWork(),
+            registrationIntents.Coordinator,
+            registrationUnitOfWork,
             ids,
             clock,
             new FixedRequestContext(),
             audits);
 
         var first = await complete.Handle(command, CancellationToken.None);
+        clock.Value = challenges.Value!.ExpiresAt.AddSeconds(1);
         var replay = await complete.Handle(command, CancellationToken.None);
+        var alteredTokenResult = await complete.Handle(
+            command with { RegistrationToken = "altered-registration-token" },
+            CancellationToken.None);
+        var altered = await complete.Handle(
+            command with { EventVersion = "9.9.9" },
+            CancellationToken.None);
+        var selfConsistentAltered = command with
+        {
+            EventVersion = "9.9.9",
+            RequestHash = RequestHash(
+                registrationAttemptId,
+                eventInstanceId,
+                command.EventToControlPlaneCredential,
+                command.ControlPlaneToEventCredential,
+                "9.9.9")
+        };
+        var selfConsistentAlteredResult = await complete.Handle(
+            selfConsistentAltered,
+            CancellationToken.None);
+        var differentAttemptResult = await complete.Handle(
+            RegistrationCommand(
+                issued.Value.RegistrationToken,
+                Guid.Parse("01980b25-6400-7000-8000-000000000017"),
+                eventInstanceId,
+                expiry),
+            CancellationToken.None);
 
         await Assert.That(first.IsSuccess).IsTrue();
         await Assert.That(first.Value!.Replay).IsFalse();
         await Assert.That(replay.IsSuccess).IsTrue();
         await Assert.That(replay.Value!.Replay).IsTrue();
+        await Assert.That(alteredTokenResult.IsSuccess).IsFalse();
+        await Assert.That(alteredTokenResult.Error!.Code)
+            .IsEqualTo("registration_challenge_invalid");
+        await Assert.That(alteredTokenResult.Error.Category)
+            .IsEqualTo(ApplicationErrorCategory.Authentication);
+        await Assert.That(altered.IsSuccess).IsFalse();
+        await Assert.That(altered.Error!.Code).IsEqualTo("registration_challenge_invalid");
+        await Assert.That(altered.Error.Category).IsEqualTo(ApplicationErrorCategory.Authentication);
+        await Assert.That(selfConsistentAlteredResult.IsSuccess).IsFalse();
+        await Assert.That(selfConsistentAlteredResult.Error!.Code)
+            .IsEqualTo("registration_challenge_invalid");
+        await Assert.That(selfConsistentAlteredResult.Error.Category)
+            .IsEqualTo(ApplicationErrorCategory.Authentication);
+        await Assert.That(differentAttemptResult.IsSuccess).IsFalse();
+        await Assert.That(differentAttemptResult.Error!.Code)
+            .IsEqualTo("registration_challenge_invalid");
+        await Assert.That(differentAttemptResult.Error.Category)
+            .IsEqualTo(ApplicationErrorCategory.Authentication);
         await Assert.That(challenges.Value.Status).IsEqualTo(RegistrationChallengeStatus.Consumed);
+        await Assert.That(challenges.Value.AttemptCount).IsEqualTo(1);
+        await Assert.That(challenges.ReloadCount).IsEqualTo(1);
         await Assert.That(credentials.Values).Count().IsEqualTo(2);
         await Assert.That(credentialStore.StoredSecrets).Count().IsEqualTo(2);
         await Assert.That(instance.EventInstanceId).IsEqualTo(eventInstanceId);
         await Assert.That(instance.RegistrationState).IsEqualTo(InstanceRegistrationState.Registered);
     }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task RegistrationConcurrencyFailure_ReconcilesCommittedReceiptAndRevokesCandidates(
+        bool alterAttempt)
+    {
+        const string registrationToken = "concurrent-registration-token";
+        var initialInstance = AdoptedInstance();
+        var committedInstance = AdoptedInstance();
+        var initialChallenge = RegistrationChallengeFor(registrationToken);
+        var committedChallenge = RegistrationChallengeFor(registrationToken);
+        var instances = new StubManagedInstanceRepository(initialInstance);
+        var challenges = new RecordingChallengeRepository();
+        await challenges.AddAsync(initialChallenge, CancellationToken.None);
+        var winner = RegistrationCommand(
+            registrationToken,
+            Guid.Parse("01980b25-6400-7000-8000-000000000019"),
+            Guid.Parse("01980b25-6400-7000-8000-00000000001a"),
+            Now.UtcDateTime.AddDays(90));
+        committedInstance.Register(
+            new Uri(committedInstance.PublicEndpoint, "/api/management/"),
+            winner.EventInstanceId,
+            winner.EventVersion,
+            winner.ManagementApiVersion,
+            winner.RegistrationAttemptId,
+            winner.RequestHash,
+            Now.AddMinutes(1));
+        committedChallenge.TryConsume(
+            SHA256.HashData(Encoding.UTF8.GetBytes(registrationToken)),
+            Now.AddMinutes(1));
+        var submitted = alterAttempt
+            ? RegistrationCommand(
+                registrationToken,
+                Guid.Parse("01980b25-6400-7000-8000-00000000001b"),
+                winner.EventInstanceId,
+                Now.UtcDateTime.AddDays(90))
+            : winner;
+        var credentialStore = new RecordingMachineCredentialStore();
+        var concurrencyUnitOfWork = new ConcurrencyLosingUnitOfWork(() =>
+        {
+            instances.Replace(committedInstance);
+            challenges.Replace(committedChallenge);
+        });
+        var concurrencyClock = new FixedClock(Now.AddMinutes(1));
+        var concurrencyIntents = CredentialFileIntentTestSupport.Create(
+            concurrencyUnitOfWork,
+            concurrencyClock);
+        var handler = new CompleteManagedInstanceRegistrationCommandHandler(
+            instances,
+            challenges,
+            new RecordingMachineCredentialRepository(),
+            credentialStore,
+            concurrencyIntents.Coordinator,
+            concurrencyUnitOfWork,
+            new SequenceUuidGenerator(
+                Guid.Parse("01980b25-6400-7000-8000-00000000001c"),
+                Guid.Parse("01980b25-6400-7000-8000-00000000001d")),
+            concurrencyClock,
+            new FixedRequestContext(),
+            new RecordingAuditWriter());
+
+        var result = await handler.Handle(submitted, CancellationToken.None);
+
+        await Assert.That(result.IsSuccess).IsEqualTo(!alterAttempt);
+        if (alterAttempt)
+        {
+            await Assert.That(result.Error!.Code).IsEqualTo("registration_challenge_invalid");
+            await Assert.That(result.Error.Category).IsEqualTo(ApplicationErrorCategory.Authentication);
+        }
+        else
+        {
+            await Assert.That(result.Value!.Replay).IsTrue();
+        }
+
+        await Assert.That(credentialStore.StoredReferences).Count().IsEqualTo(2);
+        await Assert.That(credentialStore.RevokedReferences).IsEmpty();
+        await Assert.That(concurrencyIntents.Repository.Values).Count().IsEqualTo(2);
+        await Assert.That(concurrencyIntents.Repository.Values.All(intent =>
+            intent.Purpose == Event.ControlPlane.Domain.Security.CredentialFileIntentPurpose.Delete))
+            .IsTrue();
+    }
+
+    [Test]
+    public async Task RegistrationTransactionException_RevokesBothCandidateCredentials()
+    {
+        const string registrationToken = "transaction-failure-token";
+        var instances = new StubManagedInstanceRepository(AdoptedInstance());
+        var challenges = new RecordingChallengeRepository();
+        await challenges.AddAsync(
+            RegistrationChallengeFor(registrationToken),
+            CancellationToken.None);
+        var credentialStore = new RecordingMachineCredentialStore();
+        var transactionFailure = new InvalidOperationException("transaction failed");
+        var transactionUnitOfWork = new ThrowingUnitOfWork(transactionFailure);
+        var transactionClock = new FixedClock(Now.AddMinutes(1));
+        var transactionIntents = CredentialFileIntentTestSupport.Create(
+            transactionUnitOfWork,
+            transactionClock);
+        var handler = new CompleteManagedInstanceRegistrationCommandHandler(
+            instances,
+            challenges,
+            new RecordingMachineCredentialRepository(),
+            credentialStore,
+            transactionIntents.Coordinator,
+            transactionUnitOfWork,
+            new SequenceUuidGenerator(
+                Guid.Parse("01980b25-6400-7000-8000-00000000001e"),
+                Guid.Parse("01980b25-6400-7000-8000-00000000001f")),
+            transactionClock,
+            new FixedRequestContext(),
+            new RecordingAuditWriter());
+        var command = RegistrationCommand(
+            registrationToken,
+            Guid.Parse("01980b25-6400-7000-8000-000000000020"),
+            Guid.Parse("01980b25-6400-7000-8000-000000000021"),
+            Now.UtcDateTime.AddDays(90));
+
+        Exception? observed = null;
+        try
+        {
+            await handler.Handle(command, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            observed = exception;
+        }
+
+        await Assert.That(observed).IsSameReferenceAs(transactionFailure);
+        await Assert.That(credentialStore.StoredReferences).Count().IsEqualTo(2);
+        await Assert.That(credentialStore.RevokedReferences).IsEmpty();
+        await Assert.That(transactionIntents.Repository.Values).Count().IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task RegistrationSecondCredentialWriteFailure_QueuesBothCandidatesForCleanup()
+    {
+        const string registrationToken = "partial-credential-write-token";
+        var instances = new StubManagedInstanceRepository(AdoptedInstance());
+        var challenges = new RecordingChallengeRepository();
+        await challenges.AddAsync(
+            RegistrationChallengeFor(registrationToken),
+            CancellationToken.None);
+        var credentialStore = new RecordingMachineCredentialStore { FailOnStoreCall = 2 };
+        var unitOfWork = new ImmediateUnitOfWork();
+        var clock = new FixedClock(Now.AddMinutes(1));
+        var intents = CredentialFileIntentTestSupport.Create(unitOfWork, clock);
+        var handler = new CompleteManagedInstanceRegistrationCommandHandler(
+            instances,
+            challenges,
+            new RecordingMachineCredentialRepository(),
+            credentialStore,
+            intents.Coordinator,
+            unitOfWork,
+            new SequenceUuidGenerator(
+                Guid.Parse("01980b25-6400-7000-8000-000000000028"),
+                Guid.Parse("01980b25-6400-7000-8000-000000000029")),
+            clock,
+            new FixedRequestContext(),
+            new RecordingAuditWriter());
+
+        var result = await handler.Handle(
+            RegistrationCommand(
+                registrationToken,
+                Guid.Parse("01980b25-6400-7000-8000-000000000022"),
+                Guid.Parse("01980b25-6400-7000-8000-000000000023"),
+                Now.UtcDateTime.AddDays(90)),
+            CancellationToken.None);
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Error!.Code).IsEqualTo("machine_credential_store_unavailable");
+        await Assert.That(credentialStore.StoredReferences).HasSingleItem();
+        await Assert.That(credentialStore.RevokedReferences).IsEmpty();
+        await Assert.That(intents.Repository.Values).Count().IsEqualTo(2);
+        await Assert.That(intents.Repository.Values.All(intent =>
+            intent.Purpose == CredentialFileIntentPurpose.Delete)).IsTrue();
+    }
+
+    [Test]
+    public async Task RegistrationChallengeExpiryDuringCredentialWrites_RejectsAndQueuesBothCandidates()
+    {
+        const string registrationToken = "challenge-expiry-during-write-token";
+        var instances = new StubManagedInstanceRepository(AdoptedInstance());
+        var challenges = new RecordingChallengeRepository();
+        var challenge = RegistrationChallengeFor(registrationToken);
+        await challenges.AddAsync(challenge, CancellationToken.None);
+        var clock = new MutableClock(Now.AddMinutes(1));
+        var credentialStore = new RecordingMachineCredentialStore
+        {
+            AfterStoreCall = call =>
+            {
+                if (call == 2)
+                {
+                    clock.Value = challenge.ExpiresAt.AddTicks(1);
+                }
+            }
+        };
+        var credentials = new RecordingMachineCredentialRepository();
+        var unitOfWork = new ImmediateUnitOfWork();
+        var intents = CredentialFileIntentTestSupport.Create(unitOfWork, clock);
+        var handler = new CompleteManagedInstanceRegistrationCommandHandler(
+            instances,
+            challenges,
+            credentials,
+            credentialStore,
+            intents.Coordinator,
+            unitOfWork,
+            new SequenceUuidGenerator(
+                Guid.Parse("01980b25-6400-7000-8000-00000000002a"),
+                Guid.Parse("01980b25-6400-7000-8000-00000000002b"),
+                Guid.Parse("01980b25-6400-7000-8000-00000000002e")),
+            clock,
+            new FixedRequestContext(),
+            new RecordingAuditWriter());
+
+        var result = await handler.Handle(
+            RegistrationCommand(
+                registrationToken,
+                Guid.Parse("01980b25-6400-7000-8000-000000000024"),
+                Guid.Parse("01980b25-6400-7000-8000-000000000025"),
+                Now.UtcDateTime.AddDays(90)),
+            CancellationToken.None);
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Error!.Code).IsEqualTo("registration_challenge_invalid");
+        await Assert.That(credentials.Values).IsEmpty();
+        await Assert.That(challenge.Status).IsEqualTo(RegistrationChallengeStatus.Active);
+        await Assert.That(challenge.AttemptCount).IsEqualTo(0);
+        await Assert.That(intents.Repository.Values).Count().IsEqualTo(2);
+        await Assert.That(intents.Repository.Values.All(intent =>
+            intent.Purpose == CredentialFileIntentPurpose.Delete)).IsTrue();
+    }
+
+    [Test]
+    public async Task CredentialExpiryDuringRegistrationWrites_RejectsBeforeBindingCandidates()
+    {
+        const string registrationToken = "credential-expiry-during-write-token";
+        var instances = new StubManagedInstanceRepository(AdoptedInstance());
+        var challenges = new RecordingChallengeRepository();
+        await challenges.AddAsync(
+            RegistrationChallengeFor(registrationToken),
+            CancellationToken.None);
+        var clock = new MutableClock(Now.AddMinutes(1));
+        var credentialStore = new RecordingMachineCredentialStore
+        {
+            AfterStoreCall = call =>
+            {
+                if (call == 2)
+                {
+                    clock.Value = Now.AddMinutes(3);
+                }
+            }
+        };
+        var credentials = new RecordingMachineCredentialRepository();
+        var unitOfWork = new ImmediateUnitOfWork();
+        var intents = CredentialFileIntentTestSupport.Create(unitOfWork, clock);
+        var handler = new CompleteManagedInstanceRegistrationCommandHandler(
+            instances,
+            challenges,
+            credentials,
+            credentialStore,
+            intents.Coordinator,
+            unitOfWork,
+            new SequenceUuidGenerator(
+                Guid.Parse("01980b25-6400-7000-8000-00000000002c"),
+                Guid.Parse("01980b25-6400-7000-8000-00000000002d"),
+                Guid.Parse("01980b25-6400-7000-8000-00000000002f")),
+            clock,
+            new FixedRequestContext(),
+            new RecordingAuditWriter());
+
+        var result = await handler.Handle(
+            RegistrationCommand(
+                registrationToken,
+                Guid.Parse("01980b25-6400-7000-8000-000000000026"),
+                Guid.Parse("01980b25-6400-7000-8000-000000000027"),
+                Now.UtcDateTime.AddMinutes(2)),
+            CancellationToken.None);
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Error!.Code).IsEqualTo("machine_credential_expiry_invalid");
+        await Assert.That(credentials.Values).IsEmpty();
+        await Assert.That(intents.Repository.Values).Count().IsEqualTo(2);
+        await Assert.That(intents.Repository.Values.All(intent =>
+            intent.Purpose == CredentialFileIntentPurpose.Delete)).IsTrue();
+    }
+
+    private static ManagedEventInstance AdoptedInstance() =>
+        ManagedEventInstance.CreateAdopted(
+            InstanceId,
+            CustomerId,
+            "ISLAMU Event Production",
+            EventDeploymentMode.SingleTenant,
+            ManagedEventEnvironment.Production,
+            new Uri("https://events.islamu.example"),
+            Now);
+
+    private static RegistrationChallenge RegistrationChallengeFor(string token) =>
+        RegistrationChallenge.CreateSha256(
+            Guid.CreateVersion7(),
+            null,
+            InstanceId,
+            SHA256.HashData(Encoding.UTF8.GetBytes(token)),
+            RegistrationChallenge.MaximumAttempts,
+            Now,
+            Now.Add(RegistrationChallenge.MaximumLifetime));
 
     private static CompleteManagedInstanceRegistrationCommand RegistrationCommand(
         string registrationToken,
@@ -617,14 +1028,15 @@ public sealed class ManagedEventInstanceFeatureTests
         Guid registrationAttemptId,
         Guid eventInstanceId,
         ManagedInstanceCredentialInput eventToControlPlane,
-        ManagedInstanceCredentialInput controlPlaneToEvent)
+        ManagedInstanceCredentialInput controlPlaneToEvent,
+        string eventVersion = "1.2.3")
     {
         var canonical = string.Join('\n',
             registrationAttemptId.ToString("D"),
             InstanceId.ToString("D"),
             eventInstanceId.ToString("D"),
             EventManagementContract.ApiVersion,
-            "1.2.3",
+            eventVersion,
             EventDeploymentMode.SingleTenant.ToString(),
             eventToControlPlane.KeyId,
             Fingerprint(eventToControlPlane.Secret),
@@ -712,6 +1124,7 @@ public sealed class ManagedEventInstanceFeatureTests
         : IManagedEventInstanceRepository
     {
         private ManagedEventInstance? _value = value;
+        public List<ManagedEventInstance> Added { get; } = [];
 
         public Task<int> CountByCustomerAsync(
             Guid customerAccountId,
@@ -748,9 +1161,13 @@ public sealed class ManagedEventInstanceFeatureTests
 
         public Task AddAsync(ManagedEventInstance instance, CancellationToken cancellationToken)
         {
+            Added.Add(instance);
             _value = instance;
             return Task.CompletedTask;
         }
+
+        public void Reset() => _value = null;
+        public void Replace(ManagedEventInstance instance) => _value = instance;
     }
 
     private sealed class StubBindingRepository
@@ -814,6 +1231,20 @@ public sealed class ManagedEventInstanceFeatureTests
     private sealed class RecordingChallengeRepository : IRegistrationChallengeRepository
     {
         public RegistrationChallenge? Value { get; private set; }
+        public int ReloadCount { get; private set; }
+
+        public Task<RegistrationChallenge?> GetByIdAsync(
+            Guid id,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(Value?.Id == id ? Value : null);
+
+        public Task<RegistrationChallenge?> ReloadAsync(
+            Guid id,
+            CancellationToken cancellationToken)
+        {
+            ReloadCount++;
+            return GetByIdAsync(id, cancellationToken);
+        }
 
         public Task<RegistrationChallenge?> GetActiveByInstanceIdAsync(
             Guid managedEventInstanceId,
@@ -824,11 +1255,22 @@ public sealed class ManagedEventInstanceFeatureTests
                         ? Value
                         : null);
 
+        public Task<RegistrationChallenge?> GetAuthenticatableByInstanceIdAsync(
+            Guid managedEventInstanceId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(
+                Value is { Status: RegistrationChallengeStatus.Active or RegistrationChallengeStatus.Consumed }
+                    && Value.ManagedEventInstanceId == managedEventInstanceId
+                        ? Value
+                        : null);
+
         public Task AddAsync(RegistrationChallenge challenge, CancellationToken cancellationToken)
         {
             Value = challenge;
             return Task.CompletedTask;
         }
+
+        public void Replace(RegistrationChallenge challenge) => Value = challenge;
     }
 
     private sealed class RecordingMachineCredentialRepository : IMachineCredentialMetadataRepository
@@ -867,15 +1309,49 @@ public sealed class ManagedEventInstanceFeatureTests
 
     private sealed class RecordingMachineCredentialStore : IMachineCredentialStore
     {
+        private readonly object _gate = new();
+        private int _storeCalls;
         public List<string> StoredSecrets { get; } = [];
+        public List<MachineCredentialReference> StoredReferences { get; } = [];
+        public List<MachineCredentialReference> RevokedReferences { get; } = [];
+        public int? FailOnStoreCall { get; init; }
+        public Action<int>? AfterStoreCall { get; init; }
+
+        public MachineCredentialReference ReserveReference() =>
+            new($"machine:{Guid.CreateVersion7():N}");
+
+        public Task StoreAsync(
+            MachineCredentialReference reference,
+            ReadOnlyMemory<char> credential,
+            CancellationToken cancellationToken)
+        {
+            lock (_gate)
+            {
+                if (++_storeCalls == FailOnStoreCall)
+                {
+                    throw new IOException("simulated protected-store failure");
+                }
+
+                StoredSecrets.Add(new string(credential.Span));
+                StoredReferences.Add(reference);
+                AfterStoreCall?.Invoke(_storeCalls);
+            }
+
+            return Task.CompletedTask;
+        }
 
         public Task<MachineCredentialReference> StoreAsync(
             ReadOnlyMemory<char> credential,
             CancellationToken cancellationToken)
         {
-            StoredSecrets.Add(new string(credential.Span));
-            return Task.FromResult(new MachineCredentialReference(
-                $"machine:{Guid.CreateVersion7():N}"));
+            var reference = new MachineCredentialReference($"machine:{Guid.CreateVersion7():N}");
+            lock (_gate)
+            {
+                StoredSecrets.Add(new string(credential.Span));
+                StoredReferences.Add(reference);
+            }
+
+            return Task.FromResult(reference);
         }
 
         public Task<TResult> UseAsync<TResult>(
@@ -892,8 +1368,15 @@ public sealed class ManagedEventInstanceFeatureTests
 
         public Task RevokeAsync(
             MachineCredentialReference reference,
-            CancellationToken cancellationToken) =>
-            Task.CompletedTask;
+            CancellationToken cancellationToken)
+        {
+            lock (_gate)
+            {
+                RevokedReferences.Add(reference);
+            }
+
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class EmptyMachineCredentialRepository : IMachineCredentialMetadataRepository
@@ -1263,6 +1746,55 @@ public sealed class ManagedEventInstanceFeatureTests
             await operation(cancellationToken);
     }
 
+    private sealed class RetryingUnitOfWork(Action reset) : IUnitOfWork
+    {
+        public async Task ExecuteInTransactionAsync(
+            Func<CancellationToken, Task> operation,
+            CancellationToken cancellationToken)
+        {
+            await operation(cancellationToken);
+            reset();
+            await operation(cancellationToken);
+        }
+
+        public async Task<T> ExecuteInTransactionAsync<T>(
+            Func<CancellationToken, Task<T>> operation,
+            CancellationToken cancellationToken)
+        {
+            await operation(cancellationToken);
+            reset();
+            return await operation(cancellationToken);
+        }
+    }
+
+    private sealed class ConcurrencyLosingUnitOfWork(Action publishWinner) : IUnitOfWork
+    {
+        public Task ExecuteInTransactionAsync(
+            Func<CancellationToken, Task> operation,
+            CancellationToken cancellationToken) => operation(cancellationToken);
+
+        public Task<T> ExecuteInTransactionAsync<T>(
+            Func<CancellationToken, Task<T>> operation,
+            CancellationToken cancellationToken)
+        {
+            publishWinner();
+            return Task.FromException<T>(new UnitOfWorkConcurrencyException(
+                new InvalidOperationException("lost optimistic concurrency race")));
+        }
+    }
+
+    private sealed class ThrowingUnitOfWork(Exception failure) : IUnitOfWork
+    {
+        public Task ExecuteInTransactionAsync(
+            Func<CancellationToken, Task> operation,
+            CancellationToken cancellationToken) => operation(cancellationToken);
+
+        public Task<T> ExecuteInTransactionAsync<T>(
+            Func<CancellationToken, Task<T>> operation,
+            CancellationToken cancellationToken) =>
+            Task.FromException<T>(failure);
+    }
+
     private sealed class ReclaimingLeaseManager(ProvisioningOperation operation)
         : IOperationLeaseManager
     {
@@ -1349,6 +1881,7 @@ public sealed class ManagedEventInstanceFeatureTests
 
         public Guid New() => _values.Dequeue();
     }
+
 
     private sealed class FixedClock(DateTimeOffset value) : IClock
     {

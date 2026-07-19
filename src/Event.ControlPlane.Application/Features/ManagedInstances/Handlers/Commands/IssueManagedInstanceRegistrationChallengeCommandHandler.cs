@@ -18,6 +18,7 @@ using MediatR;
 namespace Event.ControlPlane.Application.Features.ManagedInstances;
 public sealed class IssueManagedInstanceRegistrationChallengeCommandHandler(
     ActivePartnerManagedInstanceAccess access,
+    IManagedEventInstanceRepository managedInstances,
     IRegistrationChallengeRepository registrationChallenges,
     IUnitOfWork unitOfWork,
     IUuidGenerator uuidGenerator,
@@ -54,18 +55,31 @@ public sealed class IssueManagedInstanceRegistrationChallengeCommandHandler(
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
         var tokenHash = SHA256.HashData(Encoding.UTF8.GetBytes(token));
         var now = clock.UtcNow;
-        var challenge = RegistrationChallenge.CreateSha256(
-            uuidGenerator.New(),
-            context.Value.Instance.DeploymentId,
-            context.Value.Instance.Id,
-            tokenHash,
-            maximumAttempts: 5,
-            now,
-            now.Add(RegistrationChallenge.MaximumLifetime));
+        var challengeId = uuidGenerator.New();
+        var auditEntryId = uuidGenerator.New();
 
         var result = await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
+                var instance = await managedInstances.ReloadAsync(
+                    request.ManagedEventInstanceId,
+                    transactionCancellationToken);
+                if (instance is null)
+                {
+                    return Failed<ManagedInstanceRegistrationChallengeView>(
+                        "managed_event_instance_not_found",
+                        ApplicationErrorCategory.NotFound,
+                        "The managed Event instance was not found.");
+                }
+
+                if (instance.RegistrationState != InstanceRegistrationState.Pending)
+                {
+                    return Failed<ManagedInstanceRegistrationChallengeView>(
+                        "managed_event_instance_already_registered",
+                        ApplicationErrorCategory.Conflict,
+                        "Only pending managed Event instances can receive a registration challenge.");
+                }
+
                 var active = await registrationChallenges.GetActiveByInstanceIdAsync(
                     request.ManagedEventInstanceId,
                     transactionCancellationToken);
@@ -78,10 +92,18 @@ public sealed class IssueManagedInstanceRegistrationChallengeCommandHandler(
                 }
 
                 active?.Expire(now);
+                var challenge = RegistrationChallenge.CreateSha256(
+                    challengeId,
+                    instance.DeploymentId,
+                    instance.Id,
+                    tokenHash,
+                    maximumAttempts: 5,
+                    now,
+                    now.Add(RegistrationChallenge.MaximumLifetime));
                 await registrationChallenges.AddAsync(challenge, transactionCancellationToken);
                 await auditWriter.AppendAsync(
                     AuditEntry.Create(
-                        uuidGenerator.New(),
+                        auditEntryId,
                         AuditActorKind.HumanOperator,
                         currentActor.Subject
                             ?? throw new InvalidOperationException("The operator subject is unavailable."),
@@ -114,4 +136,3 @@ public sealed class IssueManagedInstanceRegistrationChallengeCommandHandler(
         string message) =>
         CommandResult<T>.Failed(new ApplicationError(code, category, message));
 }
-

@@ -9,6 +9,8 @@ public interface IRegistrationChallengeRepository
 {
     Task<RegistrationChallenge?> GetByIdAsync(Guid id, CancellationToken cancellationToken) =>
         Task.FromResult<RegistrationChallenge?>(null);
+    Task<RegistrationChallenge?> ReloadAsync(Guid id, CancellationToken cancellationToken) =>
+        GetByIdAsync(id, cancellationToken);
     Task<RegistrationChallenge?> GetActiveByInstanceIdAsync(
         Guid managedEventInstanceId,
         CancellationToken cancellationToken);

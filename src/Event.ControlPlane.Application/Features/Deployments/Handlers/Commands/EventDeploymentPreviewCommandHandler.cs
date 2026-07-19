@@ -18,6 +18,7 @@ public sealed class EventDeploymentPreviewCommandHandler(
     ActivePartnerDeploymentAccess access,
     IEventDeploymentRepository deployments,
     IEventDeploymentRevisionRepository revisions,
+    IInfrastructureConnectionRepository infrastructureConnections,
     ICoolifyClient coolifyClient,
     DeploymentSpecificationCanonicalizer canonicalizer,
     EventDeploymentPreviewBuilder previewBuilder,
@@ -63,17 +64,29 @@ public sealed class EventDeploymentPreviewCommandHandler(
         }
 
         var now = clock.UtcNow;
-        var deployment = EventDeployment.Create(
-            deploymentId,
-            request.CustomerAccountId,
-            request.InfrastructureConnectionId,
-            request.DisplayName,
-            specification.Value!,
-            now);
-        var revision = CreateRevision(deploymentId, 1, canonical.Value!, now);
-        await unitOfWork.ExecuteInTransactionAsync(
+        var revisionId = uuidGenerator.New();
+        return await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
+                var attemptSpecification = CreateSpecification(request.Specification!);
+                if (!attemptSpecification.IsSuccess)
+                {
+                    return Failed(attemptSpecification.Error!);
+                }
+
+                var deployment = EventDeployment.Create(
+                    deploymentId,
+                    request.CustomerAccountId,
+                    request.InfrastructureConnectionId,
+                    request.DisplayName,
+                    attemptSpecification.Value!,
+                    now);
+                var revision = CreateRevision(
+                    revisionId,
+                    deploymentId,
+                    1,
+                    canonical.Value!,
+                    now);
                 await deployments.AddAsync(deployment, transactionCancellationToken);
                 await revisions.AddAsync(revision, transactionCancellationToken);
                 await auditWriter.AppendAsync(
@@ -83,9 +96,9 @@ public sealed class EventDeploymentPreviewCommandHandler(
                         revision,
                         now),
                     transactionCancellationToken);
+                return Succeeded(deployment, revision, canonical.Value!.Document);
             },
             cancellationToken);
-        return Succeeded(deployment, revision, canonical.Value!.Document);
     }
 
     public async Task<CommandResult<EventDeploymentPreviewResult>> Handle(
@@ -121,8 +134,6 @@ public sealed class EventDeploymentPreviewCommandHandler(
             return Failed(discoverableError);
         }
 
-        var latest = await revisions.GetLatestAsync(request.DeploymentId, cancellationToken);
-        var revisionNumber = checked((latest?.Revision ?? 0) + 1);
         var canonical = await BuildPreviewAsync(
             request.DeploymentId,
             specification.Value!,
@@ -134,15 +145,59 @@ public sealed class EventDeploymentPreviewCommandHandler(
         }
 
         var now = clock.UtcNow;
-        var revision = CreateRevision(
-            request.DeploymentId,
-            revisionNumber,
-            canonical.Value!,
-            now);
-        await unitOfWork.ExecuteInTransactionAsync(
+        var revisionId = uuidGenerator.New();
+        return await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
-                context.Value.Deployment.UpdateDesiredState(specification.Value!, now);
+                await deployments.AcquireMutationLockAsync(
+                    request.DeploymentId,
+                    transactionCancellationToken);
+                var deployment = await deployments.ReloadAsync(
+                    request.DeploymentId,
+                    transactionCancellationToken)
+                    ?? throw new InvalidOperationException("The Event deployment could not be reloaded.");
+                if (deployment.Status == EventDeploymentStatus.Archived)
+                {
+                    return Failed(new ApplicationError(
+                        "deployment_archived",
+                        ApplicationErrorCategory.Conflict,
+                        "An archived deployment cannot be previewed."));
+                }
+
+                var connection = await infrastructureConnections.ReloadAsync(
+                    deployment.InfrastructureConnectionId,
+                    transactionCancellationToken);
+                if (connection is null)
+                {
+                    return Failed(new ApplicationError(
+                        "coolify_connection_not_found",
+                        ApplicationErrorCategory.NotFound,
+                        "The Coolify connection was not found."));
+                }
+
+                var attemptDiscoverableError = ActivePartnerDeploymentAccess.EnsureDiscoverable(connection);
+                if (attemptDiscoverableError is not null)
+                {
+                    return Failed(attemptDiscoverableError);
+                }
+
+                var latest = await revisions.GetLatestAsync(
+                    request.DeploymentId,
+                    transactionCancellationToken);
+                var revisionNumber = checked((latest?.Revision ?? 0) + 1);
+                var attemptSpecification = CreateSpecification(request.Specification!);
+                if (!attemptSpecification.IsSuccess)
+                {
+                    return Failed(attemptSpecification.Error!);
+                }
+
+                deployment.UpdateDesiredState(attemptSpecification.Value!, now);
+                var revision = CreateRevision(
+                    revisionId,
+                    request.DeploymentId,
+                    revisionNumber,
+                    canonical.Value!,
+                    now);
                 await revisions.AddAsync(revision, transactionCancellationToken);
                 await auditWriter.AppendAsync(
                     CreateAudit(
@@ -151,9 +206,9 @@ public sealed class EventDeploymentPreviewCommandHandler(
                         revision,
                         now),
                     transactionCancellationToken);
+                return Succeeded(deployment, revision, canonical.Value!.Document);
             },
             cancellationToken);
-        return Succeeded(context.Value.Deployment, revision, canonical.Value!.Document);
     }
 
     private async Task<CommandResult<CanonicalDeploymentPreview>> BuildPreviewAsync(
@@ -189,7 +244,7 @@ public sealed class EventDeploymentPreviewCommandHandler(
         EventDeploymentSpecification specification,
         CancellationToken cancellationToken)
     {
-        var credential = new ConnectorCredentialReference(connection.CredentialReference);
+        var credential = new ConnectorCredentialReference(connection.RequireCredentialReference());
         var serversTask = coolifyClient.ListServersAsync(
             connection.Endpoint,
             credential,
@@ -249,12 +304,13 @@ public sealed class EventDeploymentPreviewCommandHandler(
     }
 
     private EventDeploymentRevision CreateRevision(
+        Guid revisionId,
         Guid deploymentId,
         long revision,
         CanonicalDeploymentPreview canonical,
         DateTimeOffset createdAt) =>
         EventDeploymentRevision.CreateDraft(
-            uuidGenerator.New(),
+            revisionId,
             deploymentId,
             revision,
             canonical.SpecificationJson,

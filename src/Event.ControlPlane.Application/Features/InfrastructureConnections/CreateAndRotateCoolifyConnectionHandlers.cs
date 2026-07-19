@@ -7,19 +7,20 @@ using Event.ControlPlane.Application.Infrastructure;
 using Event.ControlPlane.Application.Persistence;
 using Event.ControlPlane.Application.Security;
 using Event.ControlPlane.Domain.Infrastructure;
+using Event.ControlPlane.Domain.Security;
 using FluentValidation;
 using MediatR;
-using Microsoft.Extensions.Logging;
 
 namespace Event.ControlPlane.Application.Features.InfrastructureConnections;
 
 public sealed class RotateCoolifyCredentialCommandHandler(
     ActivePartnerConnectionAccess access,
+    IInfrastructureConnectionRepository connections,
     IConnectorCredentialStore credentialStore,
     ICoolifyClient coolifyClient,
     IUnitOfWork unitOfWork,
     IClock clock,
-    ILogger<RotateCoolifyCredentialCommandHandler> logger)
+    CredentialFileIntentCoordinator credentialIntents)
     : IRequestHandler<RotateCoolifyCredentialCommand, CommandResult<InfrastructureConnectionView>>
 {
     public async Task<CommandResult<InfrastructureConnectionView>> Handle(
@@ -40,9 +41,22 @@ public sealed class RotateCoolifyCredentialCommandHandler(
             return ConnectionMustBeEnabled();
         }
 
-        var candidateReference = await credentialStore.StoreAsync(
-            request.Credential,
-            cancellationToken);
+        var candidateReference = credentialStore.ReserveReference();
+        var stagedIntent = (await credentialIntents.StageAsync(
+            [(CredentialFileKind.Connector, candidateReference.Value)],
+            cancellationToken))[0];
+        try
+        {
+            await credentialStore.StoreAsync(
+                candidateReference,
+                request.Credential,
+                cancellationToken);
+        }
+        catch
+        {
+            await credentialIntents.AbandonBestEffortAsync([stagedIntent.Id]);
+            throw;
+        }
         CommandResult<CoolifyConnectionCapabilities> validation;
         try
         {
@@ -54,40 +68,47 @@ public sealed class RotateCoolifyCredentialCommandHandler(
         }
         catch
         {
-            await credentialStore.RevokeAsync(candidateReference, CancellationToken.None);
+            await credentialIntents.AbandonBestEffortAsync([stagedIntent.Id]);
             throw;
         }
 
         if (!validation.IsSuccess)
         {
-            await credentialStore.RevokeAsync(candidateReference, CancellationToken.None);
+            await credentialIntents.AbandonBestEffortAsync([stagedIntent.Id]);
             return CommandResult<InfrastructureConnectionView>.Failed(validation.Error!);
         }
 
-        var previousReference = new ConnectorCredentialReference(connection.CredentialReference);
         var now = clock.UtcNow;
-        await unitOfWork.ExecuteInTransactionAsync(
-            transactionCancellationToken =>
-            {
-                connection.ReplaceCredentialReference(candidateReference.Value, now);
-                connection.ReplaceDeclaredTokenPermissions(request.TokenPermissions, now);
-                connection.RecordSuccessfulValidation(
-                    validation.Value!.ProviderVersion,
-                    validation.Value.SnapshotVersion,
-                    validation.Value.EffectiveFor(request.TokenPermissions),
-                    now);
-                return Task.CompletedTask;
-            },
-            cancellationToken);
         try
         {
-            await credentialStore.RevokeAsync(previousReference, CancellationToken.None);
+            await unitOfWork.ExecuteInTransactionAsync(
+                async transactionCancellationToken =>
+                {
+                    connection = await connections.ReloadAsync(connection.Id, transactionCancellationToken)
+                        ?? throw new InvalidOperationException("The Coolify connection could not be reloaded.");
+                    var previousReference = new ConnectorCredentialReference(
+                        connection.RequireCredentialReference());
+                    connection.ReplaceCredentialReference(candidateReference.Value, now);
+                    connection.ReplaceDeclaredTokenPermissions(request.TokenPermissions, now);
+                    connection.RecordSuccessfulValidation(
+                        validation.Value!.ProviderVersion,
+                        validation.Value.SnapshotVersion,
+                        validation.Value.EffectiveFor(request.TokenPermissions),
+                        now);
+                    await credentialIntents.BindInCurrentTransactionAsync(
+                        stagedIntent.Id,
+                        transactionCancellationToken);
+                    await credentialIntents.QueueDeleteInCurrentTransactionAsync(
+                        CredentialFileKind.Connector,
+                        previousReference.Value,
+                        transactionCancellationToken);
+                },
+                cancellationToken);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is not TransactionCommitUnknownException)
         {
-            logger.LogWarning(
-                "Previous Coolify credential cleanup remains pending after rotation: {FailureType}",
-                exception.GetType().Name);
+            await credentialIntents.AbandonBestEffortAsync([stagedIntent.Id]);
+            throw;
         }
 
         return CommandResult<InfrastructureConnectionView>.Succeeded(

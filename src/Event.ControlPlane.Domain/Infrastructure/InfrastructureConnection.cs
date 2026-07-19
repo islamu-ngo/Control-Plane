@@ -47,7 +47,7 @@ public sealed class InfrastructureConnection
     public Guid PartnerAccountId { get; }
     public Uri Endpoint { get; private set; }
     public string TeamReference { get; private set; }
-    public string CredentialReference { get; private set; }
+    public string? CredentialReference { get; private set; }
     public InfrastructureConnectionStatus Status { get; private set; }
     public DateTimeOffset? LastValidatedAt { get; private set; }
     public DateTimeOffset? LastSuccessfulValidationAt { get; private set; }
@@ -186,8 +186,13 @@ public sealed class InfrastructureConnection
         EnsureNotRevoked();
         EnsureChangedAt(revokedAt);
         Status = InfrastructureConnectionStatus.Revoked;
+        CredentialReference = null;
         UpdatedAt = revokedAt;
     }
+
+    public string RequireCredentialReference() =>
+        CredentialReference
+        ?? throw new InvalidOperationException("The infrastructure connection has no active credential.");
 
     private void EnsureEnabled()
     {

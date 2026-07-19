@@ -12,6 +12,7 @@ using Event.ControlPlane.Application.Security;
 using Event.ControlPlane.Domain.Deployments;
 using Event.ControlPlane.Domain.Evidence;
 using Event.ControlPlane.Domain.Registration;
+using Event.ControlPlane.Domain.Security;
 using FluentValidation;
 using MediatR;
 
@@ -21,6 +22,7 @@ public sealed class CompleteManagedInstanceRegistrationCommandHandler(
     IRegistrationChallengeRepository registrationChallenges,
     IMachineCredentialMetadataRepository machineCredentials,
     IMachineCredentialStore credentialStore,
+    CredentialFileIntentCoordinator credentialIntents,
     IUnitOfWork unitOfWork,
     IUuidGenerator uuidGenerator,
     IClock clock,
@@ -48,19 +50,31 @@ public sealed class CompleteManagedInstanceRegistrationCommandHandler(
         }
 
         var managementEndpoint = new Uri(instance.PublicEndpoint, "/api/management/");
-        if (instance.MatchesRegistrationReceipt(request.RegistrationAttemptId, request.RequestHash))
+        bool hasRegistrationReceipt = instance.RegistrationState != InstanceRegistrationState.Pending;
+        var contractError = ValidateContract(request, clock.UtcNow);
+        if (contractError is not null)
         {
-            ControlPlaneTelemetry.RecordRegistration("completed", "replayed");
-            return CommandResult<ManagedInstanceRegistrationAcknowledgement>.Succeeded(
-                Acknowledgement(instance, request.RegistrationAttemptId, managementEndpoint, replay: true));
+            return hasRegistrationReceipt
+                ? InvalidConsumedReplay()
+                : CommandResult<ManagedInstanceRegistrationAcknowledgement>.Failed(contractError);
         }
 
-        if (instance.RegistrationState != InstanceRegistrationState.Pending)
+        var now = clock.UtcNow;
+        var candidateHash = SHA256.HashData(Encoding.UTF8.GetBytes(request.RegistrationToken));
+        if (hasRegistrationReceipt)
         {
-            return Failed(
-                "registration_receipt_conflict",
-                ApplicationErrorCategory.Conflict,
-                "The managed Event instance was registered by a different attempt.");
+            var replayChallenge = await registrationChallenges.GetAuthenticatableByInstanceIdAsync(
+                request.ManagedEventInstanceId,
+                cancellationToken);
+            if (instance.MatchesRegistrationReceipt(request.RegistrationAttemptId, request.RequestHash)
+                && IsConsumedTokenMatch(replayChallenge, candidateHash))
+            {
+                ControlPlaneTelemetry.RecordRegistration("completed", "replayed");
+                return CommandResult<ManagedInstanceRegistrationAcknowledgement>.Succeeded(
+                    Acknowledgement(instance, request.RegistrationAttemptId, managementEndpoint, replay: true));
+            }
+
+            return InvalidConsumedReplay();
         }
 
         if (request.DeploymentMode != instance.EventDeploymentMode)
@@ -69,12 +83,6 @@ public sealed class CompleteManagedInstanceRegistrationCommandHandler(
                 "event_deployment_mode_mismatch",
                 ApplicationErrorCategory.Conflict,
                 "The Event deployment mode does not match the managed instance contract.");
-        }
-
-        var contractError = ValidateContract(request, clock.UtcNow);
-        if (contractError is not null)
-        {
-            return CommandResult<ManagedInstanceRegistrationAcknowledgement>.Failed(contractError);
         }
 
         var challenge = await registrationChallenges.GetActiveByInstanceIdAsync(
@@ -88,13 +96,16 @@ public sealed class CompleteManagedInstanceRegistrationCommandHandler(
                 "The registration challenge is invalid or no longer active.");
         }
 
-        var now = clock.UtcNow;
-        var candidateHash = SHA256.HashData(Encoding.UTF8.GetBytes(request.RegistrationToken));
-        if (challenge.TryConsume(candidateHash, now) != RegistrationChallengeResult.Consumed)
+        if (!challenge.IsAuthenticatable(candidateHash, now))
         {
             await unitOfWork.ExecuteInTransactionAsync(
-                transactionCancellationToken =>
+                async transactionCancellationToken =>
                 {
+                    challenge = await registrationChallenges.ReloadAsync(
+                        challenge.Id,
+                        transactionCancellationToken)
+                        ?? throw new InvalidOperationException("The registration challenge could not be reloaded.");
+                    challenge.TryConsume(candidateHash, now);
                     if (challenge.Status == RegistrationChallengeStatus.AttemptsExhausted)
                     {
                         challenge.RequestBootstrapSecretCleanup(
@@ -102,7 +113,7 @@ public sealed class CompleteManagedInstanceRegistrationCommandHandler(
                             now);
                     }
 
-                    return auditWriter.AppendAsync(
+                    await auditWriter.AppendAsync(
                         RegistrationAudit(
                             challenge.Id,
                             request.ManagedEventInstanceId,
@@ -121,85 +132,169 @@ public sealed class CompleteManagedInstanceRegistrationCommandHandler(
 
         var eventToControlPlaneFingerprint = Fingerprint(request.EventToControlPlaneCredential.Secret);
         var controlPlaneToEventFingerprint = Fingerprint(request.ControlPlaneToEventCredential.Secret);
-        MachineCredentialReference eventToControlPlaneReference;
-        MachineCredentialReference controlPlaneToEventReference;
+        var eventToControlPlaneReference = credentialStore.ReserveReference();
+        var controlPlaneToEventReference = credentialStore.ReserveReference();
+        IReadOnlyList<CredentialFileIntent> stagedIntents = await credentialIntents.StageAsync(
+            [
+                (CredentialFileKind.Machine, eventToControlPlaneReference.Value),
+                (CredentialFileKind.Machine, controlPlaneToEventReference.Value)
+            ],
+            cancellationToken);
         try
         {
-            eventToControlPlaneReference = await credentialStore.StoreAsync(
+            await credentialStore.StoreAsync(
+                eventToControlPlaneReference,
                 request.EventToControlPlaneCredential.Secret.AsMemory(),
                 cancellationToken);
-            try
-            {
-                controlPlaneToEventReference = await credentialStore.StoreAsync(
-                    request.ControlPlaneToEventCredential.Secret.AsMemory(),
-                    cancellationToken);
-            }
-            catch
-            {
-                await credentialStore.RevokeAsync(eventToControlPlaneReference, CancellationToken.None);
-                throw;
-            }
+            await credentialStore.StoreAsync(
+                controlPlaneToEventReference,
+                request.ControlPlaneToEventCredential.Secret.AsMemory(),
+                cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
+            await credentialIntents.AbandonBestEffortAsync(stagedIntents.Select(intent => intent.Id));
             return Failed(
                 "machine_credential_store_unavailable",
                 ApplicationErrorCategory.Dependency,
                 "The machine credential store is unavailable.");
         }
 
-        var eventToControlPlane = MachineCredentialMetadata.Create(
-            uuidGenerator.New(),
-            instance.Id,
-            MachineCredentialDirection.EventToControlPlane,
-            request.EventToControlPlaneCredential.KeyId,
-            eventToControlPlaneReference.Value,
-            eventToControlPlaneFingerprint,
-            request.EventToControlPlaneCredential.Scopes,
-            now,
-            request.EventToControlPlaneCredential.ExpiresAt);
-        var controlPlaneToEvent = MachineCredentialMetadata.Create(
-            uuidGenerator.New(),
-            instance.Id,
-            MachineCredentialDirection.ControlPlaneToEvent,
-            request.ControlPlaneToEventCredential.KeyId,
-            controlPlaneToEventReference.Value,
-            controlPlaneToEventFingerprint,
-            request.ControlPlaneToEventCredential.Scopes,
-            now,
-            request.ControlPlaneToEventCredential.ExpiresAt);
+        var eventToControlPlaneId = uuidGenerator.New();
+        var controlPlaneToEventId = uuidGenerator.New();
 
-        await unitOfWork.ExecuteInTransactionAsync(
-            async transactionCancellationToken =>
-            {
-                await machineCredentials.AddAsync(eventToControlPlane, transactionCancellationToken);
-                await machineCredentials.AddAsync(controlPlaneToEvent, transactionCancellationToken);
-                instance.Register(
-                    managementEndpoint,
-                    request.EventInstanceId,
-                    request.EventVersion,
-                    request.ManagementApiVersion,
-                    request.RegistrationAttemptId,
-                    request.RequestHash,
-                    now);
-                instance.RecordCompatibility(
-                    request.EventVersion,
-                    InstanceCompatibilityState.Compatible,
-                    now);
-                challenge.RequestBootstrapSecretCleanup(
-                    RegistrationChallengeCleanupReason.Consumed,
-                    now);
-                await auditWriter.AppendAsync(
-                    RegistrationAudit(
+        RegistrationCompletion completion;
+        try
+        {
+            completion = await unitOfWork.ExecuteInTransactionAsync(
+                async transactionCancellationToken =>
+                {
+                    instance = await managedInstances.ReloadAsync(instance.Id, transactionCancellationToken)
+                        ?? throw new InvalidOperationException("The managed Event instance could not be reloaded.");
+                    challenge = await registrationChallenges.ReloadAsync(
                         challenge.Id,
+                        transactionCancellationToken)
+                        ?? throw new InvalidOperationException("The registration challenge could not be reloaded.");
+                    managementEndpoint = new Uri(instance.PublicEndpoint, "/api/management/");
+                    var completionNow = clock.UtcNow;
+                    if (instance.RegistrationState != InstanceRegistrationState.Pending)
+                    {
+                        return instance.MatchesRegistrationReceipt(
+                                request.RegistrationAttemptId,
+                                request.RequestHash)
+                            && IsConsumedTokenMatch(challenge, candidateHash)
+                                ? RegistrationCompletion.Replayed
+                                : RegistrationCompletion.Rejected;
+                    }
+
+                    if (ValidateContract(request, completionNow) is not null)
+                    {
+                        return RegistrationCompletion.CredentialExpired;
+                    }
+
+                    if (challenge.TryConsume(candidateHash, completionNow)
+                        != RegistrationChallengeResult.Consumed)
+                    {
+                        await auditWriter.AppendAsync(
+                            RegistrationAudit(
+                                challenge.Id,
+                                request.ManagedEventInstanceId,
+                                request.RegistrationAttemptId,
+                                AuditOutcome.Denied,
+                                "managed-event-instance.registration-denied",
+                                completionNow),
+                            transactionCancellationToken);
+                        return RegistrationCompletion.Rejected;
+                    }
+
+                    var eventToControlPlane = MachineCredentialMetadata.Create(
+                        eventToControlPlaneId,
                         instance.Id,
+                        MachineCredentialDirection.EventToControlPlane,
+                        request.EventToControlPlaneCredential.KeyId,
+                        eventToControlPlaneReference.Value,
+                        eventToControlPlaneFingerprint,
+                        request.EventToControlPlaneCredential.Scopes,
+                        completionNow,
+                        request.EventToControlPlaneCredential.ExpiresAt);
+                    var controlPlaneToEvent = MachineCredentialMetadata.Create(
+                        controlPlaneToEventId,
+                        instance.Id,
+                        MachineCredentialDirection.ControlPlaneToEvent,
+                        request.ControlPlaneToEventCredential.KeyId,
+                        controlPlaneToEventReference.Value,
+                        controlPlaneToEventFingerprint,
+                        request.ControlPlaneToEventCredential.Scopes,
+                        completionNow,
+                        request.ControlPlaneToEventCredential.ExpiresAt);
+                    await machineCredentials.AddAsync(eventToControlPlane, transactionCancellationToken);
+                    await machineCredentials.AddAsync(controlPlaneToEvent, transactionCancellationToken);
+                    await credentialIntents.BindInCurrentTransactionAsync(
+                        stagedIntents[0].Id,
+                        transactionCancellationToken);
+                    await credentialIntents.BindInCurrentTransactionAsync(
+                        stagedIntents[1].Id,
+                        transactionCancellationToken);
+                    instance.Register(
+                        managementEndpoint,
+                        request.EventInstanceId,
+                        request.EventVersion,
+                        request.ManagementApiVersion,
                         request.RegistrationAttemptId,
-                        AuditOutcome.Succeeded,
-                        "managed-event-instance.registered",
-                        now),
-                    transactionCancellationToken);
-            },
-            cancellationToken);
+                        request.RequestHash,
+                        completionNow);
+                    instance.RecordCompatibility(
+                        request.EventVersion,
+                        InstanceCompatibilityState.Compatible,
+                        completionNow);
+                    challenge.RequestBootstrapSecretCleanup(
+                        RegistrationChallengeCleanupReason.Consumed,
+                        completionNow);
+                    await auditWriter.AppendAsync(
+                        RegistrationAudit(
+                            challenge.Id,
+                            instance.Id,
+                            request.RegistrationAttemptId,
+                            AuditOutcome.Succeeded,
+                            "managed-event-instance.registered",
+                            completionNow),
+                        transactionCancellationToken);
+                    return RegistrationCompletion.Registered;
+                },
+                cancellationToken);
+        }
+        catch (UnitOfWorkConcurrencyException)
+        {
+            await credentialIntents.AbandonBestEffortAsync(stagedIntents.Select(intent => intent.Id));
+            return await ResolveConcurrentCompletionAsync(
+                request,
+                candidateHash,
+                cancellationToken);
+        }
+        catch (Exception exception) when (exception is not TransactionCommitUnknownException)
+        {
+            await credentialIntents.AbandonBestEffortAsync(stagedIntents.Select(intent => intent.Id));
+            throw;
+        }
+
+        if (completion != RegistrationCompletion.Registered)
+        {
+            await credentialIntents.AbandonBestEffortAsync(stagedIntents.Select(intent => intent.Id));
+            if (completion == RegistrationCompletion.Replayed)
+            {
+                ControlPlaneTelemetry.RecordRegistration("completed", "replayed");
+                return CommandResult<ManagedInstanceRegistrationAcknowledgement>.Succeeded(
+                    Acknowledgement(instance, request.RegistrationAttemptId, managementEndpoint, replay: true));
+            }
+
+            if (completion == RegistrationCompletion.CredentialExpired)
+            {
+                return CommandResult<ManagedInstanceRegistrationAcknowledgement>.Failed(
+                    CredentialExpiryError());
+            }
+
+            return InvalidConsumedReplay();
+        }
 
         ControlPlaneTelemetry.RecordRegistration("completed", "succeeded");
         return CommandResult<ManagedInstanceRegistrationAcknowledgement>.Succeeded(
@@ -241,10 +336,7 @@ public sealed class CompleteManagedInstanceRegistrationCommandHandler(
             || request.EventToControlPlaneCredential.ExpiresAt > now.Add(EventManagementContract.MaximumCredentialLifetime).UtcDateTime
             || request.ControlPlaneToEventCredential.ExpiresAt > now.Add(EventManagementContract.MaximumCredentialLifetime).UtcDateTime)
         {
-            return Error(
-                "machine_credential_expiry_invalid",
-                ApplicationErrorCategory.Validation,
-                "Machine credential expiry must be future-dated and bounded.");
+            return CredentialExpiryError();
         }
 
         var currentHash = ComputeRequestHash(request, includeBothExpiries: true);
@@ -331,16 +423,71 @@ public sealed class CompleteManagedInstanceRegistrationCommandHandler(
         return CryptographicOperations.FixedTimeEquals(leftBytes, rightBytes);
     }
 
+    private static bool IsConsumedTokenMatch(
+        RegistrationChallenge? challenge,
+        ReadOnlySpan<byte> candidateHash) =>
+        challenge is { Status: RegistrationChallengeStatus.Consumed }
+        && CryptographicOperations.FixedTimeEquals(candidateHash, challenge.ChallengeHash);
+
+    private async Task<CommandResult<ManagedInstanceRegistrationAcknowledgement>>
+        ResolveConcurrentCompletionAsync(
+            CompleteManagedInstanceRegistrationCommand request,
+            byte[] candidateHash,
+            CancellationToken cancellationToken)
+    {
+        var committedInstance = await managedInstances.GetByIdAsync(
+            request.ManagedEventInstanceId,
+            cancellationToken);
+        var committedChallenge = await registrationChallenges.GetAuthenticatableByInstanceIdAsync(
+            request.ManagedEventInstanceId,
+            cancellationToken);
+        if (committedInstance is not null
+            && committedInstance.MatchesRegistrationReceipt(
+                request.RegistrationAttemptId,
+                request.RequestHash)
+            && IsConsumedTokenMatch(committedChallenge, candidateHash))
+        {
+            ControlPlaneTelemetry.RecordRegistration("completed", "replayed");
+            return CommandResult<ManagedInstanceRegistrationAcknowledgement>.Succeeded(
+                Acknowledgement(
+                    committedInstance,
+                    request.RegistrationAttemptId,
+                    new Uri(committedInstance.PublicEndpoint, "/api/management/"),
+                    replay: true));
+        }
+
+        return InvalidConsumedReplay();
+    }
+
     private static ApplicationError Error(
         string code,
         ApplicationErrorCategory category,
         string message) =>
         new(code, category, message);
 
+    private static ApplicationError CredentialExpiryError() =>
+        Error(
+            "machine_credential_expiry_invalid",
+            ApplicationErrorCategory.Validation,
+            "Machine credential expiry must be future-dated and bounded.");
+
     private static CommandResult<ManagedInstanceRegistrationAcknowledgement> Failed(
         string code,
         ApplicationErrorCategory category,
         string message) =>
         CommandResult<ManagedInstanceRegistrationAcknowledgement>.Failed(Error(code, category, message));
-}
 
+    private static CommandResult<ManagedInstanceRegistrationAcknowledgement> InvalidConsumedReplay() =>
+        Failed(
+            "registration_challenge_invalid",
+            ApplicationErrorCategory.Authentication,
+            "The registration challenge is invalid or no longer active.");
+
+    private enum RegistrationCompletion
+    {
+        Registered,
+        Replayed,
+        Rejected,
+        CredentialExpired
+    }
+}

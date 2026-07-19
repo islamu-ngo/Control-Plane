@@ -158,7 +158,14 @@ public sealed class Task4ApplicationPortResolutionTests
                     .Select(line => $"{RelativePath(path)}:{line.Trim()}"))
                 .ToArray();
 
-            await Assert.That(applicationPorts).Count().IsEqualTo(43);
+            ServiceDescriptor credentialIntentRegistration = services.Single(
+                descriptor => descriptor.ServiceType == typeof(ICredentialFileIntentRepository));
+
+            await Assert.That(applicationPorts).Count().IsEqualTo(44);
+            await Assert.That(applicationPorts).Contains(typeof(ICredentialFileIntentRepository));
+            await Assert.That(credentialIntentRegistration.Lifetime).IsEqualTo(ServiceLifetime.Scoped);
+            await Assert.That(credentialIntentRegistration.ImplementationType?.Name)
+                .IsEqualTo("CredentialFileIntentRepository");
             await Assert.That(unregisteredPorts).IsEquivalentTo(new[] { typeof(IOutboxDispatcher) });
             await Assert.That(implementations).IsEmpty();
             await Assert.That(sourceOccurrences).IsEquivalentTo(new[]

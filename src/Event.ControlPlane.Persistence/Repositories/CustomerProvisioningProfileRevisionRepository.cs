@@ -91,9 +91,14 @@ internal sealed class CustomerProvisioningProfileRevisionRepository(ControlPlane
         CustomerProvisioningProfileRevision revision,
         CancellationToken cancellationToken)
     {
+        await dbContext.CustomerProvisioningProfileRevisions.AddAsync(revision, cancellationToken);
+        if (dbContext.Database.CurrentTransaction is not null)
+        {
+            return true;
+        }
+
         try
         {
-            await dbContext.CustomerProvisioningProfileRevisions.AddAsync(revision, cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
             return true;
         }

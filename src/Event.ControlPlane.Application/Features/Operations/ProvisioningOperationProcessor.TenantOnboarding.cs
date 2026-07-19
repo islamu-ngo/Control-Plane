@@ -273,18 +273,37 @@ public sealed partial class ProvisioningOperationProcessor
         }
 
         var completedAt = clock.UtcNow;
+        var operationId = operation.Id;
+        var partnerAccountId = order.PartnerAccountId;
+        var orderId = order.Id;
         await unitOfWork.ExecuteInTransactionAsync(
-            _ =>
+            async transactionCancellationToken =>
             {
-                order.RecordExecutionPreflight(evidence.PreflightHash, preflight.AssessedAt, completedAt);
-                operation.CompleteAttempt(attemptId, leaseOwner, true, null, null, null, completedAt);
-                operation.AdvanceStep(
+                var lockedOperation = await ReloadRequiredOperationAsync(
+                    operationId,
+                    transactionCancellationToken);
+                var lockedOrder = await ReloadRequiredOnboardingOrderAsync(
+                    partnerAccountId,
+                    orderId,
+                    transactionCancellationToken);
+                lockedOrder.RecordExecutionPreflight(
+                    evidence.PreflightHash,
+                    preflight.AssessedAt,
+                    completedAt);
+                lockedOperation.CompleteAttempt(
+                    attemptId,
+                    leaseOwner,
+                    true,
+                    null,
+                    null,
+                    null,
+                    completedAt);
+                lockedOperation.AdvanceStep(
                     leaseOwner,
                     ProvisioningOperationSteps.RevalidateTenantPreflight,
                     ProvisioningOperationSteps.ScheduleTenantProvisioning,
                     completedAt);
-                operation.ReleaseLease(leaseOwner, completedAt);
-                return Task.CompletedTask;
+                lockedOperation.ReleaseLease(leaseOwner, completedAt);
             },
             cancellationToken);
     }
@@ -331,28 +350,38 @@ public sealed partial class ProvisioningOperationProcessor
         }
 
         var completedAt = clock.UtcNow;
+        var operationId = operation.Id;
+        var partnerAccountId = order.PartnerAccountId;
+        var orderId = order.Id;
         await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
-                order.RecordEventTenantProvisioningOperation(observed.OperationId, completedAt);
-                if (order.State == ClientOnboardingOrderState.Executing)
+                var lockedOperation = await ReloadRequiredOperationAsync(
+                    operationId,
+                    transactionCancellationToken);
+                var lockedOrder = await ReloadRequiredOnboardingOrderAsync(
+                    partnerAccountId,
+                    orderId,
+                    transactionCancellationToken);
+                lockedOrder.RecordEventTenantProvisioningOperation(observed.OperationId, completedAt);
+                if (lockedOrder.State == ClientOnboardingOrderState.Executing)
                 {
-                    order.WaitForTenantProvisioning(completedAt);
-                    order.AppendEvent(
+                    lockedOrder.WaitForTenantProvisioning(completedAt);
+                    lockedOrder.AppendEvent(
                         uuidGenerator.New(),
                         ClientOnboardingOrderEventKind.WaitingForTenantProvisioning,
                         "provisioning-operation-runner",
-                        operation.CorrelationId ?? operation.Id.ToString("N"),
-                        operation.Id,
+                        lockedOperation.CorrelationId ?? lockedOperation.Id.ToString("N"),
+                        lockedOperation.Id,
                         null,
                         completedAt);
                     await webhookPublications!.EnqueueAsync(
-                                order,
-                                order.Events[^1],
+                                lockedOrder,
+                                lockedOrder.Events[^1],
                                 transactionCancellationToken);
                 }
 
-                operation.CompleteAttempt(
+                lockedOperation.CompleteAttempt(
                     attemptId,
                     leaseOwner,
                     true,
@@ -360,15 +389,15 @@ public sealed partial class ProvisioningOperationProcessor
                     null,
                     observed.OperationId.ToString("D"),
                     completedAt);
-                operation.AdvanceStep(
+                lockedOperation.AdvanceStep(
                     leaseOwner,
                     ProvisioningOperationSteps.ScheduleTenantProvisioning,
                     ProvisioningOperationSteps.WaitForTenantProvisioning,
                     completedAt);
-                operation.ReleaseLease(leaseOwner, completedAt);
+                lockedOperation.ReleaseLease(leaseOwner, completedAt);
                 await AppendTenantAuditAsync(
-                    operation,
-                    order,
+                    lockedOperation,
+                    lockedOrder,
                     "client-onboarding.tenant-scheduled",
                     AuditOutcome.Succeeded,
                     observed.OperationId.ToString("D"),
@@ -445,14 +474,17 @@ public sealed partial class ProvisioningOperationProcessor
             or EventTenantProvisioningStatus.Processing)
         {
             var deferredAt = clock.UtcNow;
+            var operationId = operation.Id;
             await unitOfWork.ExecuteInTransactionAsync(
-                _ =>
+                async transactionCancellationToken =>
                 {
-                    operation.DeferWithoutAttempt(
+                    var lockedOperation = await ReloadRequiredOperationAsync(
+                        operationId,
+                        transactionCancellationToken);
+                    lockedOperation.DeferWithoutAttempt(
                         leaseOwner,
                         deferredAt.Add(TenantStatusPollDelay),
                         deferredAt);
-                    return Task.CompletedTask;
                 },
                 cancellationToken);
             return;
@@ -499,16 +531,28 @@ public sealed partial class ProvisioningOperationProcessor
         CancellationToken cancellationToken)
     {
         var completedAt = clock.UtcNow;
+        var operationId = operation.Id;
+        var partnerAccountId = order.PartnerAccountId;
+        var orderId = order.Id;
+        var managedInstanceId = context.Instance.Id;
+        var deploymentId = context.Instance.DeploymentId;
         await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
+                var lockedOperation = await ReloadRequiredOperationAsync(
+                    operationId,
+                    transactionCancellationToken);
+                var lockedOrder = await ReloadRequiredOnboardingOrderAsync(
+                    partnerAccountId,
+                    orderId,
+                    transactionCancellationToken);
                 var attemptId = uuidGenerator.New();
-                operation.StartAttempt(
+                lockedOperation.StartAttempt(
                     attemptId,
                     ProvisioningOperationSteps.WaitForTenantProvisioning,
                     leaseOwner,
                     completedAt);
-                operation.CompleteAttempt(
+                lockedOperation.CompleteAttempt(
                     attemptId,
                     leaseOwner,
                     true,
@@ -517,63 +561,63 @@ public sealed partial class ProvisioningOperationProcessor
                     observed.OperationId.ToString("D"),
                     completedAt);
                 var binding = await managedTenantBindings!.GetByProvisioningOperationAsync(
-                    operation.Id,
+                    lockedOperation.Id,
                     transactionCancellationToken);
                 if (binding is null)
                 {
                     binding = ManagedTenantBinding.Create(
                         uuidGenerator.New(),
-                        order.PartnerAccountId,
-                        order.CustomerAccountId,
-                        context.Instance.Id,
+                        lockedOrder.PartnerAccountId,
+                        lockedOrder.CustomerAccountId,
+                        managedInstanceId,
                         observed.TenantId!.Value,
                         observed.TenantSlug,
-                        operation.Id,
+                        lockedOperation.Id,
                         completedAt);
                     await managedTenantBindings.AddAsync(binding, transactionCancellationToken);
                 }
-                else if (binding.ManagedEventInstanceId != context.Instance.Id
+                else if (binding.ManagedEventInstanceId != managedInstanceId
                     || binding.EventTenantId != observed.TenantId
                     || !string.Equals(binding.TenantSlug, observed.TenantSlug, StringComparison.Ordinal))
                 {
                     throw new InvalidOperationException("The persisted tenant binding conflicts with Event completion.");
                 }
 
-                if (order.State != ClientOnboardingOrderState.Completed)
+                if (lockedOrder.State != ClientOnboardingOrderState.Completed)
                 {
-                    order.CompleteWithTenantBinding(binding.Id, completedAt);
-                    order.AppendEvent(
+                    lockedOrder.CompleteWithTenantBinding(binding.Id, completedAt);
+                    lockedOrder.AppendEvent(
                         uuidGenerator.New(),
                         ClientOnboardingOrderEventKind.Completed,
                         "provisioning-operation-runner",
-                        operation.CorrelationId ?? operation.Id.ToString("N"),
-                        operation.Id,
+                        lockedOperation.CorrelationId ?? lockedOperation.Id.ToString("N"),
+                        lockedOperation.Id,
                         null,
                         completedAt);
                     await webhookPublications!.EnqueueAsync(
-                                order,
-                                order.Events[^1],
+                                lockedOrder,
+                                lockedOrder.Events[^1],
                                 transactionCancellationToken);
                 }
 
-                operation.MarkSucceeded(
+                lockedOperation.MarkSucceeded(
                     leaseOwner,
-                    operation.DesiredStateVersion,
-                    operation.DesiredStateHash!,
+                    lockedOperation.DesiredStateVersion,
+                    lockedOperation.DesiredStateHash!,
                     completedAt);
                 await AppendCommercialFactAsync(
                     $"managed-tenant-binding:{binding.Id:D}:completed",
                     "managed-tenant-binding.completed",
-                    order.PartnerAccountId,
-                    order.CustomerAccountId,
-                    context.Instance.Id,
-                    context.Instance.DeploymentId,
-                    operation.CorrelationId ?? operation.Id.ToString("N"),
+                    lockedOrder.PartnerAccountId,
+                    lockedOrder.CustomerAccountId,
+                    managedInstanceId,
+                    deploymentId,
+                    lockedOperation.CorrelationId ?? lockedOperation.Id.ToString("N"),
                     completedAt,
                     transactionCancellationToken);
                 await AppendTenantAuditAsync(
-                    operation,
-                    order,
+                    lockedOperation,
+                    lockedOrder,
                     "client-onboarding.tenant-completed",
                     AuditOutcome.Succeeded,
                     observed.TenantId.Value.ToString("D"),
@@ -592,10 +636,20 @@ public sealed partial class ProvisioningOperationProcessor
     {
         var attemptId = await StartTenantAttemptAsync(operation, leaseOwner, cancellationToken);
         var failedAt = clock.UtcNow;
+        var operationId = operation.Id;
+        var partnerAccountId = order.PartnerAccountId;
+        var orderId = order.Id;
         await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
-                operation.CompleteAttempt(
+                var lockedOperation = await ReloadRequiredOperationAsync(
+                    operationId,
+                    transactionCancellationToken);
+                var lockedOrder = await ReloadRequiredOnboardingOrderAsync(
+                    partnerAccountId,
+                    orderId,
+                    transactionCancellationToken);
+                lockedOperation.CompleteAttempt(
                     attemptId,
                     leaseOwner,
                     false,
@@ -603,11 +657,11 @@ public sealed partial class ProvisioningOperationProcessor
                     error.RedactedMessage,
                     null,
                     failedAt);
-                if (operation.Attempts.Count >= ProvisioningOperation.MaximumAttempts)
+                if (lockedOperation.Attempts.Count >= ProvisioningOperation.MaximumAttempts)
                 {
                     await MarkTenantFailedAsync(
-                        operation,
-                        order,
+                        lockedOperation,
+                        lockedOrder,
                         leaseOwner,
                         new ApplicationError(
                             "event_tenant_status_exhausted",
@@ -618,7 +672,7 @@ public sealed partial class ProvisioningOperationProcessor
                     return;
                 }
 
-                operation.ScheduleRetry(
+                lockedOperation.ScheduleRetry(
                     leaseOwner,
                     failedAt.Add(TenantStatusPollDelay),
                     failedAt);
@@ -661,10 +715,20 @@ public sealed partial class ProvisioningOperationProcessor
         }
 
         var cancelledAt = clock.UtcNow;
+        var operationId = operation.Id;
+        var partnerAccountId = order.PartnerAccountId;
+        var orderId = order.Id;
         await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
-                operation.CompleteAttempt(
+                var lockedOperation = await ReloadRequiredOperationAsync(
+                    operationId,
+                    transactionCancellationToken);
+                var lockedOrder = await ReloadRequiredOnboardingOrderAsync(
+                    partnerAccountId,
+                    orderId,
+                    transactionCancellationToken);
+                lockedOperation.CompleteAttempt(
                     attemptId,
                     leaseOwner,
                     false,
@@ -672,10 +736,10 @@ public sealed partial class ProvisioningOperationProcessor
                     null,
                     result.Value!.OperationId.ToString("D"),
                     cancelledAt);
-                operation.AcknowledgeCancellation(leaseOwner, cancelledAt);
+                lockedOperation.AcknowledgeCancellation(leaseOwner, cancelledAt);
                 await CompleteOrderCancellationAsync(
-                    operation,
-                    order,
+                    lockedOperation,
+                    lockedOrder,
                     cancelledAt,
                     transactionCancellationToken);
             },
@@ -689,21 +753,31 @@ public sealed partial class ProvisioningOperationProcessor
         CancellationToken cancellationToken)
     {
         var cancelledAt = clock.UtcNow;
+        var operationId = operation.Id;
+        var partnerAccountId = order.PartnerAccountId;
+        var orderId = order.Id;
         await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
-                if (operation.CancellationRequestedAt is not null)
+                var lockedOperation = await ReloadRequiredOperationAsync(
+                    operationId,
+                    transactionCancellationToken);
+                var lockedOrder = await ReloadRequiredOnboardingOrderAsync(
+                    partnerAccountId,
+                    orderId,
+                    transactionCancellationToken);
+                if (lockedOperation.CancellationRequestedAt is not null)
                 {
-                    operation.AcknowledgeCancellation(leaseOwner, cancelledAt);
+                    lockedOperation.AcknowledgeCancellation(leaseOwner, cancelledAt);
                 }
                 else
                 {
-                    operation.Cancel(cancelledAt);
+                    lockedOperation.Cancel(cancelledAt);
                 }
 
                 await CompleteOrderCancellationAsync(
-                    operation,
-                    order,
+                    lockedOperation,
+                    lockedOrder,
                     cancelledAt,
                     transactionCancellationToken);
             },
@@ -747,11 +821,18 @@ public sealed partial class ProvisioningOperationProcessor
     {
         var attemptId = uuidGenerator.New();
         var startedAt = clock.UtcNow;
+        var operationId = operation.Id;
         await unitOfWork.ExecuteInTransactionAsync(
-            _ =>
+            async transactionCancellationToken =>
             {
-                operation.StartAttempt(attemptId, operation.CurrentStep, leaseOwner, startedAt);
-                return Task.CompletedTask;
+                var lockedOperation = await ReloadRequiredOperationAsync(
+                    operationId,
+                    transactionCancellationToken);
+                lockedOperation.StartAttempt(
+                    attemptId,
+                    lockedOperation.CurrentStep,
+                    leaseOwner,
+                    startedAt);
             },
             cancellationToken);
         return attemptId;
@@ -766,10 +847,20 @@ public sealed partial class ProvisioningOperationProcessor
         CancellationToken cancellationToken)
     {
         var failedAt = clock.UtcNow;
+        var operationId = operation.Id;
+        var partnerAccountId = order.PartnerAccountId;
+        var orderId = order.Id;
         await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
-                operation.CompleteAttempt(
+                var lockedOperation = await ReloadRequiredOperationAsync(
+                    operationId,
+                    transactionCancellationToken);
+                var lockedOrder = await ReloadRequiredOnboardingOrderAsync(
+                    partnerAccountId,
+                    orderId,
+                    transactionCancellationToken);
+                lockedOperation.CompleteAttempt(
                     attemptId,
                     leaseOwner,
                     false,
@@ -778,8 +869,8 @@ public sealed partial class ProvisioningOperationProcessor
                     null,
                     failedAt);
                 await MarkTenantFailedAsync(
-                    operation,
-                    order,
+                    lockedOperation,
+                    lockedOrder,
                     leaseOwner,
                     error,
                     failedAt,
@@ -847,35 +938,45 @@ public sealed partial class ProvisioningOperationProcessor
         CancellationToken cancellationToken)
     {
         var failedAt = clock.UtcNow;
+        var operationId = operation.Id;
+        var partnerAccountId = order.PartnerAccountId;
+        var orderId = order.Id;
         await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
-                operation.MarkDrifted(
+                var lockedOperation = await ReloadRequiredOperationAsync(
+                    operationId,
+                    transactionCancellationToken);
+                var lockedOrder = await ReloadRequiredOnboardingOrderAsync(
+                    partnerAccountId,
+                    orderId,
+                    transactionCancellationToken);
+                lockedOperation.MarkDrifted(
                     leaseOwner,
                     ClientOnboardingExecutionSafety.TenantScheduleEffectAmbiguousCode,
                     failedAt);
-                if (order.State is not (ClientOnboardingOrderState.Completed
+                if (lockedOrder.State is not (ClientOnboardingOrderState.Completed
                     or ClientOnboardingOrderState.Failed
                     or ClientOnboardingOrderState.Cancelled))
                 {
-                    order.Fail(failedAt);
-                    order.AppendEvent(
+                    lockedOrder.Fail(failedAt);
+                    lockedOrder.AppendEvent(
                         uuidGenerator.New(),
                         ClientOnboardingOrderEventKind.Failed,
                         "provisioning-operation-runner",
-                        operation.CorrelationId ?? operation.Id.ToString("N"),
-                        operation.Id,
+                        lockedOperation.CorrelationId ?? lockedOperation.Id.ToString("N"),
+                        lockedOperation.Id,
                         ClientOnboardingExecutionSafety.TenantScheduleEffectAmbiguousCode,
                         failedAt);
                     await webhookPublications!.EnqueueAsync(
-                                order,
-                                order.Events[^1],
+                                lockedOrder,
+                                lockedOrder.Events[^1],
                                 transactionCancellationToken);
                 }
 
                 await AppendTenantAuditAsync(
-                    operation,
-                    order,
+                    lockedOperation,
+                    lockedOrder,
                     "client-onboarding.tenant-schedule-manual-reconciliation-required",
                     AuditOutcome.Failed,
                     ClientOnboardingExecutionSafety.TenantScheduleEffectAmbiguousCode,

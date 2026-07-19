@@ -139,6 +139,8 @@ public sealed class ManagedEventInstanceOperationCommandHandler(
             managedEventInstanceId,
             serviceBindings[0],
             operationContract.Kind);
+        var partnerAccountId = context.Value.Partner.Id;
+        var customerAccountId = context.Value.Customer.Id;
         return await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
@@ -155,12 +157,12 @@ public sealed class ManagedEventInstanceOperationCommandHandler(
                     return replay;
                 }
 
-                await capacity.AcquireLockAsync(context.Value.Partner, transactionCancellationToken);
+                await capacity.AcquireLockAsync(partnerAccountId, transactionCancellationToken);
                 var partner = await partnerAccounts.ReloadAsync(
-                    context.Value.Partner.Id,
+                    partnerAccountId,
                     transactionCancellationToken);
                 var customer = await customerAccounts.ReloadAsync(
-                    context.Value.Customer.Id,
+                    customerAccountId,
                     transactionCancellationToken);
                 var lockedInstance = await managedInstances.ReloadAsync(
                     managedEventInstanceId,

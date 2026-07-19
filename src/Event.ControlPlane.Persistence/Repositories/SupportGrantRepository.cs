@@ -15,6 +15,20 @@ internal sealed class SupportGrantRepository(ControlPlaneDbContext dbContext) :
     Task<SupportGrant?> ISupportGrantRepository.GetByIdAsync(Guid id, CancellationToken cancellationToken) =>
         dbContext.SupportGrants.SingleOrDefaultAsync(entity => entity.Id == id, cancellationToken);
 
+    public async Task<SupportGrant?> ReloadAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var tracked = dbContext.SupportGrants.Local.SingleOrDefault(entity => entity.Id == id);
+        if (tracked is null)
+        {
+            return await dbContext.SupportGrants.SingleOrDefaultAsync(
+                entity => entity.Id == id,
+                cancellationToken);
+        }
+
+        await dbContext.Entry(tracked).ReloadAsync(cancellationToken);
+        return tracked;
+    }
+
     Task<SupportGrant?> ISupportGrantRepository.GetByIdNoTrackingAsync(
         Guid id,
         CancellationToken cancellationToken) =>

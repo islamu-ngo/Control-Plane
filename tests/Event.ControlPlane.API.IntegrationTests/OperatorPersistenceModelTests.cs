@@ -43,10 +43,15 @@ public sealed class OperatorPersistenceModelTests
                 [
                     "ck_control_plane_initialization_singleton",
                     "ck_control_plane_initialization_revision",
-                    "ck_control_plane_initialization_closed_state"
+                    "ck_control_plane_initialization_closed_state",
+                    "ck_control_plane_initialization_deployment_secret_reference"
                 ]);
-        await Assert.That(initialization.GetSeedData().Single()[nameof(ControlPlaneInitialization.Id)])
+        var initializationSeed = initialization.GetSeedData().Single();
+        await Assert.That(initializationSeed[nameof(ControlPlaneInitialization.Id)])
             .IsEqualTo(ControlPlaneInitialization.SingletonId);
+        await Assert.That(initializationSeed[
+                nameof(ControlPlaneInitialization.DeploymentSecretCredentialReference)])
+            .IsEqualTo(ControlPlaneInitialization.InitialDeploymentSecretCredentialReference);
 
         await Assert.That(proof.GetTableName()).IsEqualTo("bootstrap_proofs");
         await Assert.That(proof.FindPrimaryKey()!.Properties.Select(property => property.Name))

@@ -68,43 +68,49 @@ public sealed class SupportGrantUseCommandHandler(
         }
 
         var context = await access.GetInstanceContextAsync(instanceId, cancellationToken);
-        var grant = await supportGrants.GetByIdAsync(grantId, cancellationToken);
-        if (!context.IsSuccess
-            || grant is null
-            || !grant.ActorId.Equals(currentActor.Subject, StringComparison.Ordinal)
-            || grant.PartnerAccountId != context.Value!.Partner.Id
-            || grant.CustomerAccountId != context.Value.Customer.Id
-            || grant.ManagedEventInstanceId != context.Value.Instance.Id)
+        if (!context.IsSuccess)
         {
             return Failed("support_grant_scope_mismatch", ApplicationErrorCategory.Authorization, "The support grant does not authorize this resource.");
         }
 
         var now = clock.UtcNow;
-        if (grant.Status == SupportGrantStatus.Active && now >= grant.ExpiresAt)
-        {
-            await unitOfWork.ExecuteInTransactionAsync(
-                async transactionCancellationToken =>
+        var actorId = currentActor.Subject!;
+        var partnerId = context.Value!.Partner.Id;
+        var customerId = context.Value.Customer.Id;
+        var managedEventInstanceId = context.Value.Instance.Id;
+        return await unitOfWork.ExecuteInTransactionAsync(
+            async transactionCancellationToken =>
+            {
+                var grant = await supportGrants.ReloadAsync(grantId, transactionCancellationToken);
+                if (grant is null
+                    || !grant.ActorId.Equals(actorId, StringComparison.Ordinal)
+                    || grant.PartnerAccountId != partnerId
+                    || grant.CustomerAccountId != customerId
+                    || grant.ManagedEventInstanceId != managedEventInstanceId)
+                {
+                    return Failed("support_grant_scope_mismatch", ApplicationErrorCategory.Authorization, "The support grant does not authorize this resource.");
+                }
+
+                if (grant.Status == SupportGrantStatus.Active && now >= grant.ExpiresAt)
                 {
                     grant.RecordExpiry(now);
                     await AppendAuditAsync(grant, "support-grant.expired", null, now, transactionCancellationToken);
-                },
-                cancellationToken);
-        }
+                }
 
-        if (!grant.Allows(action, now))
-        {
-            return Failed("support_grant_action_not_allowed", ApplicationErrorCategory.Authorization, "The support grant is inactive or does not allow this action.");
-        }
+                if (!grant.Allows(action, now))
+                {
+                    return Failed("support_grant_action_not_allowed", ApplicationErrorCategory.Authorization, "The support grant is inactive or does not allow this action.");
+                }
 
-        await unitOfWork.ExecuteInTransactionAsync(
-            transactionCancellationToken => AppendAuditAsync(
-                grant,
-                "support-grant.used",
-                action,
-                now,
-                transactionCancellationToken),
+                await AppendAuditAsync(
+                    grant,
+                    "support-grant.used",
+                    action,
+                    now,
+                    transactionCancellationToken);
+                return CommandResult<bool>.Succeeded(true);
+            },
             cancellationToken);
-        return CommandResult<bool>.Succeeded(true);
     }
 
     private Task AppendAuditAsync(

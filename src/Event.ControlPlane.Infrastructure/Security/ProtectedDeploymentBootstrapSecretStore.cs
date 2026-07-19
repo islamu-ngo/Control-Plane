@@ -11,6 +11,7 @@ namespace Event.ControlPlane.Infrastructure.Security;
 internal sealed class ProtectedDeploymentBootstrapSecretStore : IDeploymentBootstrapSecretStore
 {
     private const string FileName = "deployment-bootstrap.credential";
+    private const string ReferencePrefix = "deployment-bootstrap:";
     private const int MaximumSecretLength = 512;
     private static readonly UnixFileMode DirectoryMode =
         UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
@@ -35,13 +36,17 @@ internal sealed class ProtectedDeploymentBootstrapSecretStore : IDeploymentBoots
         }
     }
 
+    public DeploymentBootstrapCredentialReference ReserveReference() =>
+        new($"{ReferencePrefix}{Guid.CreateVersion7():N}");
+
     public async Task<TResult> UseAsync<TResult>(
+        DeploymentBootstrapCredentialReference reference,
         UseCredentialAsync<TResult> useSecret,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(useSecret);
-        await EnsureInitializedAsync(cancellationToken);
-        var protectedPayload = await File.ReadAllBytesAsync(Path, cancellationToken);
+        await EnsureInitializedAsync(reference, cancellationToken);
+        var protectedPayload = await File.ReadAllBytesAsync(PathFor(reference), cancellationToken);
         var plaintextBytes = _protector.Unprotect(protectedPayload);
         var plaintextChars = Encoding.UTF8.GetChars(plaintextBytes);
         try
@@ -56,32 +61,75 @@ internal sealed class ProtectedDeploymentBootstrapSecretStore : IDeploymentBoots
         }
     }
 
-    public async Task RotateAsync(
+    public async Task StoreAsync(
+        DeploymentBootstrapCredentialReference reference,
         ReadOnlyMemory<char> replacement,
         CancellationToken cancellationToken)
     {
         Validate(replacement);
-        await EnsureInitializedAsync(cancellationToken);
-        var temporaryPath = $"{Path}.{Guid.CreateVersion7():N}.tmp";
         var protectedPayload = Protect(replacement.Span);
         try
         {
-            await File.WriteAllBytesAsync(temporaryPath, protectedPayload, cancellationToken);
-            SetFileMode(temporaryPath);
-            File.Move(temporaryPath, Path, overwrite: true);
+            var path = PathFor(reference);
+            await using var stream = new FileStream(
+                path,
+                System.IO.FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None,
+                bufferSize: 4_096,
+                FileOptions.Asynchronous | FileOptions.WriteThrough);
+            await stream.WriteAsync(protectedPayload, cancellationToken);
+            await stream.FlushAsync(cancellationToken);
+            SetFileMode(path);
         }
         finally
         {
             CryptographicOperations.ZeroMemory(protectedPayload);
-            File.Delete(temporaryPath);
         }
     }
 
-    private string Path => System.IO.Path.Combine(_directory.FullName, FileName);
-
-    private async Task EnsureInitializedAsync(CancellationToken cancellationToken)
+    public Task RevokeAsync(
+        DeploymentBootstrapCredentialReference reference,
+        CancellationToken cancellationToken)
     {
-        if (File.Exists(Path))
+        cancellationToken.ThrowIfCancellationRequested();
+        File.Delete(PathFor(reference));
+        return Task.CompletedTask;
+    }
+
+    public Task<TResult> UseAsync<TResult>(
+        UseCredentialAsync<TResult> useSecret,
+        CancellationToken cancellationToken) =>
+        UseAsync(
+            new DeploymentBootstrapCredentialReference(
+                Event.ControlPlane.Domain.Accounts.ControlPlaneInitialization
+                    .InitialDeploymentSecretCredentialReference),
+            useSecret,
+            cancellationToken);
+
+    public async Task RotateAsync(
+        ReadOnlyMemory<char> replacement,
+        CancellationToken cancellationToken)
+    {
+        var reference = ReserveReference();
+        await StoreAsync(reference, replacement, cancellationToken);
+    }
+
+    private async Task EnsureInitializedAsync(
+        DeploymentBootstrapCredentialReference reference,
+        CancellationToken cancellationToken)
+    {
+        if (!string.Equals(
+                reference.Value,
+                Event.ControlPlane.Domain.Accounts.ControlPlaneInitialization
+                    .InitialDeploymentSecretCredentialReference,
+                StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var path = PathFor(reference);
+        if (File.Exists(path))
         {
             return;
         }
@@ -89,29 +137,78 @@ internal sealed class ProtectedDeploymentBootstrapSecretStore : IDeploymentBoots
         var initialSecret = _initialSecret?.AsMemory() ?? ReadOnlyMemory<char>.Empty;
         Validate(initialSecret);
         var protectedPayload = Protect(initialSecret.Span);
+        var temporaryPath = Path.Combine(
+            _directory.FullName,
+            $".{FileName}.{Guid.CreateVersion7():N}.tmp");
         try
         {
             try
             {
-                await using var stream = new FileStream(
-                    Path,
-                    System.IO.FileMode.CreateNew,
-                    FileAccess.Write,
-                    FileShare.None,
-                    bufferSize: 4_096,
-                    FileOptions.Asynchronous | FileOptions.WriteThrough);
-                await stream.WriteAsync(protectedPayload, cancellationToken);
-                await stream.FlushAsync(cancellationToken);
-                SetFileMode(Path);
+                await using (var stream = new FileStream(
+                                 temporaryPath,
+                                 System.IO.FileMode.CreateNew,
+                                 FileAccess.Write,
+                                 FileShare.None,
+                                 bufferSize: 4_096,
+                                 FileOptions.Asynchronous | FileOptions.WriteThrough))
+                {
+                    SetFileMode(temporaryPath);
+                    await stream.WriteAsync(protectedPayload, cancellationToken);
+                    await stream.FlushAsync(cancellationToken);
+                }
+
+                File.Move(temporaryPath, path);
             }
-            catch (IOException) when (File.Exists(Path))
+            catch (IOException) when (File.Exists(path))
             {
             }
+
+            DeleteInitializationTemps();
         }
         finally
         {
+            File.Delete(temporaryPath);
             CryptographicOperations.ZeroMemory(protectedPayload);
         }
+    }
+
+    private void DeleteInitializationTemps()
+    {
+        foreach (var temporaryPath in Directory.EnumerateFiles(
+                     _directory.FullName,
+                     $".{FileName}.*.tmp",
+                     SearchOption.TopDirectoryOnly))
+        {
+            try
+            {
+                File.Delete(temporaryPath);
+            }
+            catch (IOException)
+            {
+                // Another replica may still be closing its losing initialization candidate.
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Another replica may still hold its losing initialization candidate.
+            }
+        }
+    }
+
+    private string PathFor(DeploymentBootstrapCredentialReference reference)
+    {
+        if (string.Equals(
+                reference.Value,
+                Event.ControlPlane.Domain.Accounts.ControlPlaneInitialization
+                    .InitialDeploymentSecretCredentialReference,
+                StringComparison.Ordinal))
+        {
+            return System.IO.Path.Combine(_directory.FullName, FileName);
+        }
+
+        var id = reference.Value[ReferencePrefix.Length..];
+        return System.IO.Path.Combine(
+            _directory.FullName,
+            $"deployment-bootstrap-{id}.credential");
     }
 
     private byte[] Protect(ReadOnlySpan<char> secret)

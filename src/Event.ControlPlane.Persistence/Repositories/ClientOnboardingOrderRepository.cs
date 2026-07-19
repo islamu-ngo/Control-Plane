@@ -76,9 +76,14 @@ internal sealed class ClientOnboardingOrderRepository(ControlPlaneDbContext dbCo
         ClientOnboardingOrder order,
         CancellationToken cancellationToken)
     {
+        await dbContext.ClientOnboardingOrders.AddAsync(order, cancellationToken);
+        if (dbContext.Database.CurrentTransaction is not null)
+        {
+            return true;
+        }
+
         try
         {
-            await dbContext.ClientOnboardingOrders.AddAsync(order, cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
             return true;
         }

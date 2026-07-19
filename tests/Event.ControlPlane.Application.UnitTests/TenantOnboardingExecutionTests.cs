@@ -246,7 +246,7 @@ public sealed class TenantOnboardingExecutionTests
         var coolifyProxy = (CallCountingProxy)(object)coolify;
         var processor = new ProvisioningOperationProcessor(
             new LeaseManager(operation),
-            Throwing<IProvisioningOperationRepository>(),
+            new OperationRepository(operation),
             Throwing<IDeploymentProviderResourceRepository>(),
             Throwing<IEventDeploymentRepository>(),
             Throwing<IEventDeploymentRevisionRepository>(),
@@ -473,6 +473,54 @@ public sealed class TenantOnboardingExecutionTests
         }
     }
 
+    private sealed class OperationRepository(ProvisioningOperation operation)
+        : IProvisioningOperationRepository
+    {
+        public Task<ProvisioningOperation?> GetByIdAsync(
+            Guid id,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<ProvisioningOperation?>(operation.Id == id ? operation : null);
+
+        public Task<int> CountActiveAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public Task<int> CountActiveByDeploymentAsync(
+            Guid deploymentId,
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public Task<int> GetMaximumActiveByDeploymentAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public Task<PaginatedResult<ProvisioningOperation>> ListByCustomerAsync(
+            Guid customerAccountId,
+            PageRequest page,
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public Task<ProvisioningOperation?> GetByIdempotencyRecordIdAsync(
+            Guid idempotencyRecordId,
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public Task<ProvisioningOperation?> GetByDeploymentRevisionAsync(
+            Guid deploymentId,
+            long approvedRevision,
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public Task<ProvisioningOperation?> GetActiveByManagedInstanceAsync(
+            Guid managedEventInstanceId,
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public Task<ProvisioningOperation?> GetLatestManagedInstanceLifecycleAsync(
+            Guid managedEventInstanceId,
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public Task<PaginatedResult<ProvisioningOperation>> ListAsync(
+            Specifications.IQuerySpecification<ProvisioningOperation> specification,
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public Task AddAsync(
+            ProvisioningOperation value,
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
     private sealed class CustomerRepository(CustomerAccount customer) : ICustomerAccountRepository
     {
         public Task<int> CountActiveAsync(
@@ -526,7 +574,8 @@ public sealed class TenantOnboardingExecutionTests
             Task.FromResult<ClientOnboardingOrder?>(order.CurrentOperationId == operationId ? order : null);
         public Task<ClientOnboardingOrder?> GetAsync(
             Guid partnerAccountId, Guid orderId, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+            Task.FromResult<ClientOnboardingOrder?>(
+                order.PartnerAccountId == partnerAccountId && order.Id == orderId ? order : null);
         public Task<ClientOnboardingOrder?> GetByExternalReferenceAsync(
             Guid partnerAccountId, string externalSource, string externalReference,
             CancellationToken cancellationToken) => throw new NotSupportedException();

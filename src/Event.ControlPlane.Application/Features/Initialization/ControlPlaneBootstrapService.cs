@@ -7,6 +7,7 @@ using Event.ControlPlane.Application.Abstractions;
 using Event.ControlPlane.Application.Persistence;
 using Event.ControlPlane.Application.Security;
 using Event.ControlPlane.Domain.Accounts;
+using Event.ControlPlane.Domain.Security;
 
 namespace Event.ControlPlane.Application.Features.Initialization;
 
@@ -50,6 +51,7 @@ public sealed class ControlPlaneBootstrapService(
     IOperatorAccountRepository operatorAccounts,
     IBootstrapProofRepository proofs,
     IDeploymentBootstrapSecretStore deploymentSecretStore,
+    CredentialFileIntentCoordinator credentialIntents,
     IUnitOfWork unitOfWork,
     IClock clock)
 {
@@ -95,6 +97,8 @@ public sealed class ControlPlaneBootstrapService(
                 }
 
                 var secretMatches = await deploymentSecretStore.UseAsync(
+                    new DeploymentBootstrapCredentialReference(
+                        initialization.DeploymentSecretCredentialReference),
                     (storedSecret, _) => Task.FromResult(
                         FixedTimeSecretEquals(deploymentSecret.Span, storedSecret.Span)),
                     transactionCancellationToken);
@@ -197,14 +201,18 @@ public sealed class ControlPlaneBootstrapService(
             return BootstrapSecretRotationStatus.InvalidSecret;
         }
 
-        return await unitOfWork.ExecuteInTransactionAsync(
+        var candidateReference = deploymentSecretStore.ReserveReference();
+        var preparation = await unitOfWork.ExecuteInTransactionAsync<(
+            BootstrapSecretRotationStatus Status,
+            DeploymentBootstrapCredentialReference? PreviousReference,
+            Guid? IntentId)>(
             async transactionCancellationToken =>
             {
                 var initialization = await initializationRepository.GetForUpdateAsync(
                     transactionCancellationToken);
                 if (initialization.IsClosed)
                 {
-                    return BootstrapSecretRotationStatus.Closed;
+                    return (BootstrapSecretRotationStatus.Closed, null, null);
                 }
 
                 var account = await operatorAccounts.GetByIdAsync(
@@ -214,24 +222,120 @@ public sealed class ControlPlaneBootstrapService(
                     || account.Status != OperatorAccountStatus.Pending
                     || !account.KeycloakSubject.Equals(actor.Subject, StringComparison.Ordinal))
                 {
-                    return BootstrapSecretRotationStatus.Conflict;
+                    return (BootstrapSecretRotationStatus.Conflict, null, null);
                 }
 
+                var activeReference = new DeploymentBootstrapCredentialReference(
+                    initialization.DeploymentSecretCredentialReference);
                 var secretMatches = await deploymentSecretStore.UseAsync(
+                    activeReference,
                     (storedSecret, _) => Task.FromResult(
                         FixedTimeSecretEquals(currentSecret.Span, storedSecret.Span)),
                     transactionCancellationToken);
                 if (!secretMatches)
                 {
-                    return BootstrapSecretRotationStatus.InvalidSecret;
+                    var replacementAlreadyActive = await deploymentSecretStore.UseAsync(
+                        activeReference,
+                        (storedSecret, _) => Task.FromResult(
+                            FixedTimeSecretEquals(replacementSecret.Span, storedSecret.Span)),
+                        transactionCancellationToken);
+                    return replacementAlreadyActive
+                        ? (BootstrapSecretRotationStatus.Rotated, null, null)
+                        : (BootstrapSecretRotationStatus.InvalidSecret, null, null);
                 }
 
-                await deploymentSecretStore.RotateAsync(
-                    replacementSecret,
+                var staged = await credentialIntents.StageInCurrentTransactionAsync(
+                    CredentialFileKind.DeploymentBootstrap,
+                    candidateReference.Value,
                     transactionCancellationToken);
-                return BootstrapSecretRotationStatus.Rotated;
+                return (BootstrapSecretRotationStatus.Rotated, activeReference, staged.Id);
             },
             cancellationToken);
+        if (preparation.PreviousReference is not { } previousReference
+            || preparation.IntentId is not { } intentId)
+        {
+            return preparation.Status;
+        }
+
+        try
+        {
+            await deploymentSecretStore.StoreAsync(
+                candidateReference,
+                replacementSecret,
+                cancellationToken);
+        }
+        catch
+        {
+            await credentialIntents.AbandonBestEffortAsync([intentId]);
+            throw;
+        }
+
+        try
+        {
+            var completion = await unitOfWork.ExecuteInTransactionAsync<(
+                BootstrapSecretRotationStatus Status,
+                bool BoundCandidate)>(
+                async transactionCancellationToken =>
+                {
+                    var initialization = await initializationRepository.GetForUpdateAsync(
+                        transactionCancellationToken);
+                    if (initialization.IsClosed)
+                    {
+                        return (BootstrapSecretRotationStatus.Closed, false);
+                    }
+
+                    var account = await operatorAccounts.GetByIdAsync(
+                        actor.OperatorAccountId,
+                        transactionCancellationToken);
+                    if (account is null
+                        || account.Status != OperatorAccountStatus.Pending
+                        || !account.KeycloakSubject.Equals(actor.Subject, StringComparison.Ordinal))
+                    {
+                        return (BootstrapSecretRotationStatus.Conflict, false);
+                    }
+
+                    if (!string.Equals(
+                            initialization.DeploymentSecretCredentialReference,
+                            previousReference.Value,
+                            StringComparison.Ordinal))
+                    {
+                        var activeReference = new DeploymentBootstrapCredentialReference(
+                            initialization.DeploymentSecretCredentialReference);
+                        var replacementAlreadyActive = await deploymentSecretStore.UseAsync(
+                            activeReference,
+                            (storedSecret, _) => Task.FromResult(
+                                FixedTimeSecretEquals(replacementSecret.Span, storedSecret.Span)),
+                            transactionCancellationToken);
+                        return replacementAlreadyActive
+                            ? (BootstrapSecretRotationStatus.Rotated, false)
+                            : (BootstrapSecretRotationStatus.Conflict, false);
+                    }
+
+                    initialization.ReplaceDeploymentSecretCredentialReference(
+                        candidateReference.Value,
+                        clock.UtcNow);
+                    await credentialIntents.BindInCurrentTransactionAsync(
+                        intentId,
+                        transactionCancellationToken);
+                    await credentialIntents.QueueDeleteInCurrentTransactionAsync(
+                        CredentialFileKind.DeploymentBootstrap,
+                        previousReference.Value,
+                        transactionCancellationToken);
+                    return (BootstrapSecretRotationStatus.Rotated, true);
+                },
+                cancellationToken);
+            if (!completion.BoundCandidate)
+            {
+                await credentialIntents.AbandonBestEffortAsync([intentId]);
+            }
+
+            return completion.Status;
+        }
+        catch (Exception exception) when (exception is not TransactionCommitUnknownException)
+        {
+            await credentialIntents.AbandonBestEffortAsync([intentId]);
+            throw;
+        }
     }
 
     private (Guid OperatorAccountId, string Subject) RequireAuthenticatedHuman()

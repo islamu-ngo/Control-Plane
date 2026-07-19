@@ -689,7 +689,7 @@ public sealed partial class ProvisioningOperationProcessor
     }
 
     private static ConnectorCredentialReference Credential(ProvisioningContext context) =>
-        new(context.Connection.CredentialReference);
+        new(context.Connection.RequireCredentialReference());
 
     private static bool HasPriorAmbiguousCreateAttempt(ProvisioningOperation operation) =>
         operation.Attempts.Any(attempt =>

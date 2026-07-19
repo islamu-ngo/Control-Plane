@@ -81,10 +81,16 @@ public sealed class ProvisioningOperationQueryHandler(
         if (isManagedLifecycle)
         {
             var cancelledAt = clock.UtcNow;
-            await unitOfWork.ExecuteInTransactionAsync(
+            var operationId = operation.Id;
+            return await unitOfWork.ExecuteInTransactionAsync(
                 async transactionCancellationToken =>
                 {
-                    operation.Cancel(cancelledAt);
+                    var lockedOperation = await operations.ReloadAsync(
+                        operationId,
+                        transactionCancellationToken)
+                        ?? throw new InvalidOperationException(
+                            "The provisioning operation no longer exists.");
+                    lockedOperation.Cancel(cancelledAt);
                     await auditWriter.AppendAsync(
                         AuditEntry.Create(
                             uuidGenerator.New(),
@@ -92,25 +98,31 @@ public sealed class ProvisioningOperationQueryHandler(
                             currentActor.Subject!,
                             "provisioning-operation.cancelled-before-dispatch",
                             "provisioning-operation",
-                            operation.Id.ToString("D"),
+                            lockedOperation.Id.ToString("D"),
                             AuditOutcome.Succeeded,
                             requestContext.CorrelationId,
-                            TargetMetadata(operation),
+                            TargetMetadata(lockedOperation),
                             cancelledAt),
                         transactionCancellationToken);
+                    return CommandResult<ProvisioningOperationView>.Succeeded(
+                        ProvisioningOperationView.From(lockedOperation));
                 },
                 cancellationToken);
-            return CommandResult<ProvisioningOperationView>.Succeeded(
-                ProvisioningOperationView.From(operation));
         }
 
         if (operation.CancellationRequestedAt is null)
         {
             var now = clock.UtcNow;
-            await unitOfWork.ExecuteInTransactionAsync(
+            var operationId = operation.Id;
+            return await unitOfWork.ExecuteInTransactionAsync(
                 async transactionCancellationToken =>
                 {
-                    operation.RequestCancellation(now);
+                    var lockedOperation = await operations.ReloadAsync(
+                        operationId,
+                        transactionCancellationToken)
+                        ?? throw new InvalidOperationException(
+                            "The provisioning operation no longer exists.");
+                    lockedOperation.RequestCancellation(now);
                     await auditWriter.AppendAsync(
                         AuditEntry.Create(
                             uuidGenerator.New(),
@@ -118,12 +130,14 @@ public sealed class ProvisioningOperationQueryHandler(
                             currentActor.Subject!,
                             "provisioning-operation.cancellation-requested",
                             "provisioning-operation",
-                            operation.Id.ToString("D"),
+                            lockedOperation.Id.ToString("D"),
                             AuditOutcome.Succeeded,
                             requestContext.CorrelationId,
-                            TargetMetadata(operation),
+                            TargetMetadata(lockedOperation),
                             now),
                         transactionCancellationToken);
+                    return CommandResult<ProvisioningOperationView>.Succeeded(
+                        ProvisioningOperationView.From(lockedOperation));
                 },
                 cancellationToken);
         }
@@ -199,4 +213,3 @@ public sealed class ProvisioningOperationQueryHandler(
             ApplicationErrorCategory.NotFound,
             "The provisioning operation was not found."));
 }
-

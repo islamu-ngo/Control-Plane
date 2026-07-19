@@ -75,6 +75,12 @@ namespace Event.ControlPlane.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("DeploymentSecretCredentialReference")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("deployment_secret_credential_reference");
+
                     b.Property<bool>("IsClosed")
                         .HasColumnType("boolean")
                         .HasColumnName("is_closed");
@@ -103,6 +109,8 @@ namespace Event.ControlPlane.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_control_plane_initialization_closed_state", "(is_closed AND closed_at IS NOT NULL AND closed_by_operator_account_id IS NOT NULL) OR (NOT is_closed AND closed_at IS NULL AND closed_by_operator_account_id IS NULL)");
 
+                            t.HasCheckConstraint("ck_control_plane_initialization_deployment_secret_reference", "deployment_secret_credential_reference ~ '^deployment-bootstrap:[0-9a-f]{32}$'");
+
                             t.HasCheckConstraint("ck_control_plane_initialization_revision", "revision > 0");
 
                             t.HasCheckConstraint("ck_control_plane_initialization_singleton", "id = 1");
@@ -113,6 +121,7 @@ namespace Event.ControlPlane.Persistence.Migrations
                         {
                             Id = 1,
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 7, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            DeploymentSecretCredentialReference = "deployment-bootstrap:0198683f3d4070008000000000000001",
                             IsClosed = false,
                             Revision = 1L,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 7, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
@@ -145,7 +154,7 @@ namespace Event.ControlPlane.Persistence.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("external_reference");
 
-                    b.Property<Guid>("PartnerAccountId")
+                    b.Property<Guid?>("PartnerAccountId")
                         .HasColumnType("uuid")
                         .HasColumnName("partner_account_id");
 
@@ -796,7 +805,6 @@ namespace Event.ControlPlane.Persistence.Migrations
                         .HasColumnName("created_at");
 
                     b.Property<string>("CredentialReference")
-                        .IsRequired()
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
                         .HasColumnName("credential_reference");
@@ -2783,6 +2791,96 @@ namespace Event.ControlPlane.Persistence.Migrations
                             t.HasCheckConstraint("ck_registration_challenges_expiry", "expires_at > created_at");
 
                             t.HasCheckConstraint("ck_registration_challenges_hash_length", "octet_length(challenge_hash) = 32");
+                        });
+                });
+
+            modelBuilder.Entity("Event.ControlPlane.Domain.Security.CredentialFileIntent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempt_count");
+
+                    b.Property<DateTimeOffset?>("ClaimExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("claim_expires_at");
+
+                    b.Property<string>("ClaimOwner")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("claim_owner");
+
+                    b.Property<DateTimeOffset?>("ClaimedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("claimed_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CredentialReference")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("credential_reference");
+
+                    b.Property<DateTimeOffset>("DueAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("due_at");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("LastFailureCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("last_failure_code");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("purpose");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_credential_file_intents");
+
+                    b.HasIndex("Kind", "CredentialReference")
+                        .IsUnique()
+                        .HasDatabaseName("ux_credential_file_intents_kind_reference");
+
+                    b.HasIndex("Status", "DueAt", "ClaimExpiresAt", "CreatedAt")
+                        .HasDatabaseName("ix_credential_file_intents_due");
+
+                    b.ToTable("credential_file_intents", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_credential_file_intents_attempt_count", "attempt_count >= 0");
+
+                            t.HasCheckConstraint("ck_credential_file_intents_claim", "(status = 'Claimed') = (claim_owner IS NOT NULL AND claimed_at IS NOT NULL AND claim_expires_at IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_credential_file_intents_due", "due_at >= created_at");
+
+                            t.HasCheckConstraint("ck_credential_file_intents_reference", "(kind = 'Connector' AND credential_reference ~ '^connector:[0-9a-f]{32}$') OR (kind = 'Machine' AND credential_reference ~ '^machine:[0-9a-f]{32}$') OR (kind = 'DeploymentBootstrap' AND credential_reference ~ '^deployment-bootstrap:[0-9a-f]{32}$')");
+
+                            t.HasCheckConstraint("ck_credential_file_intents_state", "status IN ('Pending', 'Claimed') AND purpose IN ('Staged', 'Delete') AND (purpose <> 'Staged' OR status = 'Pending')");
                         });
                 });
 

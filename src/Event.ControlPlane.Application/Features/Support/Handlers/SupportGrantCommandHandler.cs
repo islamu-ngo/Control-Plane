@@ -51,24 +51,36 @@ public sealed class SupportGrantCommandHandler(
                 "Support grant expiry must be future-dated and no more than eight hours away.");
         }
 
-        var grant = SupportGrant.Create(
-            uuidGenerator.New(),
-            context.Value.Partner.Id,
-            context.Value.Customer.Id,
-            context.Value.Instance.Id,
-            RequiredActor(),
-            request.TicketReference,
-            request.Reason,
-            request.AccessMode,
-            request.Actions,
-            now,
-            request.ExpiresAt,
-            now);
-        await unitOfWork.ExecuteInTransactionAsync(
+        var grantId = uuidGenerator.New();
+        var partnerId = context.Value.Partner.Id;
+        var customerId = context.Value.Customer.Id;
+        var instanceId = context.Value.Instance.Id;
+        var actor = RequiredActor();
+        var grant = await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
-                await supportGrants.AddAsync(grant, transactionCancellationToken);
-                await AppendAuditAsync(grant, "support-grant.created", AuditOutcome.Succeeded, null, now, transactionCancellationToken);
+                var created = SupportGrant.Create(
+                    grantId,
+                    partnerId,
+                    customerId,
+                    instanceId,
+                    actor,
+                    request.TicketReference,
+                    request.Reason,
+                    request.AccessMode,
+                    request.Actions,
+                    now,
+                    request.ExpiresAt,
+                    now);
+                await supportGrants.AddAsync(created, transactionCancellationToken);
+                await AppendAuditAsync(
+                    created,
+                    "support-grant.created",
+                    AuditOutcome.Succeeded,
+                    null,
+                    now,
+                    transactionCancellationToken);
+                return created;
             },
             cancellationToken);
         return Succeeded(grant);
@@ -136,6 +148,8 @@ public sealed class SupportGrantCommandHandler(
         await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
+                grant = await supportGrants.ReloadAsync(grant.Id, transactionCancellationToken)
+                    ?? throw new InvalidOperationException("The support grant could not be reloaded.");
                 grant.Revoke(RequiredActor(), request.Reason, now);
                 await AppendAuditAsync(grant, "support-grant.revoked", AuditOutcome.Succeeded, null, now, transactionCancellationToken);
             },
@@ -163,6 +177,8 @@ public sealed class SupportGrantCommandHandler(
         await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
+                grant = await supportGrants.ReloadAsync(grant.Id, transactionCancellationToken)
+                    ?? throw new InvalidOperationException("The support grant could not be reloaded.");
                 grant.RecordExpiry(now);
                 await AppendAuditAsync(grant, "support-grant.expired", AuditOutcome.Succeeded, null, now, transactionCancellationToken);
             },

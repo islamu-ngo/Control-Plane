@@ -9,6 +9,8 @@ namespace Event.ControlPlane.Application.Persistence;
 
 public interface IEventDeploymentRepository
 {
+    Task AcquireMutationLockAsync(Guid id, CancellationToken cancellationToken) =>
+        Task.CompletedTask;
     Task<EventDeployment?> GetByIdAsync(Guid id, CancellationToken cancellationToken);
     Task<EventDeployment?> ReloadAsync(Guid id, CancellationToken cancellationToken) =>
         GetByIdAsync(id, cancellationToken);

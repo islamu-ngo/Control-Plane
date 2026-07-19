@@ -43,6 +43,9 @@ public static class ControlPlaneTelemetry
     private static readonly Counter<long> IncidentTransitions = Metrics.CreateCounter<long>(
         "control_plane.incidents.transitions",
         description: "Operational incident transitions.");
+    private static readonly Counter<long> CredentialFileIntents = Metrics.CreateCounter<long>(
+        "control_plane.credential_file_intents",
+        description: "Protected credential file reconciliation outcomes.");
 
     public static Activity? StartActivity(string name) =>
         Activities.StartActivity(name, ActivityKind.Internal);
@@ -117,5 +120,14 @@ public static class ControlPlaneTelemetry
             {
                 { "incident.transition", transition },
                 { "incident.code", code }
+            });
+
+    public static void RecordCredentialFileIntent(string kind, string outcome) =>
+        CredentialFileIntents.Add(
+            1,
+            new TagList
+            {
+                { "credential.kind", kind },
+                { "outcome", outcome }
             });
 }

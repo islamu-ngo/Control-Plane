@@ -97,6 +97,7 @@ public sealed partial class ProvisioningOperationProcessor(
         try
         {
             await ProcessClaimedAsync(operation, leaseOwner, settings, executionCancellationToken);
+            operation = await ReloadRequiredOperationAsync(operation.Id, executionCancellationToken);
             var outcome = operation.Status.ToString();
             activity?.SetTag("outcome", outcome);
             ControlPlaneTelemetry.RecordOperation(operation.Kind.ToString(), initialStep, outcome);
@@ -200,12 +201,16 @@ public sealed partial class ProvisioningOperationProcessor(
             && !ManagedInstanceLifecycleOperationPolicy.IsLifecycle(operation.Kind))
         {
             var cancelledAt = clock.UtcNow;
+            var cancellationOperationId = operation.Id;
             await unitOfWork.ExecuteInTransactionAsync(
                 async transactionCancellationToken =>
                 {
-                    operation.AcknowledgeCancellation(leaseOwner, cancelledAt);
+                    var lockedOperation = await ReloadRequiredOperationAsync(
+                        cancellationOperationId,
+                        transactionCancellationToken);
+                    lockedOperation.AcknowledgeCancellation(leaseOwner, cancelledAt);
                     await AppendAuditAsync(
-                        operation,
+                        lockedOperation,
                         "provisioning-operation.cancelled",
                         AuditOutcome.Succeeded,
                         null,
@@ -239,11 +244,19 @@ public sealed partial class ProvisioningOperationProcessor(
 
         var attemptId = uuidGenerator.New();
         var startedAt = clock.UtcNow;
-        await unitOfWork.ExecuteInTransactionAsync(
-            _ =>
+        var operationId = operation.Id;
+        operation = await unitOfWork.ExecuteInTransactionAsync(
+            async transactionCancellationToken =>
             {
-                operation.StartAttempt(attemptId, operation.CurrentStep, leaseOwner, startedAt);
-                return Task.CompletedTask;
+                var lockedOperation = await ReloadRequiredOperationAsync(
+                    operationId,
+                    transactionCancellationToken);
+                lockedOperation.StartAttempt(
+                    attemptId,
+                    lockedOperation.CurrentStep,
+                    leaseOwner,
+                    startedAt);
+                return lockedOperation;
             },
             cancellationToken);
         if (!await leaseManager.HeartbeatAsync(
@@ -360,10 +373,14 @@ public sealed partial class ProvisioningOperationProcessor(
         DateTimeOffset completedAt,
         CancellationToken cancellationToken)
     {
+        var operationId = operation.Id;
         await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
-                operation.CompleteAttempt(
+                var lockedOperation = await ReloadRequiredOperationAsync(
+                    operationId,
+                    transactionCancellationToken);
+                lockedOperation.CompleteAttempt(
                     attemptId,
                     leaseOwner,
                     true,
@@ -374,33 +391,33 @@ public sealed partial class ProvisioningOperationProcessor(
                 if (outcome.Resource is not null)
                 {
                     await PersistResourceAsync(
-                        operation,
+                        lockedOperation,
                         outcome.Resource,
                         completedAt,
                         transactionCancellationToken);
                 }
 
-                var completedStep = operation.CurrentStep;
+                var completedStep = lockedOperation.CurrentStep;
                 if (outcome.NextStep == ProvisioningOperationSteps.Completed)
                 {
-                    operation.MarkSucceeded(
+                    lockedOperation.MarkSucceeded(
                         leaseOwner,
-                        operation.DesiredStateVersion,
-                        operation.DesiredStateHash!,
+                        lockedOperation.DesiredStateVersion,
+                        lockedOperation.DesiredStateHash!,
                         completedAt);
                 }
                 else
                 {
-                    operation.AdvanceStep(
+                    lockedOperation.AdvanceStep(
                         leaseOwner,
                         completedStep,
                         outcome.NextStep,
                         completedAt);
-                    operation.ReleaseLease(leaseOwner, completedAt);
+                    lockedOperation.ReleaseLease(leaseOwner, completedAt);
                 }
 
                 await AppendAuditAsync(
-                    operation,
+                    lockedOperation,
                     outcome.NextStep == ProvisioningOperationSteps.Completed
                         ? "provisioning-operation.succeeded"
                         : "provisioning-operation.step-completed",
@@ -458,10 +475,14 @@ public sealed partial class ProvisioningOperationProcessor(
         DateTimeOffset completedAt,
         CancellationToken cancellationToken)
     {
+        var operationId = operation.Id;
         await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
-                operation.CompleteAttempt(
+                var lockedOperation = await ReloadRequiredOperationAsync(
+                    operationId,
+                    transactionCancellationToken);
+                lockedOperation.CompleteAttempt(
                     attemptId,
                     leaseOwner,
                     false,
@@ -470,12 +491,12 @@ public sealed partial class ProvisioningOperationProcessor(
                     null,
                     completedAt);
                 var retry = error.Category == ApplicationErrorCategory.Dependency
-                    && operation.Attempts.Count < ProvisioningOperation.MaximumAttempts;
+                    && lockedOperation.Attempts.Count < ProvisioningOperation.MaximumAttempts;
                 if (retry)
                 {
-                    operation.ScheduleRetry(
+                    lockedOperation.ScheduleRetry(
                         leaseOwner,
-                        completedAt.Add(RetryDelay(operation.Attempts.Count, settings)),
+                        completedAt.Add(RetryDelay(lockedOperation.Attempts.Count, settings)),
                         completedAt);
                 }
                 else
@@ -483,16 +504,16 @@ public sealed partial class ProvisioningOperationProcessor(
                     if (error.Code == "observed_state_drift"
                         || error.Code.EndsWith("_effect_ambiguous", StringComparison.Ordinal))
                     {
-                        operation.MarkDrifted(leaseOwner, error.Code, completedAt);
+                        lockedOperation.MarkDrifted(leaseOwner, error.Code, completedAt);
                     }
                     else
                     {
-                        operation.MarkFailed(leaseOwner, error.Code, completedAt);
+                        lockedOperation.MarkFailed(leaseOwner, error.Code, completedAt);
                     }
                 }
 
                 await AppendAuditAsync(
-                    operation,
+                    lockedOperation,
                     retry
                         ? "provisioning-operation.retry-scheduled"
                         : "provisioning-operation.failed",
@@ -511,12 +532,16 @@ public sealed partial class ProvisioningOperationProcessor(
         CancellationToken cancellationToken)
     {
         var failedAt = clock.UtcNow;
+        var operationId = operation.Id;
         await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {
-                operation.MarkFailed(leaseOwner, error.Code, failedAt);
+                var lockedOperation = await ReloadRequiredOperationAsync(
+                    operationId,
+                    transactionCancellationToken);
+                lockedOperation.MarkFailed(leaseOwner, error.Code, failedAt);
                 await AppendAuditAsync(
-                    operation,
+                    lockedOperation,
                     "provisioning-operation.failed",
                     AuditOutcome.Failed,
                     null,
@@ -525,6 +550,25 @@ public sealed partial class ProvisioningOperationProcessor(
             },
             cancellationToken);
     }
+
+    private async Task<ProvisioningOperation> ReloadRequiredOperationAsync(
+        Guid operationId,
+        CancellationToken cancellationToken) =>
+        await operationRepository.ReloadAsync(operationId, cancellationToken)
+            ?? throw new InvalidOperationException("The provisioning operation no longer exists.");
+
+    private async Task<ClientOnboardingOrder> ReloadRequiredOnboardingOrderAsync(
+        Guid partnerAccountId,
+        Guid orderId,
+        CancellationToken cancellationToken) =>
+        await onboardingOrders!.ReloadAsync(partnerAccountId, orderId, cancellationToken)
+            ?? throw new InvalidOperationException("The client onboarding order no longer exists.");
+
+    private async Task<ManagedEventInstance> ReloadRequiredManagedInstanceAsync(
+        Guid managedEventInstanceId,
+        CancellationToken cancellationToken) =>
+        await managedInstances.ReloadAsync(managedEventInstanceId, cancellationToken)
+            ?? throw new InvalidOperationException("The managed Event instance no longer exists.");
 
     private Task AppendAuditAsync(
         ProvisioningOperation operation,

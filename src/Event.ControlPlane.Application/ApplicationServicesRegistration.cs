@@ -18,6 +18,7 @@ using Event.ControlPlane.Application.Features.Operations;
 using Event.ControlPlane.Application.Features.Support;
 using Event.ControlPlane.Application.Webhooks;
 using Event.ControlPlane.Application.Persistence;
+using Event.ControlPlane.Application.Security;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -39,6 +40,8 @@ public static class ApplicationServicesRegistration
             configuration.AddOpenBehavior(typeof(AuthorizationBehavior<,>));
         });
         services.AddScoped<IdempotencyService>();
+        services.AddScoped<CredentialFileIntentCoordinator>();
+        services.AddScoped<CredentialFileIntentProcessor>();
         services.AddScoped<ICurrentActorEnricher, CurrentActorEnricher>();
         services.AddScoped<AuthorizationResourceFactsResolver>();
         services.AddScoped(
