@@ -1,0 +1,305 @@
+ M .env.example
+ M Directory.Packages.props
+ M Explore.slnx
+ M cerbos/policies/islamuevent_email_dispatch.yaml
+ M cerbos/tests/islamuevent_email_dispatch_test.yaml
+ M dev/active/email-responsibility-architecture/email-responsibility-architecture-context.md
+ M dev/active/email-responsibility-architecture/email-responsibility-architecture-plan.md
+ M dev/active/email-responsibility-architecture/email-responsibility-architecture-tasks.md
+ M dev/active/event-location-privacy/event-location-privacy-context.md
+ M dev/active/event-location-privacy/event-location-privacy-plan.md
+ M dev/active/event-location-privacy/event-location-privacy-tasks.md
+ M docker-compose.yml
+ M docker/keycloak/ISLAMU-realm.test.json
+ M docker/keycloak/keycloak-init.sh
+ M docker/keycloak/realm-export.json
+ M docs/API.md
+ M docs/API_CHANGELOG.md
+ M docs/API_CONTRACT_INVENTORY.md
+ M docs/CONFIGURATION.md
+ M docs/EMAIL_NOTIFICATIONS.md
+ M docs/GETTING_STARTED.md
+ M docs/OPERATIONS.md
+ M docs/SECRETS.md
+ M docs/SELF_HOSTING.md
+ M docs/TROUBLESHOOTING.md
+ M docs/docs-website/tutorials/GETTING_STARTED.md
+ M schemas/islamu-event.md
+ M schemas/openapi_islamu-event.json
+ M src/Explore.API/BackgroundServices/OutboxProcessor.cs
+ D src/Explore.API/BackgroundServices/PdsSyncWorker.cs
+ M src/Explore.API/Controllers/AtprotoRecordController.cs
+ M src/Explore.API/Controllers/EmailDispatchAdminController.cs
+ M src/Explore.API/Controllers/InstanceSettingsController.cs
+ M src/Explore.API/Controllers/SettingsController.cs
+ M src/Explore.API/Controllers/UserAuthenticationTokenController.cs
+ M src/Explore.API/Extensions/HateoasAssemblerRegistration.cs
+ M src/Explore.API/Hateoas/Policies/AtprotoRecordLinkPolicy.cs
+ M src/Explore.API/Hateoas/Policies/EmailDispatchStatusLinkPolicy.cs
+ M src/Explore.API/Hateoas/RouteNames.cs
+ M src/Explore.API/HealthChecks/EmailDispatchHealthCheck.cs
+ M src/Explore.API/HealthChecks/SmtpHealthCheck.cs
+ M src/Explore.API/Models/PaginatedQueryRequests.cs
+ M src/Explore.API/OpenApi/HalOpenApiSchemaCatalog.cs
+ M src/Explore.API/Program.cs
+ M src/Explore.API/appsettings.json
+ M src/Explore.API/packages.lock.json
+ M src/Explore.AppHost/AppHost.cs
+ M src/Explore.AppHost/Properties/launchSettings.json
+ M src/Explore.AppHost/packages.lock.json
+ M src/Explore.Application/ApplicationServicesRegistration.cs
+ M src/Explore.Application/Authorization/AuthorizationActions.cs
+ M src/Explore.Application/Authorization/MachineScopeMapping.cs
+ M src/Explore.Application/Contracts/Infrastructure/IEmailService.cs
+ D src/Explore.Application/Contracts/Infrastructure/IPdsService.cs
+ M src/Explore.Application/Contracts/LocationPrivacy/EventLocationDisclosureResult.cs
+ M src/Explore.Application/Contracts/Persistence/IAtprotoRecordRepository.cs
+ M src/Explore.Application/Contracts/Persistence/IEmailDispatchOutboxRepository.cs
+ M src/Explore.Application/Contracts/Persistence/IEventRepository.cs
+ M src/Explore.Application/Contracts/Persistence/IPdsSyncOutboxRepository.cs
+ M src/Explore.Application/Contracts/Persistence/ITenantSettingRepository.cs
+ M src/Explore.Application/Contracts/Persistence/IUserAuthenticationTokenRepository.cs
+ D src/Explore.Application/DTOs/AtprotoRecord/CreateAtprotoRecordDto.cs
+ D src/Explore.Application/DTOs/AtprotoRecord/UpdateAtprotoRecordDto.cs
+ D src/Explore.Application/DTOs/AtprotoRecord/Validators/CreateAtprotoRecordDtoValidator.cs
+ D src/Explore.Application/DTOs/AtprotoRecord/Validators/UpdateAtprotoRecordDtoValidator.cs
+ M src/Explore.Application/DTOs/EmailDispatch/EmailDispatchStatusDto.cs
+ M src/Explore.Application/DTOs/Settings/EffectiveSettingDto.cs
+ D src/Explore.Application/DTOs/UserAuthenticationToken/CreateUserAuthenticationTokenDto.cs
+ D src/Explore.Application/DTOs/UserAuthenticationToken/UpdateUserAuthenticationTokenDto.cs
+ D src/Explore.Application/DTOs/UserAuthenticationToken/Validators/CreateUserAuthenticationTokenDtoValidator.cs
+ D src/Explore.Application/DTOs/UserAuthenticationToken/Validators/UpdateUserAuthenticationTokenDtoValidator.cs
+ D src/Explore.Application/Features/AtprotoRecords/Handlers/Commands/CreateAtprotoRecordCommandHandler.cs
+ D src/Explore.Application/Features/AtprotoRecords/Handlers/Commands/DeleteAtprotoRecordCommandHandler.cs
+ D src/Explore.Application/Features/AtprotoRecords/Handlers/Commands/UpdateAtprotoRecordCommandHandler.cs
+ D src/Explore.Application/Features/AtprotoRecords/Requests/Commands/CreateAtprotoRecordCommand.cs
+ D src/Explore.Application/Features/AtprotoRecords/Requests/Commands/DeleteAtprotoRecordCommand.cs
+ D src/Explore.Application/Features/AtprotoRecords/Requests/Commands/UpdateAtprotoRecordCommand.cs
+ M src/Explore.Application/Features/ControlPlane/Handlers/Commands/TransitionControlPlaneTenantLifecycleCommandHandler.cs
+ M src/Explore.Application/Features/EmailDispatch/Handlers/Commands/ParkEmailDispatchCommandHandler.cs
+ M src/Explore.Application/Features/EmailDispatch/Handlers/Commands/ReplayEmailDispatchCommandHandler.cs
+ M src/Explore.Application/Features/EmailDispatch/Handlers/Queries/GetEmailDispatchStatusQueryHandler.cs
+ M src/Explore.Application/Features/Events/Handlers/Commands/CreateEventCommandHandler.cs
+ M src/Explore.Application/Features/Events/Handlers/Commands/PublishEventCommandHandler.cs
+ M src/Explore.Application/Features/Events/Handlers/Queries/GetEventPublishReadinessRequestHandler.cs
+ M src/Explore.Application/Features/Settings/Handlers/Queries/ResolveSettingGroupQueryHandler.cs
+ M src/Explore.Application/Features/Settings/Requests/Queries/ResolveSettingGroupQuery.cs
+ D src/Explore.Application/Features/UserAuthenticationTokens/Handlers/Commands/CreateUserAuthenticationTokenCommandHandler.cs
+ M src/Explore.Application/Features/UserAuthenticationTokens/Handlers/Commands/DeleteUserAuthenticationTokenCommandHandler.cs
+ D src/Explore.Application/Features/UserAuthenticationTokens/Handlers/Commands/UpdateUserAuthenticationTokenCommandHandler.cs
+ D src/Explore.Application/Features/UserAuthenticationTokens/Requests/Commands/CreateUserAuthenticationTokenCommand.cs
+ M src/Explore.Application/Features/UserAuthenticationTokens/Requests/Commands/DeleteUserAuthenticationTokenCommand.cs
+ D src/Explore.Application/Features/UserAuthenticationTokens/Requests/Commands/UpdateUserAuthenticationTokenCommand.cs
+ M src/Explore.Application/Profiles/ActorFederationMappingProfile.cs
+ M src/Explore.Application/Profiles/UserMappingProfile.cs
+ M src/Explore.Application/Serialization/ExploreJsonContext.cs
+ M src/Explore.Application/Services/EventLocationDisclosureEvaluator.cs
+ M src/Explore.Application/Services/EventPublishedOutboxMessageFactory.cs
+ M src/Explore.Application/Services/Lifecycle/EventLifecyclePolicyProvider.cs
+ M src/Explore.Application/Services/Lifecycle/EventLifecycleReadinessEvaluator.cs
+ M src/Explore.Application/Services/Lifecycle/ValidationProfile.cs
+ M src/Explore.Application/Telemetry/BusinessMetrics.cs
+ M src/Explore.Blazor.Client/Clients/EventApiClient.g.cs
+ M src/Explore.Blazor.Client/Serialization/AppJsonSerializerContext.cs
+ M src/Explore.Blazor.Client/Services/EventService.cs
+ M src/Explore.Blazor.Client/Services/ImageFileReaderService.cs
+ M src/Explore.Blazor.Client/Services/ImageUploadClientPolicy.cs
+ M src/Explore.Blazor/Authentication/AtprotoAuthenticationOptions.cs
+ M src/Explore.Blazor/Explore.Blazor.csproj
+ M src/Explore.Blazor/Extensions/AuthenticationExtensions.cs
+ M src/Explore.Blazor/Extensions/BffEndpointExtensions.cs
+ M src/Explore.Blazor/Extensions/ConfigurationExtension.cs
+ M src/Explore.Blazor/Extensions/ServiceRegistrationExtensions.cs
+ M src/Explore.Blazor/Services/Auth/BffProviderReadinessService.cs
+ M src/Explore.Blazor/packages.lock.json
+ M src/Explore.Domain/AtprotoRecord.cs
+ M src/Explore.Domain/Constants/GovernanceSettingKeys.cs
+ M src/Explore.Domain/EmailDispatchOutbox.cs
+ M src/Explore.Domain/Federation/PdsSyncOutbox.cs
+ M src/Explore.Domain/Secrets/SecretDefinitionRegistry.cs
+ M src/Explore.Domain/Settings/SettingRegistry.cs
+ M src/Explore.Domain/UserAuthenticationToken.cs
+ M src/Explore.Infrastructure/EmailDispatchDrainService.cs
+ M src/Explore.Infrastructure/EmailDispatchProcessorSettings.cs
+ M src/Explore.Infrastructure/EmailDispatchProcessorSettingsValidator.cs
+ M src/Explore.Infrastructure/Explore.Infrastructure.csproj
+ M src/Explore.Infrastructure/InfrastructureServicesRegistration.cs
+ M src/Explore.Infrastructure/Mail/SmtpEmailService.cs
+ D src/Explore.Infrastructure/PdsSyncSettings.cs
+ D src/Explore.Infrastructure/Services/Federation/PdsService.cs
+ M src/Explore.Infrastructure/packages.lock.json
+ M src/Explore.Persistence/Configurations/Entities/AtprotoRecordConfiguration.cs
+ M src/Explore.Persistence/Configurations/Entities/EmailDispatchOutboxConfiguration.cs
+ M src/Explore.Persistence/Configurations/Entities/Federation/PdsSyncOutboxConfiguration.cs
+ M src/Explore.Persistence/Configurations/Entities/UserAuthenticationTokenConfiguration.cs
+ M src/Explore.Persistence/ExploreDbContext.DbSets.cs
+ M src/Explore.Persistence/ExploreDbContext.QueryFilters.cs
+ M src/Explore.Persistence/Migrations/ExploreDbContextModelSnapshot.cs
+ M src/Explore.Persistence/PersistenceServicesRegistration.cs
+ M src/Explore.Persistence/QueryFilters/TenantFilterBypassReasons.cs
+ M src/Explore.Persistence/Repositories/AtprotoRecordRepository.cs
+ M src/Explore.Persistence/Repositories/EmailDispatchOutboxRepository.cs
+ M src/Explore.Persistence/Repositories/EventRepository.cs
+ M src/Explore.Persistence/Repositories/PdsSyncOutboxRepository.cs
+ M src/Explore.Persistence/Repositories/TenantSettingRepository.cs
+ M src/Explore.Persistence/Repositories/UserAuthenticationTokenRepository.cs
+ M src/Explore.Persistence/Seed/LookupTableSeeder.cs
+ M src/Explore.Persistence/Seed/SeedIds.cs
+ M src/Explore.Persistence/Services/EmailDispatchEligibilityEvaluator.cs
+ M tests/Event.API.IntegrationTests/Features/AtprotoRecordControllerTests.cs
+ M tests/Event.API.IntegrationTests/Features/EmailDispatchAdminControllerTests.cs
+ M tests/Event.API.IntegrationTests/Features/EmailDispatchHealthCheckTests.cs
+ M tests/Event.API.IntegrationTests/Features/FederationControllerTests.cs
+ M tests/Event.API.IntegrationTests/Features/Hateoas/AtprotoRecordHateoasTests.cs
+ M tests/Event.API.IntegrationTests/Features/Hateoas/EmailDispatchAdminHateoasTests.cs
+ M tests/Event.API.IntegrationTests/Features/UserAuthenticationTokenControllerMetadataTests.cs
+ M tests/Event.API.IntegrationTests/packages.lock.json
+ M tests/Event.Application.UnitTests/Authorization/MachineScopeMappingTests.cs
+ M tests/Event.Application.UnitTests/Features/ControlPlane/Commands/TransitionControlPlaneTenantLifecycleCommandHandlerTests.cs
+ M tests/Event.Application.UnitTests/Features/EmailDispatch/EmailDispatchAuthorizationMetadataTests.cs
+ M tests/Event.Application.UnitTests/Features/EmailDispatch/Queries/GetEmailDispatchStatusQueryHandlerTests.cs
+ M tests/Event.Application.UnitTests/Features/Events/Commands/CreateEventCommandHandlerTests.cs
+ M tests/Event.Application.UnitTests/Features/Events/Commands/PublishEventCommandHandlerTests.cs
+ M tests/Event.Application.UnitTests/Features/Events/Queries/GetEventPublishReadinessRequestHandlerTests.cs
+ M tests/Event.Application.UnitTests/Features/UserAuthenticationTokens/Commands/UserAuthenticationTokenCommandHandlerTests.cs
+ M tests/Event.Application.UnitTests/Features/UserAuthenticationTokens/Queries/UserAuthenticationTokenDtoPrivacyTests.cs
+ M tests/Event.Application.UnitTests/Features/UserAuthenticationTokens/Queries/UserAuthenticationTokenSelfReadHandlerTests.cs
+ M tests/Event.Application.UnitTests/Services/EventLifecyclePolicyProviderTests.cs
+ M tests/Event.Application.UnitTests/Services/EventLifecycleReadinessEvaluatorTests.cs
+ M tests/Event.Application.UnitTests/Services/EventLocationDisclosureContractTests.cs
+ M tests/Event.Application.UnitTests/Services/EventLocationDisclosureEvaluatorTests.cs
+ M tests/Event.Application.UnitTests/Settings/SettingHandlerTests.cs
+ M tests/Event.Application.UnitTests/Telemetry/BusinessMetricsEmailDispatchTests.cs
+ M tests/Event.Architecture.Tests/AspireLocalInfrastructureArchitectureTests.cs
+ M tests/Event.Architecture.Tests/DurableSideEffectBoundaryTests.cs
+ M tests/Event.Architecture.Tests/KeycloakRealmOwnershipTests.cs
+ M tests/Event.Architecture.Tests/packages.lock.json
+ M tests/Event.Benchmarks/packages.lock.json
+ M tests/Event.Domain.UnitTests/Settings/SettingRegistryTests.cs
+ M tests/Event.Persistence.IntegrationTests/Event.Persistence.IntegrationTests.csproj
+ M tests/Event.Persistence.IntegrationTests/Repositories/EmailDispatchOutboxTransitionRepositoryTests.cs
+ M tests/Event.Persistence.IntegrationTests/TenantIsolation/TenantSettingRepositoryBypassTests.cs
+ M tests/Event.Persistence.IntegrationTests/packages.lock.json
+ M tests/Explore.Blazor.Client.Tests/Services/EventServiceTests.cs
+ M tests/Explore.Blazor.Client.Tests/Services/ImageStorageSupportServiceTests.cs
+ M tests/Explore.Blazor.IntegrationTests/Endpoints/BffSecurityTests.cs
+ M tests/Explore.Blazor.IntegrationTests/Explore.Blazor.IntegrationTests.csproj
+ M tests/Explore.Blazor.IntegrationTests/Fixtures/SecurityBlazorBffWebApplicationFactory.cs
+ M tests/Explore.Blazor.IntegrationTests/Services/BffProviderReadinessServiceTests.cs
+ M tests/Explore.Blazor.IntegrationTests/packages.lock.json
+ M tests/Explore.Infrastructure.Tests/Explore.Infrastructure.Tests.csproj
+ M tests/Explore.Infrastructure.Tests/Fixtures/InMemoryEmailDispatchOutboxRepository.cs
+ M tests/Explore.Infrastructure.Tests/Infrastructure/EmailDispatchDrainServiceTests.cs
+ M tests/Explore.Infrastructure.Tests/Infrastructure/EmailDispatchProcessorSettingsValidatorTests.cs
+ M tests/Explore.Infrastructure.Tests/Settings/HierarchicalSettingsResolverTests.cs
+ M tests/Explore.Infrastructure.Tests/packages.lock.json
+?? dev/active/atproto-auth/atproto-auth-context.md
+?? dev/active/atproto-auth/atproto-auth-plan.md
+?? dev/active/atproto-auth/atproto-auth-tasks.md
+?? dev/report/atproto-report.md
+?? docs/adr/ADR-014-atproto-session-trust-bridge.md
+?? docs/adr/ADR-015-atproto-event-federation-ownership.md
+?? schemas/lexicons/com.atproto.repo.strongRef.json
+?? schemas/lexicons/com.atproto.server.getSession.json
+?? schemas/lexicons/community.lexicon.location.address.json
+?? schemas/lexicons/community.lexicon.location.fsq.json
+?? schemas/lexicons/community.lexicon.location.geo.json
+?? schemas/lexicons/community.lexicon.location.hthree.json
+?? schemas/lexicons/lexicon-community-calendar-events.json
+?? schemas/lexicons/lexicon-community-calendar-rsvp.json
+?? src/Explore.API/BackgroundServices/EmailDispatchRetentionCleanupProcessor.cs
+?? src/Explore.API/Hateoas/Assemblers/InstanceSettingGroupResourceAssembler.cs
+?? src/Explore.API/Hateoas/Policies/InstanceSettingGroupLinkPolicy.cs
+?? src/Explore.API/HealthChecks/EmailDispatchRetentionCleanupHealthCheck.cs
+?? src/Explore.Application/Contracts/Infrastructure/IEmailConnectionTester.cs
+?? src/Explore.Application/Contracts/Persistence/AtprotoEventPublicationEntityGraph.cs
+?? src/Explore.Application/Contracts/Persistence/IAtprotoJetstreamRepository.cs
+?? src/Explore.Application/Contracts/Services/IEmailDispatchRetentionCleanupService.cs
+?? src/Explore.Application/Contracts/Services/ILocationPrivacyGovernanceService.cs
+?? src/Explore.Application/Features/EmailDispatch/Handlers/Commands/ResolveEmailDispatchWithoutReplayCommandHandler.cs
+?? src/Explore.Application/Features/EmailDispatch/Requests/Commands/ResolveEmailDispatchWithoutReplayCommand.cs
+?? src/Explore.Application/Features/EmailDispatch/Validators/ResolveEmailDispatchWithoutReplayCommandValidator.cs
+?? src/Explore.Application/Features/Federation/Atproto/Models/AtprotoEventPublicationSnapshot.cs
+?? src/Explore.Application/Features/Federation/Atproto/Models/AtprotoRsvpPublicationSnapshot.cs
+?? src/Explore.Application/Features/Federation/Atproto/Services/AtprotoEventDescriptionFormatter.cs
+?? src/Explore.Application/Features/Federation/Atproto/Services/AtprotoEventPublicationSnapshotFactory.cs
+?? src/Explore.Application/Features/Federation/Atproto/Services/AtprotoRsvpPublicationSnapshotFactory.cs
+?? src/Explore.Application/Features/Federation/Atproto/Services/AtprotoSourceFieldManifests.cs
+?? src/Explore.Application/Features/InstanceOnboarding/Handlers/Queries/TestInstanceSmtpConnectionQueryHandler.cs
+?? src/Explore.Application/Features/InstanceOnboarding/Requests/Queries/TestInstanceSmtpConnectionQuery.cs
+?? src/Explore.Application/Models/EmailDispatchRetentionCleanupResult.cs
+?? src/Explore.Application/Services/Federation/AtprotoEventGovernanceResolver.cs
+?? src/Explore.Application/Services/LocationPrivacyGovernanceService.cs
+?? src/Explore.Application/Services/PublicEventLocationDisclosureEvaluator.cs
+?? src/Explore.Application/Settings/Groups/AtprotoFederationSettingGroup.cs
+?? src/Explore.Atproto.Transport/AtprotoAuthorizationServerMetadataHandler.cs
+?? src/Explore.Atproto.Transport/AtprotoClientIdentity.cs
+?? src/Explore.Atproto.Transport/AtprotoHardenedHttpClient.cs
+?? src/Explore.Atproto.Transport/AtprotoOAuthTransport.cs
+?? src/Explore.Atproto.Transport/AtprotoOutboundPolicy.cs
+?? src/Explore.Atproto.Transport/AtprotoPrivateKeyJwtHandlerBase.cs
+?? src/Explore.Atproto.Transport/Explore.Atproto.Transport.csproj
+?? src/Explore.Atproto.Transport/packages.lock.json
+?? src/Explore.Blazor/Extensions/AtprotoOAuthEndpointExtensions.cs
+?? src/Explore.Blazor/Services/Auth/AtprotoClientKeyProvider.cs
+?? src/Explore.Blazor/Services/Auth/AtprotoOAuthClientFactory.cs
+?? src/Explore.Blazor/Services/Auth/AtprotoPrivateKeyJwtHandler.cs
+?? src/Explore.Domain/Federation/AtprotoJetstreamConsumerState.cs
+?? src/Explore.Domain/Federation/AtprotoJetstreamQuarantine.cs
+?? src/Explore.Domain/Federation/AtprotoOutboundRecordOwnership.cs
+?? src/Explore.Domain/Federation/AtprotoRecordTenantPresentation.cs
+?? src/Explore.Domain/Settings/Definitions/AtprotoFederationSettingDefinitions.cs
+?? src/Explore.Domain/Settings/Definitions/LocationPrivacySettingDefinitions.cs
+?? src/Explore.Infrastructure/EmailDispatchRetentionCleanupService.cs
+?? src/Explore.Infrastructure/EmailDispatchRetentionSettings.cs
+?? src/Explore.Infrastructure/EmailDispatchRetentionSettingsValidator.cs
+?? src/Explore.Infrastructure/Services/Federation/AtprotoCalendarEventRecordMapper.cs
+?? src/Explore.Infrastructure/Services/Federation/AtprotoCalendarEventRecordValidator.cs
+?? src/Explore.Infrastructure/Services/Federation/AtprotoCalendarRsvpRecordMapper.cs
+?? src/Explore.Infrastructure/Services/Federation/AtprotoCalendarRsvpRecordValidator.cs
+?? src/Explore.Infrastructure/Services/Federation/AtprotoCoreClientFactory.cs
+?? src/Explore.Infrastructure/Services/Federation/AtprotoInfrastructureOptions.cs
+?? src/Explore.Infrastructure/Services/Federation/AtprotoOAuthClientFactory.cs
+?? src/Explore.Infrastructure/Services/Federation/AtprotoRecordSizeValidator.cs
+?? src/Explore.Infrastructure/Services/Federation/AtprotoSessionEnvelopeProtector.cs
+?? src/Explore.Infrastructure/Services/Federation/InfrastructureAtprotoKeyRing.cs
+?? src/Explore.Infrastructure/Services/Federation/InfrastructureAtprotoOAuthTransportFactory.cs
+?? src/Explore.Infrastructure/Services/Federation/InfrastructureAtprotoPrivateKeyJwtHandler.cs
+?? src/Explore.Infrastructure/Services/Federation/RepositoryBackedOAuthSessionStore.cs
+?? src/Explore.Persistence/Configurations/Entities/Federation/AtprotoJetstreamConsumerStateConfiguration.cs
+?? src/Explore.Persistence/Configurations/Entities/Federation/AtprotoJetstreamQuarantineConfiguration.cs
+?? src/Explore.Persistence/Configurations/Entities/Federation/AtprotoOutboundRecordOwnershipConfiguration.cs
+?? src/Explore.Persistence/Configurations/Entities/Federation/AtprotoRecordTenantPresentationConfiguration.cs
+?? src/Explore.Persistence/Migrations/20260718203920_AddEmailDispatchContentRetention.Designer.cs
+?? src/Explore.Persistence/Migrations/20260718203920_AddEmailDispatchContentRetention.cs
+?? src/Explore.Persistence/Migrations/20260718205141_ProtectAtprotoOAuthSessions.Designer.cs
+?? src/Explore.Persistence/Migrations/20260718205141_ProtectAtprotoOAuthSessions.cs
+?? src/Explore.Persistence/Migrations/20260718210538_HardenAtprotoFederationPersistence.Designer.cs
+?? src/Explore.Persistence/Migrations/20260718210538_HardenAtprotoFederationPersistence.cs
+?? src/Explore.Persistence/Repositories/AtprotoJetstreamRepository.cs
+?? tests/Event.API.IntegrationTests/Features/EmailDispatchRetentionCleanupHealthCheckTests.cs
+?? tests/Event.API.IntegrationTests/Features/InstanceSettingGroupApiTests.cs
+?? tests/Event.Application.UnitTests/Features/EmailDispatch/Commands/ResolveEmailDispatchWithoutReplayCommandHandlerTests.cs
+?? tests/Event.Application.UnitTests/Features/Federation/AtprotoEventDescriptionFormatterTests.cs
+?? tests/Event.Application.UnitTests/Features/Federation/AtprotoEventPublicationSnapshotFactoryTests.cs
+?? tests/Event.Application.UnitTests/Features/Federation/AtprotoRsvpPublicationSnapshotFactoryTests.cs
+?? tests/Event.Application.UnitTests/Features/InstanceOnboarding/Queries/TestInstanceSmtpConnectionQueryHandlerTests.cs
+?? tests/Event.Application.UnitTests/Services/LocationPrivacyGovernanceServiceTests.cs
+?? tests/Event.Application.UnitTests/Settings/AtprotoFederationGovernanceTests.cs
+?? tests/Event.Architecture.Tests/AtprotoDependencyBoundaryTests.cs
+?? tests/Event.Architecture.Tests/AtprotoOAuthTransportArchitectureTests.cs
+?? tests/Event.Persistence.IntegrationTests/Federation/AtprotoFederationPersistenceTests.cs
+?? tests/Event.Persistence.IntegrationTests/Migrations/HardenAtprotoFederationPersistenceMigrationTests.cs
+?? tests/Event.Persistence.IntegrationTests/Migrations/ProtectAtprotoOAuthSessionsMigrationTests.cs
+?? tests/Event.Persistence.IntegrationTests/Repositories/AtprotoEventPublicationRepositoryTests.cs
+?? tests/Event.Persistence.IntegrationTests/Repositories/UserAuthenticationTokenRepositoryTests.cs
+?? tests/Event.Persistence.IntegrationTests/Settings/AtprotoFederationPersistenceTests.cs
+?? tests/Explore.Blazor.IntegrationTests/Endpoints/AtprotoOAuthPublicationTests.cs
+?? tests/Explore.Blazor.IntegrationTests/Services/AtprotoOAuthTransportTests.cs
+?? tests/Explore.Infrastructure.Tests/Federation/AtprotoCalendarEventRecordMapperTests.cs
+?? tests/Explore.Infrastructure.Tests/Federation/AtprotoCalendarRsvpRecordMapperTests.cs
+?? tests/Explore.Infrastructure.Tests/Federation/AtprotoOAuthClientFactoryTests.cs
+?? tests/Explore.Infrastructure.Tests/Federation/RepositoryBackedOAuthSessionStoreTests.cs
+?? tests/Explore.Infrastructure.Tests/Infrastructure/EmailDispatchRetentionCleanupServiceTests.cs
+?? tests/Explore.Infrastructure.Tests/Infrastructure/EmailDispatchRetentionSettingsValidatorTests.cs
+?? tests/Explore.Secrets.UnitTests/Configuration/AtprotoSecretDefinitionTests.cs

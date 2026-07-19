@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "capturedAt": "2026-07-19",
+  "mutable": true,
+  "artifacts": [
+    {
+      "path": "src/Event.ControlPlane.API/schemas/openapi.json",
+      "sha256": "0fc9fc08f7d2b083686f9c099f3a914b9824a947d7ab2fac0948d2485044747a",
+      "bytes": 393004
+    },
+    {
+      "path": "src/Event.ControlPlane.Blazor/Clients/ControlPlaneApiClient.g.cs",
+      "sha256": "c2065c50e49e37e537944342ddda228584628c509e915a0a48c6441d6949b587",
+      "bytes": 1026863
+    },
+    {
+      "path": "src/Event.ControlPlane.Infrastructure/Coolify/Generated/CoolifyApiClient.g.cs",
+      "sha256": "b06ffe439a33b1f0d522f951e2c9236e3f8bce58de912f33330cec13737bdb01",
+      "bytes": 1463046
+    }
+  ]
+}

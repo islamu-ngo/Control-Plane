@@ -1,5 +1,5 @@
 // ABOUTME: Protects the private Control Plane host and generated-client boundary after decoupling.
-// ABOUTME: Characterizes Interactive Server composition, the Razor RCL, and frozen client provenance.
+// ABOUTME: Characterizes Interactive Server composition, the Razor RCL, and generated-client currency.
 
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -48,7 +48,7 @@ public sealed class ControlPlaneImportCharacterizationTests
     }
 
     [Test]
-    public async Task GeneratedControlPlaneApiClient_IsFrozenByApprovedSha256Guard()
+    public async Task GeneratedControlPlaneApiClient_MatchesCurrentGeneratedArtifactObservation()
     {
         var generatedClientPath = Path.Combine(
             RepositoryRoot,
@@ -57,10 +57,9 @@ public sealed class ControlPlaneImportCharacterizationTests
         var nswag = ReadImportedSource("src/Event.ControlPlane.Blazor/nswag.json");
         var contractCheck = ReadImportedSource("scripts/check-generated-contracts.sh");
         using JsonDocument provenance = JsonDocument.Parse(
-            ReadImportedSource("deploy/provenance/public-private-boundary.json"));
+            ReadImportedSource("deploy/provenance/generated-artifacts-current.json"));
         JsonElement approvedArtifact = provenance.RootElement
-            .GetProperty("privateRepository")
-            .GetProperty("generatedArtifacts")
+            .GetProperty("artifacts")
             .EnumerateArray()
             .Single(artifact => artifact.GetProperty("path").GetString()
                 == "src/Event.ControlPlane.Blazor/Clients/ControlPlaneApiClient.g.cs");

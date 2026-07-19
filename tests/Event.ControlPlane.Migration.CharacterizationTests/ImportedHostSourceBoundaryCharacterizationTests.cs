@@ -109,6 +109,10 @@ public sealed class ImportedHostSourceBoundaryCharacterizationTests
     public async Task BffComposition_UsesPrivateDirectTransportAndPostOnlyLogoutBoundary()
     {
         var program = ReadImportedSource("src/Event.ControlPlane.Blazor/Program.cs");
+        var authentication = ReadImportedSource(
+            "src/Event.ControlPlane.Blazor/Authentication/ControlPlaneAuthenticationExtensions.cs");
+        var authEndpoints = ReadImportedSource(
+            "src/Event.ControlPlane.Blazor/Endpoints/ControlPlaneAuthEndpointExtensions.cs");
         var layout = ReadImportedSource(
             "src/Event.ControlPlane.Blazor/Components/Layout/ControlPlaneLayout.razor");
         var enrichment = ReadImportedSource(
@@ -120,18 +124,106 @@ public sealed class ImportedHostSourceBoundaryCharacterizationTests
         await Assert.That(program).Contains("AddHttpClient<BootstrapBffService>");
         await Assert.That(program).Contains("AddHttpClient<IControlPlaneApiClient, ControlPlaneApiClient>");
         await Assert.That(program).Contains(".AddHttpMessageHandler<UserAccessTokenHandler>()");
-        await Assert.That(program.Split("UseCookies = false").Length - 1).IsEqualTo(3);
+        await AssertDirectHttpClientBoundaries(
+            program,
+            [
+                "AddHttpClient<ControlPlaneApiHealthCheck>",
+                "AddHttpClient(AdminAuthorityClaimsEnricher.HttpClientName",
+                "AddHttpClient<BootstrapBffService>",
+                "AddHttpClient<IControlPlaneApiClient, ControlPlaneApiClient>"
+            ]);
+        await AssertDirectHttpClientBoundaries(
+            authentication,
+            ["AddHttpClient(OidcSessionTokenService.HttpClientName"]);
         await Assert.That(program).Contains("app.UseAuthentication();");
         await Assert.That(program).Contains("app.UseAuthorization();");
         await Assert.That(program).Contains("app.MapControlPlaneAuthEndpoints();");
         await Assert.That(program).DoesNotContain("MapReverseProxy");
+        await Assert.That(authEndpoints).Contains("app.MapPost(\"/auth/signout\"");
+        await Assert.That(authEndpoints).DoesNotContain("app.MapGet(\"/auth/signout\"");
         await Assert.That(layout).Contains("<form method=\"post\" action=\"/auth/signout\"");
         await Assert.That(layout).Contains("<AntiforgeryToken />");
         await Assert.That(layout).DoesNotContain("href=\"/auth/signout\"");
+        await Assert.That(layout).DoesNotContain("access_token");
+        await Assert.That(layout).DoesNotContain("Authorization");
         await Assert.That(enrichment).Contains("properties.GetTokenValue(\"access_token\")");
         await Assert.That(enrichment).Contains("claim.Type.StartsWith(AdminClaimPrefix");
         await Assert.That(enrichment).Contains("ReplaceAdminClaims(principal, authority)");
     }
+
+    [Test]
+    public async Task BffComposition_RejectsCookieEnabledDirectTransportMutation()
+    {
+        var program = ReadImportedSource("src/Event.ControlPlane.Blazor/Program.cs");
+        var registration = ReadDirectHttpClientRegistrations(program).Single(candidate =>
+            candidate.Contains(
+                "AddHttpClient<IControlPlaneApiClient, ControlPlaneApiClient>",
+                StringComparison.Ordinal));
+        var mutated = registration.Replace(
+            "UseCookies = false",
+            "UseCookies = true",
+            StringComparison.Ordinal);
+
+        await Assert.That(IsCookieIsolatedDirectTransport(registration)).IsTrue();
+        await Assert.That(IsCookieIsolatedDirectTransport(mutated)).IsFalse();
+    }
+
+    private static async Task AssertDirectHttpClientBoundaries(
+        string source,
+        IReadOnlyCollection<string> expectedRegistrations)
+    {
+        var registrations = ReadDirectHttpClientRegistrations(source);
+        foreach (var expected in expectedRegistrations)
+        {
+            await Assert.That(registrations.Count(registration =>
+                registration.Contains(expected, StringComparison.Ordinal))).IsEqualTo(1);
+        }
+
+        foreach (var registration in registrations)
+        {
+            await Assert.That(expectedRegistrations.Count(expected =>
+                registration.Contains(expected, StringComparison.Ordinal))).IsEqualTo(1);
+            await Assert.That(IsCookieIsolatedDirectTransport(registration)).IsTrue();
+        }
+    }
+
+    private static IReadOnlyList<string> ReadDirectHttpClientRegistrations(string source)
+    {
+        const string registrationMarker = ".AddHttpClient";
+        const string handlerMarker = ".ConfigurePrimaryHttpMessageHandler";
+        List<int> starts = [];
+        for (var start = source.IndexOf(registrationMarker, StringComparison.Ordinal);
+             start >= 0;
+             start = source.IndexOf(registrationMarker, start + registrationMarker.Length, StringComparison.Ordinal))
+        {
+            starts.Add(start);
+        }
+
+        List<string> registrations = [];
+        for (var index = 0; index < starts.Count; index++)
+        {
+            var start = starts[index];
+            var limit = index + 1 < starts.Count ? starts[index + 1] : source.Length;
+            var handlerStart = source.IndexOf(handlerMarker, start, StringComparison.Ordinal);
+            var handlerEnd = handlerStart < 0
+                ? -1
+                : source.IndexOf("});", handlerStart, StringComparison.Ordinal);
+            if (handlerStart < 0 || handlerStart >= limit || handlerEnd < 0 || handlerEnd >= limit)
+            {
+                throw new InvalidOperationException("Every direct HttpClient must declare its primary handler inline.");
+            }
+
+            registrations.Add(source[start..(handlerEnd + 3)]);
+        }
+
+        return registrations;
+    }
+
+    private static bool IsCookieIsolatedDirectTransport(string registration) =>
+        registration.Contains("new SocketsHttpHandler", StringComparison.Ordinal)
+        && registration.Contains("UseCookies = false", StringComparison.Ordinal)
+        && registration.Contains("AllowAutoRedirect = false", StringComparison.Ordinal)
+        && !registration.Contains("UseCookies = true", StringComparison.Ordinal);
 
     private static string ReadMember(string source, string signature)
     {

@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "capturedAt": "2026-07-18T23:23:56+02:00",
+  "remote": "https://github.com/islamu-ngo/Event.git",
+  "branch": "develop",
+  "head": "aefa7797054c58a1233267835417aea46830b050",
+  "literalStatusCommand": "git status --short --untracked-files=all",
+  "literalStatusPath": "event-reference-observation-2026-07-18.status",
+  "literalStatusSha256": "d5bf355d423b195ff76167dd4c27e789b938389c584fea760ee8c79eca2eb433",
+  "literalStatusLineCount": 305,
+  "verificationMode": "scripts/check-public-private-boundary.sh --verify-current-reference",
+  "semantics": "Mutable dated observation of the concurrently edited Event reference tree; not part of the immutable 73-row import receipt and not enforced by normal CI."
+}
