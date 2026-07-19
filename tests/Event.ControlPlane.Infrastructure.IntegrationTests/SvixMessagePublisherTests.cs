@@ -57,7 +57,9 @@ public sealed class SvixMessagePublisherTests
             {
                 await Task.Delay(Timeout.InfiniteTimeSpan);
                 return Json(HttpStatusCode.OK, "{}");
-            }
+            },
+            _ => Task.FromException<HttpResponseMessage>(
+                new HttpRequestException("secret-transport-canary"))
         ]);
         var handler = new RecordingHandler(request => responses.Dequeue()(request));
         using TestPublisher test = Create(handler, TimeSpan.FromMilliseconds(20));
@@ -65,15 +67,91 @@ public sealed class SvixMessagePublisherTests
 
         SvixPublishResult existing = await test.Publisher.PublishAsync(request, CancellationToken.None);
         SvixPublishResult permanent = await test.Publisher.PublishAsync(request, CancellationToken.None);
-        SvixPublishResult unavailable = await test.Publisher.PublishAsync(request, CancellationToken.None);
+        SvixPublishResult providerFailure = await test.Publisher.PublishAsync(request, CancellationToken.None);
         SvixPublishResult ambiguous = await test.Publisher.PublishAsync(request, CancellationToken.None);
+        SvixPublishResult transport = await test.Publisher.PublishAsync(request, CancellationToken.None);
 
         await Assert.That(existing.Outcome).IsEqualTo(SvixPublishOutcome.AlreadyCreated);
         await Assert.That(permanent.Outcome).IsEqualTo(SvixPublishOutcome.PermanentFailure);
         await Assert.That(permanent.FailureCode).IsEqualTo("svix_request_rejected");
         await Assert.That(permanent.ToString()).DoesNotContain("secret-provider-body");
-        await Assert.That(unavailable.Outcome).IsEqualTo(SvixPublishOutcome.Unavailable);
+        await Assert.That(providerFailure.Outcome).IsEqualTo(SvixPublishOutcome.Ambiguous);
         await Assert.That(ambiguous.Outcome).IsEqualTo(SvixPublishOutcome.Ambiguous);
+        await Assert.That(transport.Outcome).IsEqualTo(SvixPublishOutcome.Ambiguous);
+        await Assert.That(transport.ToString()).DoesNotContain("secret-transport-canary");
+    }
+
+    [Test]
+    public async Task Publish_MapsSuccessfulResponseMatrixAndTransportTruth()
+    {
+        string oversized = "{\"id\":\"" + new string('x', 4_096) + "\"}";
+        var responses = new Queue<Func<HttpResponseMessage>>(
+        [
+            () => Json(HttpStatusCode.OK, "{}"),
+            () => Json(HttpStatusCode.OK, "{\"id\":\"   \"}"),
+            () => Json(HttpStatusCode.OK, "{\"id\":\" msg_padded \"}"),
+            () => Json(HttpStatusCode.OK, "{\"id\":42}"),
+            () => Json(HttpStatusCode.OK, "[]"),
+            () => Json(HttpStatusCode.OK, "{\"id\":\"" + new string('x', 201) + "\"}"),
+            () => Json(HttpStatusCode.OK, "{not-json"),
+            () => ChunkedJson(HttpStatusCode.OK, oversized),
+            () => Json(HttpStatusCode.RequestTimeout, "{}"),
+            () => Json(HttpStatusCode.InternalServerError, "{}"),
+            () => Json(HttpStatusCode.TooManyRequests, "{}"),
+            () => Json(HttpStatusCode.UnprocessableEntity, "{}"),
+            () => Json(HttpStatusCode.Conflict, "{}")
+        ]);
+        var handler = new RecordingHandler(_ => Task.FromResult(responses.Dequeue()()));
+        using TestPublisher test = Create(handler);
+
+        var outcomes = new List<SvixPublishOutcome>();
+        while (responses.Count > 0)
+        {
+            outcomes.Add((await test.Publisher.PublishAsync(Request(), CancellationToken.None)).Outcome);
+        }
+
+        await Assert.That(outcomes.SequenceEqual(new[]
+        {
+            SvixPublishOutcome.Ambiguous,
+            SvixPublishOutcome.Ambiguous,
+            SvixPublishOutcome.Ambiguous,
+            SvixPublishOutcome.Ambiguous,
+            SvixPublishOutcome.Ambiguous,
+            SvixPublishOutcome.Ambiguous,
+            SvixPublishOutcome.Ambiguous,
+            SvixPublishOutcome.Ambiguous,
+            SvixPublishOutcome.Ambiguous,
+            SvixPublishOutcome.Ambiguous,
+            SvixPublishOutcome.Unavailable,
+            SvixPublishOutcome.PermanentFailure,
+            SvixPublishOutcome.AlreadyCreated
+        })).IsTrue();
+    }
+
+    [Test]
+    public async Task Publish_RejectsControlsAndMalformedUnicodeButPreservesValidUnicode()
+    {
+        var responses = new Queue<HttpResponseMessage>(
+        [
+            Json(HttpStatusCode.OK, "{\"id\":\"msg\\u0000poison\"}"),
+            Json(HttpStatusCode.OK, "{\"id\":\"msg\\u001fpoison\"}"),
+            Json(HttpStatusCode.OK, "{\"id\":\"msg\\ud800poison\"}"),
+            Json(HttpStatusCode.OK, "{\"id\":\"msg\\udc00poison\"}"),
+            Json(HttpStatusCode.OK, "{\"id\":\"msg_سلام\"}")
+        ]);
+        var handler = new RecordingHandler(_ => Task.FromResult(responses.Dequeue()));
+        using TestPublisher test = Create(handler);
+
+        var outcomes = new List<SvixPublishResult>();
+        while (responses.Count > 0)
+        {
+            outcomes.Add(await test.Publisher.PublishAsync(Request(), CancellationToken.None));
+        }
+
+        await Assert.That(outcomes.Take(4).All(result => result.Outcome == SvixPublishOutcome.Ambiguous))
+            .IsTrue();
+        await Assert.That(outcomes[^1].Outcome).IsEqualTo(SvixPublishOutcome.Created);
+        await Assert.That(outcomes[^1].MessageReference).IsEqualTo("msg_سلام");
     }
 
     [Test]
@@ -82,6 +160,7 @@ public sealed class SvixMessagePublisherTests
         var responses = new Queue<HttpResponseMessage>(
         [
             Json(HttpStatusCode.OK, "{\"id\":\"msg_found\"}"),
+            Json(HttpStatusCode.OK, "{\"id\":42}"),
             Json(HttpStatusCode.NotFound, "{}"),
             Json(HttpStatusCode.TooManyRequests, "{}")
         ]);
@@ -90,11 +169,13 @@ public sealed class SvixMessagePublisherTests
         var request = new SvixReconcileRequest("app_partner", Guid.CreateVersion7());
 
         SvixReconciliationResult found = await test.Publisher.ReconcileAsync(request, CancellationToken.None);
+        SvixReconciliationResult malformed = await test.Publisher.ReconcileAsync(request, CancellationToken.None);
         SvixReconciliationResult absent = await test.Publisher.ReconcileAsync(request, CancellationToken.None);
         SvixReconciliationResult unavailable = await test.Publisher.ReconcileAsync(request, CancellationToken.None);
 
         await Assert.That(found.Outcome).IsEqualTo(SvixReconciliationOutcome.Found);
         await Assert.That(found.MessageReference).IsEqualTo("msg_found");
+        await Assert.That(malformed.Outcome).IsEqualTo(SvixReconciliationOutcome.Unavailable);
         await Assert.That(absent.Outcome).IsEqualTo(SvixReconciliationOutcome.NotFound);
         await Assert.That(unavailable.Outcome).IsEqualTo(SvixReconciliationOutcome.Unavailable);
         await Assert.That(handler.Requests.All(item => item.Uri.AbsolutePath.EndsWith($"/{request.EventId:D}", StringComparison.Ordinal))).IsTrue();
@@ -265,6 +346,14 @@ public sealed class SvixMessagePublisherTests
     private static HttpResponseMessage Json(HttpStatusCode status, string body) => new(status)
     {
         Content = new StringContent(body, Encoding.UTF8, "application/json")
+    };
+
+    private static HttpResponseMessage ChunkedJson(HttpStatusCode status, string body) => new(status)
+    {
+        Content = new StreamContent(new MemoryStream(Encoding.UTF8.GetBytes(body)))
+        {
+            Headers = { ContentType = new("application/json") }
+        }
     };
 
     private sealed record CapturedRequest(

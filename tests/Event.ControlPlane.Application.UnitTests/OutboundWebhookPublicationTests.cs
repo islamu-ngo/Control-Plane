@@ -73,6 +73,36 @@ public sealed class OutboundWebhookPublicationTests
     }
 
     [Test]
+    public async Task PublishAcceptanceMarker_RemainsClaimedAndKeepsImmutableIdentity()
+    {
+        var publication = CreatePublication();
+        publication.TryClaim("worker", Now, TimeSpan.FromMinutes(1));
+        publication.BeginAttempt("worker", Now);
+        publication.MarkPublishAcceptancePending(
+            "worker",
+            "app_opaque",
+            Now,
+            Now.AddHours(12));
+
+        await Assert.That(publication.Status).IsEqualTo(OutboundWebhookPublicationStatus.Claimed);
+        await Assert.That(publication.ProviderApplicationReference).IsEqualTo("app_opaque");
+        await Assert.That(publication.AmbiguousSinceAt).IsEqualTo(Now);
+        await Assert.That(publication.ReconcileUntil).IsEqualTo(Now.AddHours(12));
+        await Assert.That(() => publication.MarkPublishAcceptancePending(
+                "worker",
+                "different_app",
+                Now,
+                Now.AddHours(12)))
+            .Throws<InvalidOperationException>();
+        await Assert.That(() => publication.MarkPublishAcceptancePending(
+                "worker",
+                "app_opaque",
+                Now,
+                Now.AddHours(13)))
+            .Throws<InvalidOperationException>();
+    }
+
+    [Test]
     public async Task AmbiguousAcceptance_ReconcilesSameIdentityAndCompletesIdempotently()
     {
         var publication = CreatePublication();

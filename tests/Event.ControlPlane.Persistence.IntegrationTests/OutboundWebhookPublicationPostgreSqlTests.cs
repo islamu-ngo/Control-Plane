@@ -22,6 +22,7 @@ public sealed class OutboundWebhookPublicationPostgreSqlTests
 {
     private static readonly DateTimeOffset Now = new(2026, 7, 15, 20, 0, 0, TimeSpan.Zero);
     private static readonly Guid EventId = Guid.Parse("019b1234-5601-7000-8000-000000000001");
+    private static readonly Guid StaleOwnerEventId = Guid.Parse("019b1234-5606-7000-8000-000000000006");
     private static readonly Guid PartnerId = Guid.Parse("019b1234-5602-7000-8000-000000000002");
     private static readonly Guid OwnerId = Guid.Parse("019b1234-5603-7000-8000-000000000003");
     private static readonly byte[] Payload = Encoding.UTF8.GetBytes("{\"eventType\":\"client_onboarding.accepted\"}");
@@ -135,6 +136,7 @@ public sealed class OutboundWebhookPublicationPostgreSqlTests
 
         await AssertUniqueIdempotencyAsync(connectionString);
         await AssertCanonicalHashConstraintAsync(connectionString);
+        await AssertStaleOwnerSettlementIsFencedAsync(connectionString);
         await AssertOptimisticClaimAndReconcileAsync(connectionString);
     }
 
@@ -322,14 +324,29 @@ public sealed class OutboundWebhookPublicationPostgreSqlTests
             CancellationToken.None);
         await Assert.That(claimed).IsNotNull();
         claimed!.BeginAttempt("reconciler", Now.AddMinutes(1));
-        claimed.MarkAmbiguous(
+        claimed.MarkPublishAcceptancePending(
             "reconciler",
             "app_opaque",
-            "provider-acceptance-ambiguous",
             Now.AddMinutes(1),
-            Now.AddMinutes(2),
             Now.AddHours(12));
         await reconcileContext.SaveChangesAsync();
+
+        await using (var markedContext = CreateContext(connectionString))
+        {
+            var marked = await markedContext.OutboundWebhookPublications
+                .SingleAsync(publication => publication.Id == EventId);
+            await Assert.That(marked.Status).IsEqualTo(OutboundWebhookPublicationStatus.Claimed);
+            await Assert.That(marked.AmbiguousSinceAt).IsEqualTo(Now.AddMinutes(1));
+            await Assert.That(marked.ReconcileUntil).IsEqualTo(Now.AddHours(12));
+            marked.MarkAmbiguous(
+                "reconciler",
+                "app_opaque",
+                "provider-acceptance-ambiguous",
+                Now.AddMinutes(1).AddSeconds(1),
+                Now.AddMinutes(2),
+                Now.AddHours(12));
+            await markedContext.SaveChangesAsync();
+        }
 
         await Assert.That(await reconcileRepository.ListAmbiguousDueAsync(
             Now.AddMinutes(2),
@@ -341,6 +358,72 @@ public sealed class OutboundWebhookPublicationPostgreSqlTests
             CancellationToken.None)).Count().IsEqualTo(1);
     }
 
+    private static async Task AssertStaleOwnerSettlementIsFencedAsync(string connectionString)
+    {
+        await using (var seedContext = CreateContext(connectionString))
+        {
+            IOutboundWebhookPublicationRepository seedRepository =
+                new OutboundWebhookPublicationRepository(seedContext);
+            await seedRepository.AddAsync(
+                CreateStaleOwnerPublication(),
+                Payload,
+                CancellationToken.None);
+            await seedContext.SaveChangesAsync();
+        }
+
+        await using var staleContext = CreateContext(connectionString);
+        IOutboundWebhookPublicationRepository staleRepository =
+            new OutboundWebhookPublicationRepository(staleContext);
+        OutboundWebhookPublication? stale = await staleRepository.TryClaimAsync(
+            StaleOwnerEventId,
+            "stale-owner",
+            Now,
+            TimeSpan.FromMinutes(1),
+            CancellationToken.None);
+        await Assert.That(stale).IsNotNull();
+        stale!.BeginAttempt("stale-owner", Now);
+        stale.MarkPublishAcceptancePending(
+            "stale-owner",
+            "app_opaque",
+            Now,
+            Now.AddHours(12));
+        await staleContext.SaveChangesAsync();
+
+        await using (var currentContext = CreateContext(connectionString))
+        {
+            IOutboundWebhookPublicationRepository currentRepository =
+                new OutboundWebhookPublicationRepository(currentContext);
+            OutboundWebhookPublication? current = await currentRepository.TryClaimAsync(
+                StaleOwnerEventId,
+                "current-owner",
+                Now.AddMinutes(1),
+                TimeSpan.FromMinutes(1),
+                CancellationToken.None);
+            await Assert.That(current).IsNotNull();
+            current!.BeginAttempt("current-owner", Now.AddMinutes(1));
+            current.MarkPublished(
+                "current-owner",
+                "app_opaque",
+                "msg_current",
+                Now.AddMinutes(1));
+            await currentContext.SaveChangesAsync();
+        }
+
+        stale.MarkPublished(
+            "stale-owner",
+            "app_opaque",
+            "msg_stale",
+            Now.AddSeconds(30));
+        await Assert.That(async () => await staleContext.SaveChangesAsync())
+            .Throws<DbUpdateConcurrencyException>();
+
+        await using var verifyContext = CreateContext(connectionString);
+        OutboundWebhookPublication persisted = await verifyContext.OutboundWebhookPublications
+            .SingleAsync(publication => publication.Id == StaleOwnerEventId);
+        await Assert.That(persisted.Status).IsEqualTo(OutboundWebhookPublicationStatus.Published);
+        await Assert.That(persisted.ProviderMessageReference).IsEqualTo("msg_current");
+    }
+
     private static OutboundWebhookPublication CreatePublication() =>
         OutboundWebhookPublication.Create(
             EventId,
@@ -349,6 +432,20 @@ public sealed class OutboundWebhookPublicationPostgreSqlTests
             "client_onboarding_order",
             OwnerId,
             "onboarding-event:1",
+            "client_onboarding.accepted",
+            1,
+            Hash(Payload),
+            Payload.Length,
+            Now);
+
+    private static OutboundWebhookPublication CreateStaleOwnerPublication() =>
+        OutboundWebhookPublication.Create(
+            StaleOwnerEventId,
+            PartnerId,
+            null,
+            "client_onboarding_order",
+            OwnerId,
+            "stale-owner:1",
             "client_onboarding.accepted",
             1,
             Hash(Payload),

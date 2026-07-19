@@ -72,39 +72,70 @@ public sealed class OutboundWebhookPublicationProcessor(
             publication.PartnerAccountId,
             cancellationToken);
         byte[]? payload = await publications.GetCanonicalPayloadAsync(publication.Id, cancellationToken);
-        await unitOfWork.ExecuteInTransactionAsync(
-            _ =>
+        string? applicationReference = publication.ProviderApplicationReference
+            ?? application?.ProviderApplicationReference;
+        var attempt = await unitOfWork.ExecuteInTransactionAsync(
+            async token =>
             {
-                publication.BeginAttempt(claimOwner, clock.UtcNow);
-                return Task.CompletedTask;
+                var current = await publications.GetByIdAsync(publicationId, token)
+                    ?? throw new InvalidOperationException("Claimed webhook publication was not found.");
+                bool reconcileFirst = current.AmbiguousSinceAt is not null;
+                if (reconcileFirst != (current.ReconcileUntil is not null)
+                    || reconcileFirst && current.ProviderApplicationReference is null)
+                {
+                    throw new InvalidOperationException(
+                        "The webhook publication acceptance marker is incomplete.");
+                }
+
+                current.BeginAttempt(claimOwner, clock.UtcNow);
+                if (!reconcileFirst && applicationReference is not null && payload is not null)
+                {
+                    var now = clock.UtcNow;
+                    current.MarkPublishAcceptancePending(
+                        claimOwner,
+                        applicationReference,
+                        now,
+                        SvixAmbiguousAcceptanceContract.GetReconcileUntil(now));
+                }
+
+                return (
+                    Publication: current,
+                    ReconcileFirst: reconcileFirst,
+                    ClaimedAt: current.ClaimedAt!.Value);
             },
             cancellationToken);
+        publication = attempt.Publication;
+        applicationReference = publication.ProviderApplicationReference ?? applicationReference;
 
-        if (application is null || payload is null)
+        if (applicationReference is null || payload is null)
         {
             await CompleteAsync(
                 publication,
                 claimOwner,
+                attempt.ClaimedAt,
                 OutboundWebhookPublicationStatus.DeadLettered,
-                application?.ProviderApplicationReference,
+                applicationReference,
                 null,
-                application is null ? "svix_application_missing" : "publication_payload_missing",
+                applicationReference is null ? "svix_application_missing" : "publication_payload_missing",
                 cancellationToken);
             return true;
         }
 
         var request = new SvixPublishRequest(
-            application.ProviderApplicationReference,
+            applicationReference,
             publication.EventId,
             publication.EventType,
             payload,
             publication.IdempotencyKey,
             Retention);
 
-        if (publication.AmbiguousSinceAt is not null && publication.ReconcileUntil is { } reconcileUntil)
+        if (attempt.ReconcileFirst)
         {
+            DateTimeOffset reconcileUntil = publication.ReconcileUntil
+                ?? throw new InvalidOperationException(
+                    "A marked webhook publication is missing its reconciliation deadline.");
             SvixReconciliationResult reconciliation = await publisher.ReconcileAsync(
-                new(application.ProviderApplicationReference, publication.EventId),
+                new(applicationReference, publication.EventId),
                 cancellationToken);
             var decision = SvixAmbiguousAcceptanceContract.Decide(
                 request,
@@ -116,8 +147,9 @@ public sealed class OutboundWebhookPublicationProcessor(
                 await CompleteAsync(
                     publication,
                     claimOwner,
+                    attempt.ClaimedAt,
                     OutboundWebhookPublicationStatus.Published,
-                    application.ProviderApplicationReference,
+                    applicationReference,
                     reconciliation.MessageReference,
                     null,
                     cancellationToken);
@@ -129,8 +161,9 @@ public sealed class OutboundWebhookPublicationProcessor(
                 await CompleteAsync(
                     publication,
                     claimOwner,
+                    attempt.ClaimedAt,
                     OutboundWebhookPublicationStatus.DeadLettered,
-                    application.ProviderApplicationReference,
+                    applicationReference,
                     null,
                     reconciliation.FailureCode ?? "svix_reconciliation_expired",
                     cancellationToken);
@@ -142,6 +175,7 @@ public sealed class OutboundWebhookPublicationProcessor(
                 await ScheduleRetryAsync(
                     publication,
                     claimOwner,
+                    attempt.ClaimedAt,
                     reconciliation.FailureCode ?? "svix_reconciliation_unavailable",
                     ReconciliationDelay,
                     cancellationToken);
@@ -152,8 +186,9 @@ public sealed class OutboundWebhookPublicationProcessor(
         SvixPublishResult result = await publisher.PublishAsync(request, cancellationToken);
         await ApplyPublishResultAsync(
             publication,
-            application.ProviderApplicationReference,
+            applicationReference,
             claimOwner,
+            attempt.ClaimedAt,
             result,
             cancellationToken);
         return true;
@@ -163,12 +198,14 @@ public sealed class OutboundWebhookPublicationProcessor(
         OutboundWebhookPublication publication,
         string applicationReference,
         string claimOwner,
+        DateTimeOffset claimedAt,
         SvixPublishResult result,
         CancellationToken cancellationToken) => result.Outcome switch
         {
             SvixPublishOutcome.Created when result.MessageReference is not null => CompleteAsync(
                 publication,
                 claimOwner,
+                claimedAt,
                 OutboundWebhookPublicationStatus.Published,
                 applicationReference,
                 result.MessageReference,
@@ -177,97 +214,146 @@ public sealed class OutboundWebhookPublicationProcessor(
             SvixPublishOutcome.PermanentFailure => CompleteAsync(
                 publication,
                 claimOwner,
+                claimedAt,
                 OutboundWebhookPublicationStatus.DeadLettered,
                 applicationReference,
                 null,
                 result.FailureCode ?? "svix_publish_rejected",
                 cancellationToken),
-            SvixPublishOutcome.Ambiguous or SvixPublishOutcome.AlreadyCreated => MarkAmbiguousAsync(
+            SvixPublishOutcome.Created
+                or SvixPublishOutcome.Ambiguous
+                or SvixPublishOutcome.AlreadyCreated => MarkAmbiguousAsync(
                 publication,
                 claimOwner,
+                claimedAt,
                 applicationReference,
-                result.FailureCode ?? "svix_acceptance_ambiguous",
+                result.FailureCode ?? (result.Outcome == SvixPublishOutcome.Created
+                    ? "svix_response_invalid"
+                    : "svix_acceptance_ambiguous"),
                 cancellationToken),
             _ => ScheduleRetryAsync(
                 publication,
                 claimOwner,
+                claimedAt,
                 result.FailureCode ?? "svix_unavailable",
                 RetryDelay(publication.AttemptCount),
                 cancellationToken)
         };
 
-    private Task ScheduleRetryAsync(
+    private async Task ScheduleRetryAsync(
         OutboundWebhookPublication publication,
         string claimOwner,
+        DateTimeOffset claimedAt,
         string failureCode,
         TimeSpan delay,
-        CancellationToken cancellationToken) => publication.AttemptCount >= MaximumAttempts
-            ? CompleteAsync(
+        CancellationToken cancellationToken)
+    {
+        if (publication.AttemptCount >= MaximumAttempts)
+        {
+            await CompleteAsync(
                 publication,
                 claimOwner,
+                claimedAt,
                 OutboundWebhookPublicationStatus.DeadLettered,
                 publication.ProviderApplicationReference,
                 null,
                 "svix_attempts_exhausted",
-                cancellationToken)
-            : unitOfWork.ExecuteInTransactionAsync(
-                async token =>
-                {
-                    publication.MarkRetryableFailure(
-                        claimOwner,
-                        failureCode,
-                        clock.UtcNow,
-                        clock.UtcNow.Add(delay));
-                    await AppendAuditAsync(publication, AuditOutcome.Failed, token);
-                },
                 cancellationToken);
+            return;
+        }
 
-    private Task MarkAmbiguousAsync(
+        var publicationId = publication.Id;
+        await unitOfWork.ExecuteInTransactionAsync(
+            async token =>
+            {
+                var current = await publications.GetByIdAsync(publicationId, token)
+                    ?? throw new InvalidOperationException("Claimed webhook publication was not found.");
+                EnsureClaimGeneration(current, claimOwner, claimedAt);
+                current.MarkRetryableFailure(
+                    claimOwner,
+                    failureCode,
+                    clock.UtcNow,
+                    clock.UtcNow.Add(delay));
+                await AppendAuditAsync(current, AuditOutcome.Failed, token);
+            },
+            cancellationToken);
+    }
+
+    private async Task MarkAmbiguousAsync(
         OutboundWebhookPublication publication,
         string claimOwner,
+        DateTimeOffset claimedAt,
         string applicationReference,
         string failureCode,
-        CancellationToken cancellationToken) => unitOfWork.ExecuteInTransactionAsync(
-        async token =>
-        {
-            var now = clock.UtcNow;
-            publication.MarkAmbiguous(
-                claimOwner,
-                applicationReference,
-                failureCode,
-                now,
-                now.Add(ReconciliationDelay),
-                SvixAmbiguousAcceptanceContract.GetReconcileUntil(now));
-            await AppendAuditAsync(publication, AuditOutcome.Failed, token);
-        },
-        cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        var publicationId = publication.Id;
+        await unitOfWork.ExecuteInTransactionAsync(
+            async token =>
+            {
+                var current = await publications.GetByIdAsync(publicationId, token)
+                    ?? throw new InvalidOperationException("Claimed webhook publication was not found.");
+                EnsureClaimGeneration(current, claimOwner, claimedAt);
+                var now = clock.UtcNow;
+                current.MarkAmbiguous(
+                    claimOwner,
+                    applicationReference,
+                    failureCode,
+                    now,
+                    now.Add(ReconciliationDelay),
+                    current.ReconcileUntil ?? SvixAmbiguousAcceptanceContract.GetReconcileUntil(now));
+                await AppendAuditAsync(current, AuditOutcome.Failed, token);
+            },
+            cancellationToken);
+    }
 
-    private Task CompleteAsync(
+    private async Task CompleteAsync(
         OutboundWebhookPublication publication,
         string claimOwner,
+        DateTimeOffset claimedAt,
         OutboundWebhookPublicationStatus status,
         string? applicationReference,
         string? messageReference,
         string? failureCode,
-        CancellationToken cancellationToken) => unitOfWork.ExecuteInTransactionAsync(
-        async token =>
-        {
-            if (status == OutboundWebhookPublicationStatus.Published
-                && applicationReference is not null
-                && messageReference is not null)
+        CancellationToken cancellationToken)
+    {
+        var publicationId = publication.Id;
+        await unitOfWork.ExecuteInTransactionAsync(
+            async token =>
             {
-                publication.MarkPublished(claimOwner, applicationReference, messageReference, clock.UtcNow);
-                await AppendAuditAsync(publication, AuditOutcome.Succeeded, token);
-                return;
-            }
+                var current = await publications.GetByIdAsync(publicationId, token)
+                    ?? throw new InvalidOperationException("Claimed webhook publication was not found.");
+                EnsureClaimGeneration(current, claimOwner, claimedAt);
+                if (status == OutboundWebhookPublicationStatus.Published
+                    && applicationReference is not null
+                    && messageReference is not null)
+                {
+                    current.MarkPublished(claimOwner, applicationReference, messageReference, clock.UtcNow);
+                    await AppendAuditAsync(current, AuditOutcome.Succeeded, token);
+                    return;
+                }
 
-            publication.MarkDeadLettered(
-                claimOwner,
-                failureCode ?? "svix_publication_failed",
-                clock.UtcNow);
-            await AppendAuditAsync(publication, AuditOutcome.Failed, token);
-        },
-        cancellationToken);
+                current.MarkDeadLettered(
+                    claimOwner,
+                    failureCode ?? "svix_publication_failed",
+                    clock.UtcNow);
+                await AppendAuditAsync(current, AuditOutcome.Failed, token);
+            },
+            cancellationToken);
+    }
+
+    private static void EnsureClaimGeneration(
+        OutboundWebhookPublication publication,
+        string claimOwner,
+        DateTimeOffset claimedAt)
+    {
+        if (publication.Status != OutboundWebhookPublicationStatus.Claimed
+            || !string.Equals(publication.ClaimOwner, claimOwner, StringComparison.Ordinal)
+            || publication.ClaimedAt != claimedAt)
+        {
+            throw new InvalidOperationException("The publication claim was reclaimed by another worker.");
+        }
+    }
 
     private Task AppendAuditAsync(
         OutboundWebhookPublication publication,

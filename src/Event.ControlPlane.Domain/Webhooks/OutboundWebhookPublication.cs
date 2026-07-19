@@ -171,6 +171,28 @@ public sealed class OutboundWebhookPublication
         AttemptCount = checked(AttemptCount + 1);
     }
 
+    public void MarkPublishAcceptancePending(
+        string claimOwner,
+        string providerApplicationReference,
+        DateTimeOffset markedAt,
+        DateTimeOffset reconcileUntil)
+    {
+        EnsureAttemptOwner(claimOwner, markedAt);
+        UtcTime.RequireNotBefore(reconcileUntil, markedAt, nameof(reconcileUntil));
+        if (reconcileUntil == markedAt)
+        {
+            throw new ArgumentOutOfRangeException(nameof(reconcileUntil));
+        }
+
+        SetApplicationReference(providerApplicationReference);
+        AmbiguousSinceAt ??= markedAt;
+        ReconcileUntil ??= reconcileUntil;
+        if (ReconcileUntil != reconcileUntil)
+        {
+            throw new InvalidOperationException("The publication reconciliation deadline is immutable.");
+        }
+    }
+
     public void MarkRetryableFailure(
         string claimOwner,
         string failureCode,

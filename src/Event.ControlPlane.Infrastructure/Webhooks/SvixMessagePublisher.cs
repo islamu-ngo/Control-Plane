@@ -15,6 +15,8 @@ namespace Event.ControlPlane.Infrastructure.Webhooks;
 internal sealed class SvixMessagePublisher : ISvixMessagePublisher
 {
     internal const string HttpClientName = "svix";
+    private const int MaximumReferenceLength = 200;
+    private const int MaximumPortalUrlLength = 2_048;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private readonly HttpClient _httpClient;
     private readonly ProtectedSvixAuthTokenStore _authTokenStore;
@@ -105,19 +107,26 @@ internal sealed class SvixMessagePublisher : ISvixMessagePublisher
                 timeout.Token);
             if (response.IsSuccessStatusCode)
             {
-                string? reference = await ReadStringPropertyAsync(response, "id", timeout.Token);
+                string? reference = await ReadStringPropertyAsync(
+                    response,
+                    "id",
+                    MaximumReferenceLength,
+                    timeout.Token);
                 return reference is null
-                    ? PermanentPublish("svix_response_invalid")
+                    ? AmbiguousPublish("svix_response_invalid")
                     : new SvixPublishResult(SvixPublishOutcome.Created, reference, null);
             }
 
             return response.StatusCode switch
             {
                 HttpStatusCode.Conflict => new(SvixPublishOutcome.AlreadyCreated, null, null),
-                HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests =>
-                    UnavailablePublish(),
-                _ when (int)response.StatusCode >= 500 => UnavailablePublish(),
-                _ => PermanentPublish("svix_request_rejected")
+                HttpStatusCode.TooManyRequests => UnavailablePublish(),
+                HttpStatusCode.RequestTimeout => AmbiguousPublish("svix_publish_request_timeout"),
+                _ when (int)response.StatusCode >= 500 =>
+                    AmbiguousPublish("svix_publish_provider_failure"),
+                _ when (int)response.StatusCode is >= 400 and < 500 =>
+                    PermanentPublish("svix_request_rejected"),
+                _ => AmbiguousPublish("svix_publish_response_uncertain")
             };
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -127,6 +136,11 @@ internal sealed class SvixMessagePublisher : ISvixMessagePublisher
         catch (HttpRequestException exception)
         {
             _logger.LogWarning("Svix publish transport failed with {ExceptionType}.", exception.GetType().Name);
+            return new SvixPublishResult(SvixPublishOutcome.Ambiguous, null, "svix_publish_transport");
+        }
+        catch (IOException exception)
+        {
+            _logger.LogWarning("Svix publish response failed with {ExceptionType}.", exception.GetType().Name);
             return new SvixPublishResult(SvixPublishOutcome.Ambiguous, null, "svix_publish_transport");
         }
     }
@@ -151,9 +165,13 @@ internal sealed class SvixMessagePublisher : ISvixMessagePublisher
                 timeout.Token);
             if (response.IsSuccessStatusCode)
             {
-                string? reference = await ReadStringPropertyAsync(response, "id", timeout.Token);
+                string? reference = await ReadStringPropertyAsync(
+                    response,
+                    "id",
+                    MaximumReferenceLength,
+                    timeout.Token);
                 return reference is null
-                    ? PermanentReconcile("svix_response_invalid")
+                    ? UnavailableReconcile()
                     : new SvixReconciliationResult(
                         SvixReconciliationOutcome.Found,
                         reference,
@@ -176,6 +194,11 @@ internal sealed class SvixMessagePublisher : ISvixMessagePublisher
         catch (HttpRequestException exception)
         {
             _logger.LogWarning("Svix reconciliation transport failed with {ExceptionType}.", exception.GetType().Name);
+            return UnavailableReconcile();
+        }
+        catch (IOException exception)
+        {
+            _logger.LogWarning("Svix reconciliation response failed with {ExceptionType}.", exception.GetType().Name);
             return UnavailableReconcile();
         }
     }
@@ -204,7 +227,11 @@ internal sealed class SvixMessagePublisher : ISvixMessagePublisher
                 timeout.Token);
             if (response.IsSuccessStatusCode)
             {
-                string? reference = await ReadStringPropertyAsync(response, "id", timeout.Token);
+                string? reference = await ReadStringPropertyAsync(
+                    response,
+                    "id",
+                    MaximumReferenceLength,
+                    timeout.Token);
                 return reference is null
                     ? PermanentApplication("svix_response_invalid")
                     : new(SvixApplicationOutcome.Ready, reference, null);
@@ -250,7 +277,11 @@ internal sealed class SvixMessagePublisher : ISvixMessagePublisher
                 timeout.Token);
             if (response.IsSuccessStatusCode)
             {
-                string? value = await ReadStringPropertyAsync(response, "url", timeout.Token);
+                string? value = await ReadStringPropertyAsync(
+                    response,
+                    "url",
+                    MaximumPortalUrlLength,
+                    timeout.Token);
                 return Uri.TryCreate(value, UriKind.Absolute, out Uri? url)
                     && url.Scheme == Uri.UriSchemeHttps
                     ? new(SvixPortalAccessOutcome.Created, url, null)
@@ -301,6 +332,7 @@ internal sealed class SvixMessagePublisher : ISvixMessagePublisher
     private async Task<string?> ReadStringPropertyAsync(
         HttpResponseMessage response,
         string propertyName,
+        int maximumValueLength,
         CancellationToken cancellationToken)
     {
         if (response.Content.Headers.ContentLength > _options.MaximumResponseBytes)
@@ -330,15 +362,30 @@ internal sealed class SvixMessagePublisher : ISvixMessagePublisher
         try
         {
             using JsonDocument document = JsonDocument.Parse(buffer.AsMemory(0, total));
-            if (!document.RootElement.TryGetProperty(propertyName, out JsonElement property))
+            if (document.RootElement.ValueKind != JsonValueKind.Object
+                || !document.RootElement.TryGetProperty(propertyName, out JsonElement property))
+            {
+                return null;
+            }
+
+            if (property.ValueKind != JsonValueKind.String)
             {
                 return null;
             }
 
             string? value = property.GetString();
-            return string.IsNullOrWhiteSpace(value) || value.Length > 2_048 ? null : value;
+            return string.IsNullOrWhiteSpace(value)
+                || value.Length > maximumValueLength
+                || value != value.Trim()
+                || !ContainsOnlyValidRunes(value)
+                ? null
+                : value;
         }
         catch (JsonException)
+        {
+            return null;
+        }
+        catch (InvalidOperationException)
         {
             return null;
         }
@@ -426,10 +473,33 @@ internal sealed class SvixMessagePublisher : ISvixMessagePublisher
 
     private static void ValidateReference(string value, string parameterName)
     {
-        if (string.IsNullOrWhiteSpace(value) || value.Length > 200 || value != value.Trim())
+        if (string.IsNullOrWhiteSpace(value)
+            || value.Length > MaximumReferenceLength
+            || value != value.Trim()
+            || !ContainsOnlyValidRunes(value))
         {
             throw new ArgumentException("Value must contain 1 to 200 bounded characters.", parameterName);
         }
+    }
+
+    private static bool ContainsOnlyValidRunes(string value)
+    {
+        ReadOnlySpan<char> remaining = value;
+        while (!remaining.IsEmpty)
+        {
+            OperationStatus status = Rune.DecodeFromUtf16(
+                remaining,
+                out Rune rune,
+                out int consumed);
+            if (status != OperationStatus.Done || Rune.IsControl(rune))
+            {
+                return false;
+            }
+
+            remaining = remaining[consumed..];
+        }
+
+        return true;
     }
 
     private static SvixPublishResult UnavailablePublish() =>
@@ -437,6 +507,9 @@ internal sealed class SvixMessagePublisher : ISvixMessagePublisher
 
     private static SvixPublishResult PermanentPublish(string code) =>
         new(SvixPublishOutcome.PermanentFailure, null, code);
+
+    private static SvixPublishResult AmbiguousPublish(string code) =>
+        new(SvixPublishOutcome.Ambiguous, null, code);
 
     private static SvixReconciliationResult UnavailableReconcile() =>
         new(SvixReconciliationOutcome.Unavailable, null, "svix_unavailable");
