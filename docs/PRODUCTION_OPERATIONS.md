@@ -3,7 +3,7 @@
 
 # Production Operations
 
-Last Updated: 2026-07-13 Europe/Brussels
+Last Updated: 2026-07-19 Europe/Brussels
 
 ## Scope and authority
 
@@ -23,6 +23,68 @@ cd "$CONTROL_PLANE_REPO"
 ```
 
 Create `CONTROL_PLANE_ENV_FILE` outside the repository with mode `0600`, using `.env.example` only as a key inventory. Never commit the populated file or pass secrets as Docker build arguments.
+
+Create `CONTROL_PLANE_DEPLOYMENT_SECRETS_FILE` outside the repository with numeric owner `1654`, group `65532`, and mode `0440`. These are the pinned API owner and networkless-validator group; another unprivileged UID/GID cannot read the file. This numeric contract assumes native rootful Linux Docker without user-namespace remapping; rootless Docker, `userns-remap`, and ownership-translating desktop transports are not production-compatible with this Compose contract. Compose file secrets are bind mounts, so their long-syntax `uid`, `gid`, and `mode` fields are not portable and are intentionally absent. It is the only supported source for `secret://` values used by the Event stack manifest builder; any payload value supplied through environment, command-line, or another configuration provider blocks startup instead of merging with the file. The file must be at most 256 KiB, contain only one `DeploymentSecrets` object, use safe ASCII object keys, and have string leaves. A reference such as `secret://database/primary` resolves this bounded object:
+
+```json
+{
+  "DeploymentSecrets": {
+    "database": {
+      "primary": {
+        "username": "managed-secret-value",
+        "password": "managed-secret-value",
+        "database": "managed-secret-value"
+      }
+    }
+  }
+}
+```
+
+Prepare a newly written source before Compose can observe it, then atomically replace the active file. The protected parent and candidate creation require host privilege; the candidate begins as mode `0600` and is never group/world readable before its final ownership and `0440` mode are applied:
+
+```bash
+set -euo pipefail
+: "${CONTROL_PLANE_DEPLOYMENT_SECRETS_FILE:?set an absolute deployment-secret path}"
+deployment_secret_parent="$(dirname -- "$CONTROL_PLANE_DEPLOYMENT_SECRETS_FILE")"
+test ! -L "$deployment_secret_parent"
+canonical_parent="$(realpath -e -- "$deployment_secret_parent")"
+test "$canonical_parent" = "$deployment_secret_parent"
+parent_metadata="$(stat -c '%u:%a' "$deployment_secret_parent" 2>/dev/null)"
+printf '%s\n' "$parent_metadata" | awk -F: '
+  $1 != 0 { exit 1 }
+  $2 !~ /^[0-7][0-7][0-7]$/ { exit 1 }
+  {
+    group = substr($2, 2, 1)
+    other = substr($2, 3, 1)
+    if (group == 2 || group == 3 || group == 6 || group == 7 ||
+        other == 2 || other == 3 || other == 6 || other == 7) exit 1
+  }
+' || { printf 'Deployment secret requires a protected root-owned directory.\n' >&2; exit 1; }
+test ! -L "$CONTROL_PLANE_DEPLOYMENT_SECRETS_FILE"
+if [ -e "$CONTROL_PLANE_DEPLOYMENT_SECRETS_FILE" ]; then
+  test -f "$CONTROL_PLANE_DEPLOYMENT_SECRETS_FILE"
+fi
+deployment_secret_candidate="${CONTROL_PLANE_DEPLOYMENT_SECRETS_FILE}.new"
+sudo sh -c 'umask 077; set -C; : > "$1"' sh "$deployment_secret_candidate"
+test ! -L "$deployment_secret_candidate"
+
+# Write into the private candidate through the deployment secret manager, never through command arguments.
+sudo chown 1654:65532 "$deployment_secret_candidate"
+sudo chmod 0440 "$deployment_secret_candidate"
+test "$(stat -c '%u:%g:%a' "$deployment_secret_candidate")" = '1654:65532:440'
+sudo mv -fT "$deployment_secret_candidate" "$CONTROL_PLANE_DEPLOYMENT_SECRETS_FILE"
+test "$(stat -c '%u:%g:%a' "$CONTROL_PLANE_DEPLOYMENT_SECRETS_FILE")" = '1654:65532:440'
+
+compose=(
+  docker compose
+  --env-file "$CONTROL_PLANE_ENV_FILE"
+  --file compose.production.yaml
+)
+"${compose[@]}" run --rm --no-deps production-environment-validation
+"${compose[@]}" up --detach --wait --force-recreate control-plane-api
+```
+
+Compose mounts the file read-only into the networkless validator and API. The API reads it once at startup and never prints its path or values. Atomic replacement creates a new host inode, so `docker compose restart` is insufficient: an existing container can retain a bind mount to the old inode. The procedure above validates the replacement through a new networkless container, then force-recreates the API and waits for readiness. Malformed, missing, oversized, duplicate, non-string, unexpectedly shaped, or unreadable content blocks the replacement before the API is recreated.
 
 ## Production artifacts
 
@@ -55,15 +117,171 @@ On `SIGTERM`, the host has a two-minute shutdown timeout and an in-flight provid
 
 The one-shot migrator exits nonzero on failure, timeout, cancellation, or Svix application mismatch/unavailability. It applies schema and partner-account reconciliation first, releases the PostgreSQL migration lock, then converges the stable partner Svix application through the protected credential path and persists only the opaque application reference. API startup therefore remains blocked unless all three steps finish successfully. Rerunning the job reuses the same partner UUID, Svix UID, idempotency key, and stored reference; never delete/reimport the Keycloak realm, edit mounted Cerbos policy, or replace a mismatched Svix mapping in place.
 
+### Reproducible five-image release proof
+
+Run this from the repository root with the production environment file described above and reachable production-equivalent PostgreSQL, Keycloak, Cerbos, and Svix dependencies. The unique project, tags, and volumes make cleanup exact; do not replace them with a global image or volume prune.
+
+```bash
+set -euo pipefail
+
+run_id="$(date -u +%Y%m%d%H%M%S)-$$"
+release_tag="task2-$run_id"
+project="event-control-plane-task2-$run_id"
+migration_keys="event-control-plane-task2-migration-keys-$run_id"
+migration_credentials="event-control-plane-task2-migration-credentials-$run_id"
+bff_keys="event-control-plane-task2-bff-keys-$run_id"
+bff_sessions="event-control-plane-task2-bff-sessions-$run_id"
+export CONTROL_PLANE_IMAGE_TAG="$release_tag"
+
+api_image="event-control-plane-api:$release_tag"
+blazor_image="event-control-plane-blazor:$release_tag"
+migration_image="event-control-plane-migrationservice:$release_tag"
+provisioner_image="event-control-plane-keycloak-provisioner:$release_tag"
+validation_image="event-control-plane-production-validation:$release_tag"
+images=(
+  "$api_image"
+  "$blazor_image"
+  "$migration_image"
+  "$provisioner_image"
+  "$validation_image"
+)
+compose=(
+  docker compose
+  --project-name "$project"
+  --env-file "$CONTROL_PLANE_ENV_FILE"
+  --file compose.production.yaml
+)
+
+cleanup_release_proof() (
+  set +e
+  "${compose[@]}" down --volumes --remove-orphans
+  docker volume rm \
+    "$migration_keys" "$migration_credentials" "$bff_keys" "$bff_sessions"
+  docker image rm "${images[@]}"
+)
+
+cleanup_complete=0
+
+cleanup_once() {
+  if (( cleanup_complete )); then
+    return 0
+  fi
+
+  cleanup_complete=1
+  cleanup_release_proof || true
+}
+
+handle_signal() {
+  local status="$1"
+  trap - EXIT INT TERM
+  cleanup_once
+  exit "$status"
+}
+
+trap cleanup_once EXIT
+trap 'handle_signal 130' INT
+trap 'handle_signal 143' TERM
+
+docker build --pull --no-cache \
+  --file src/Event.ControlPlane.API/Dockerfile \
+  --tag "$api_image" .
+docker build --pull --no-cache \
+  --file src/Event.ControlPlane.Blazor/Dockerfile \
+  --tag "$blazor_image" .
+docker build --pull --no-cache \
+  --file src/Event.ControlPlane.MigrationService/Dockerfile \
+  --tag "$migration_image" .
+docker build --pull --no-cache \
+  --file docker/keycloak/Dockerfile.provisioner \
+  --tag "$provisioner_image" .
+docker build --pull --no-cache \
+  --file docker/production-validation/Dockerfile \
+  --tag "$validation_image" .
+
+assert_image_contract() {
+  local image="$1"
+  local expected_health="$2"
+  local user health
+  user="$(docker image inspect --format '{{.Config.User}}' "$image")"
+  case "${user%%:*}" in
+    ""|0|root)
+      printf 'Image has a root or unspecified final user: %s\n' "$image" >&2
+      return 1
+      ;;
+  esac
+  health="$(docker image inspect \
+    --format '{{if .Config.Healthcheck}}yes{{else}}no{{end}}' "$image")"
+  test "$health" = "$expected_health"
+}
+
+assert_image_contract "$api_image" yes
+assert_image_contract "$blazor_image" yes
+assert_image_contract "$migration_image" no
+assert_image_contract "$provisioner_image" no
+assert_image_contract "$validation_image" no
+
+docker volume create "$migration_keys"
+docker volume create "$migration_credentials"
+docker volume create "$bff_keys"
+docker volume create "$bff_sessions"
+
+docker run --rm --read-only \
+  --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+  --volume "$migration_keys:/var/lib/event-control-plane/data-protection-keys" \
+  --volume "$migration_credentials:/var/lib/event-control-plane/credentials" \
+  --entrypoint /bin/sh "$migration_image" -ec '
+    test "$(id -u)" -ne 0
+    touch /var/lib/event-control-plane/data-protection-keys/.write-probe
+    touch /var/lib/event-control-plane/credentials/.write-probe
+    rm /var/lib/event-control-plane/data-protection-keys/.write-probe
+    rm /var/lib/event-control-plane/credentials/.write-probe
+  '
+docker run --rm --read-only \
+  --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+  --volume "$bff_keys:/var/lib/event-control-plane/bff-data-protection-keys" \
+  --volume "$bff_sessions:/var/lib/event-control-plane/bff-sessions" \
+  --entrypoint /bin/sh "$blazor_image" -ec '
+    test "$(id -u)" -ne 0
+    touch /var/lib/event-control-plane/bff-data-protection-keys/.write-probe
+    touch /var/lib/event-control-plane/bff-sessions/.write-probe
+    rm /var/lib/event-control-plane/bff-data-protection-keys/.write-probe
+    rm /var/lib/event-control-plane/bff-sessions/.write-probe
+  '
+for image in "$api_image" "$provisioner_image" "$validation_image"; do
+  docker run --rm --read-only \
+    --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+    --entrypoint /bin/sh "$image" -ec 'test "$(id -u)" -ne 0'
+done
+
+"${compose[@]}" config --quiet
+"${compose[@]}" up --detach --no-build --wait --wait-timeout 300
+
+for service in \
+  production-environment-validation \
+  keycloak-control-plane-provisioner \
+  control-plane-migrationservice; do
+  container_id="$("${compose[@]}" ps --all --quiet "$service")"
+  test -n "$container_id"
+  test "$(docker inspect --format '{{.State.ExitCode}}' "$container_id")" = 0
+done
+for service in control-plane-api control-plane-blazor; do
+  container_id="$("${compose[@]}" ps --all --quiet "$service")"
+  test -n "$container_id"
+  test "$(docker inspect --format '{{.State.Health.Status}}' "$container_id")" = healthy
+done
+```
+
+The migration probe must be the first writer to its uniquely named volumes. The full Compose run then creates another fresh, project-scoped state set and executes the real one-shot entrypoints before API and Blazor health can become `healthy`. The exit trap removes only this proof's project, volumes, and five tagged images.
+
 ## Coolify bootstrap
 
 1. Create a Coolify project and production environment dedicated to the Control Plane.
 2. Add this repository as a Docker Compose application using `compose.production.yaml`.
-3. Load every required variable from the deployment secret store. Do not paste values into the repository or image build configuration.
+3. Load every required variable from the deployment secret store, including the absolute `CONTROL_PLANE_DEPLOYMENT_SECRETS_FILE` path. Do not paste values into the repository or image build configuration.
 4. Configure two HTTPS routes:
    - `CONTROL_PLANE_API_HOST` -> `control-plane-api:8080`;
    - `CONTROL_PLANE_BLAZOR_HOST` -> `control-plane-blazor:8080`.
-5. Set `CONTROL_PLANE_TRUSTED_PROXY_NETWORK` to the narrow Coolify proxy network actually forwarding requests. Do not use `0.0.0.0/0` or `::/0`.
+5. Set `CONTROL_PLANE_TRUSTED_PROXY_NETWORK` to the narrow Coolify proxy network actually forwarding requests. IPv4 prefixes must be `/16` or narrower and remain inside loopback or RFC1918 space; IPv6 prefixes must be `/64` or narrower and remain loopback or ULA. Wildcard/public/malformed networks, duplicate runtime entries, wildcard hosts, and public-URL/host mismatches fail before network access.
 6. Make the existing Keycloak Admin API reachable from the Compose network. Use a short-lived least-privilege service-account credential in `KEYCLOAK_ADMIN_CLIENT_ID` and `KEYCLOAK_ADMIN_CLIENT_SECRET`.
 7. Attach the deployment-owned Prometheus or OpenTelemetry collector to the internal `event-control-plane_control-plane-monitoring` network and scrape `http://control-plane-api:9090/metrics`. Do not create a Coolify domain, port mapping, or proxy route for `9090`; the only public API upstream is `control-plane-api:8080`.
 8. Verify the fully rendered Compose model before deployment:
@@ -172,7 +390,7 @@ while IFS=: read -r volume archive; do
   docker run --rm --read-only \
     --volume "$volume:/source:ro" \
     --volume "$backup_dir:/backup" \
-    busybox:1.37.0 tar -C /source -czpf "/backup/$archive" .
+    busybox:1.37.0@sha256:9532d8c39891ca2ecde4d30d7710e01fb739c87a8b9299685c63704296b16028 tar -C /source -czpf "/backup/$archive" .
 done <<'VOLUMES'
 event-control-plane_control-plane-data-protection-keys:api-data-protection-keys.tgz
 event-control-plane_control-plane-credentials:api-credentials.tgz
@@ -216,7 +434,7 @@ while IFS=: read -r logical volume archive; do
   docker run --rm --read-only \
     --volume "$volume:/source:ro" \
     --volume "$quarantine_dir:/backup" \
-    busybox:1.37.0 tar -C /source -czpf "/backup/$archive" .
+    busybox:1.37.0@sha256:9532d8c39891ca2ecde4d30d7710e01fb739c87a8b9299685c63704296b16028 tar -C /source -czpf "/backup/$archive" .
 done <<'VOLUMES'
 control-plane-data-protection-keys:event-control-plane_control-plane-data-protection-keys:api-data-protection-keys.tgz
 control-plane-credentials:event-control-plane_control-plane-credentials:api-credentials.tgz
@@ -233,11 +451,11 @@ while IFS=: read -r logical volume archive; do
     --label "com.docker.compose.volume=$logical" \
     "$volume" >/dev/null
   docker run --rm --read-only --volume "$volume:/target" \
-    busybox:1.37.0 sh -ec '[ -z "$(ls -A /target)" ]'
+  busybox:1.37.0@sha256:9532d8c39891ca2ecde4d30d7710e01fb739c87a8b9299685c63704296b16028 sh -ec '[ -z "$(ls -A /target)" ]'
   docker run --rm --read-only \
     --volume "$volume:/target" \
     --volume "$backup_dir:/backup:ro" \
-    busybox:1.37.0 tar -C /target -xzpf "/backup/$archive"
+  busybox:1.37.0@sha256:9532d8c39891ca2ecde4d30d7710e01fb739c87a8b9299685c63704296b16028 tar -C /target -xzpf "/backup/$archive"
 done <<'VOLUMES'
 control-plane-data-protection-keys:event-control-plane_control-plane-data-protection-keys:api-data-protection-keys.tgz
 control-plane-credentials:event-control-plane_control-plane-credentials:api-credentials.tgz

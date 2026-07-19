@@ -22,6 +22,7 @@ Required deployment values:
 | `KEYCLOAK_CONTROL_PLANE_CLIENT_SECRET` | Deployment-owned confidential BFF secret and the gate that enables the job. |
 | `KEYCLOAK_CONTROL_PLANE_PARTNER_AUTOMATION_CLIENT_SECRET` | Deployment-owned client-credentials secret, distinct from the human BFF secret. |
 | `CONTROL_PLANE_INITIALIZATION_SECRET` | Distinct first-owner ceremony secret, encrypted into the API credential volume on first use and rotatable only while initialization is open. |
+| `CONTROL_PLANE_DEPLOYMENT_SECRETS_FILE` | Absolute path to the bounded read-only JSON source for server-resolved `secret://` Event deployment values. |
 | `SVIX_ENDPOINT` | Deployment-owned Svix HTTPS API endpoint. Managed and external topologies provide the same runtime contract. |
 | `SVIX_AUTH_TOKEN` | Distinct server-side Svix token, encrypted into the API credential volume on first use and never exposed to browsers. |
 | `KEYCLOAK_CONTROL_PLANE_PARTNER_ACCOUNT_ID` | UUIDv7 partner account bound into this machine client's access tokens. |
