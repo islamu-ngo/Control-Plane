@@ -84,7 +84,7 @@ public sealed class AuditEntry
 
     public void Attribute(Guid partnerAccountId, Guid? customerAccountId, Guid? deploymentId)
     {
-        if (PartnerAccountId != Guid.Empty)
+        if (PartnerAccountId is not null)
         {
             throw new InvalidOperationException("Audit attribution is immutable once assigned.");
         }
