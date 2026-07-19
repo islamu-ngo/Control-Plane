@@ -6,7 +6,9 @@
       "cadence": "monthly patch review",
       "compatibilityGate": "Release build and all project tests",
       "rollbackBoundary": "restore the previous application release; database rollback is not assumed",
-      "sdk": "10.0.300"
+      "sdk": "10.0.301",
+      "sdkImage": "mcr.microsoft.com/dotnet/sdk:10.0.301@sha256:ea8bde36c11b6e7eec2656d0e59101d4462f6bd630730f2c8201ed0572b295d5",
+      "runtimeImage": "mcr.microsoft.com/dotnet/aspnet:10.0@sha256:7644f992230d35cf230017189d4038c0ae0f7388b13f4f7ae1900a155bafb597"
     },
     "aspire": {
       "owner": "Control Plane maintainers",
@@ -20,7 +22,7 @@
       "cadence": "monthly patch review and planned major lifecycle",
       "compatibilityGate": "migration, real PostgreSQL, backup, and recovery drill",
       "rollbackBoundary": "restore from the validated recovery set; database rollback is not assumed",
-      "image": "postgres:18-alpine",
+      "image": "postgres:18-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15",
       "entityFrameworkCore": "10.0.8",
       "npgsql": "10.0.1"
     },
@@ -29,7 +31,8 @@
       "cadence": "monthly security and patch review",
       "compatibilityGate": "real Authorization Code PKCE, JWT, bootstrap, refresh, and outage tests",
       "rollbackBoundary": "restore the prior provider release and provider backup before dependent services resume",
-      "image": "quay.io/keycloak/keycloak:26.5.2"
+      "image": "quay.io/keycloak/keycloak:26.5.2@sha256:fb31a59deb46f746f2aaa25adc5da39ceccac4fd22d36a519562b0bf02e8df20",
+      "provisionerImage": "quay.io/keycloak/keycloak:26.5.2@sha256:fb31a59deb46f746f2aaa25adc5da39ceccac4fd22d36a519562b0bf02e8df20"
     },
     "cerbos": {
       "owner": "authorization maintainers",
@@ -58,5 +61,8 @@
       "contract": "v1",
       "nswag": "14.6.3"
     }
+  },
+  "releaseImages": {
+    "productionValidationBase": "busybox:1.37.0@sha256:9532d8c39891ca2ecde4d30d7710e01fb739c87a8b9299685c63704296b16028"
   }
 }

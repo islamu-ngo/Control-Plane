@@ -9,6 +9,20 @@ namespace Event.ControlPlane.Architecture.Tests;
 public sealed class VersionCompatibilityTests
 {
     [Test]
+    public async Task OpenApiGeneration_ExercisesTheDevelopmentDocumentationHost()
+    {
+        string root = FindRepositoryRoot();
+        string generator = await File.ReadAllTextAsync(
+            Path.Combine(root, "scripts/generate-control-plane-contracts.sh"));
+        string apiProgram = await File.ReadAllTextAsync(
+            Path.Combine(root, "src/Event.ControlPlane.API/Program.cs"));
+
+        await Assert.That(generator)
+            .Contains("DOTNET_ENVIRONMENT=Development ASPNETCORE_ENVIRONMENT=Development");
+        await Assert.That(apiProgram).DoesNotContain("UseDefaultServiceProvider");
+    }
+
+    [Test]
     public async Task MandatoryDependencyVersions_AreOwnedPinnedAndCompatibilityGated()
     {
         string root = FindRepositoryRoot();
@@ -46,14 +60,17 @@ public sealed class VersionCompatibilityTests
         string bundle = (await File.ReadAllTextAsync(Path.Combine(root, "policies/cerbos/BUNDLE_VERSION"))).Trim();
         string openApi = await File.ReadAllTextAsync(Path.Combine(root, "src/Event.ControlPlane.API/schemas/openapi.json"));
 
-        await Assert.That(matrixText).Contains("10.0.300");
-        await Assert.That(global).Contains("10.0.300");
+        await Assert.That(matrixText).Contains("10.0.301");
+        await Assert.That(global).Contains("10.0.301");
+        await Assert.That(global).Contains("\"rollForward\": \"disable\"");
         await Assert.That(matrixText).Contains("13.4.6");
         await Assert.That(packages).Contains("Aspire.Hosting.Testing\" Version=\"13.4.6");
-        await Assert.That(matrixText).Contains("postgres:18-alpine");
-        await Assert.That(appHost + topology).Contains("postgres:18-alpine");
-        await Assert.That(matrixText).Contains("quay.io/keycloak/keycloak:26.5.2");
+        await Assert.That(matrixText).Contains("postgres:18-alpine@sha256:");
+        await Assert.That(topology).Contains("postgres:18-alpine@sha256:");
+        await Assert.That(appHost).Contains("\"postgres\", \"18-alpine\"");
+        await Assert.That(matrixText).Contains("quay.io/keycloak/keycloak:26.5.2@sha256:");
         await Assert.That(appHost + topology).Contains("26.5.2");
+        await Assert.That(matrixText).Contains("busybox:1.37.0@sha256:");
         await Assert.That(matrixText).Contains(bundle);
         await Assert.That(matrixText).Contains("Cerbos.Sdk\": \"1.10.2");
         await Assert.That(packages).Contains("Cerbos.Sdk\" Version=\"1.10.2");

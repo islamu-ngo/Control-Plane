@@ -32,8 +32,8 @@
     ]
   },
   "artifacts": {
-    "postgresql": "postgres:18-alpine",
-    "keycloak": "quay.io/keycloak/keycloak:26.5.2",
+    "postgresql": "postgres:18-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15",
+    "keycloak": "quay.io/keycloak/keycloak:26.5.2@sha256:fb31a59deb46f746f2aaa25adc5da39ceccac4fd22d36a519562b0bf02e8df20",
     "cerbos": "ghcr.io/cerbos/cerbos@sha256:c3fe64202e3793b7e9c41c5cbfcf390a51fb28ebce0a7d70754155e70db839c4",
     "cerbosBundleVersion": "20260715_1",
     "svix": "svix/svix-server@sha256:cd3a1c68b65c4ed32552eaaedea6cf323122428db73c43438a832b314e8e0ac8"

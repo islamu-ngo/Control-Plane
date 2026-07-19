@@ -7,6 +7,7 @@
     <UserSecretsId>event-control-plane-blazor</UserSecretsId>
     <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+    <RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>
   </PropertyGroup>
 
   <ItemGroup>
@@ -35,6 +36,7 @@
       <AutoGen>true</AutoGen>
       <DependentUpon>nswag.json</DependentUpon>
     </Compile>
+    <Content Update="nswag.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
   </ItemGroup>
 
 </Project>

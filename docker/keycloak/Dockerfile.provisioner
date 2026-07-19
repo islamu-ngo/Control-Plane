@@ -1,8 +1,9 @@
 # ABOUTME: Packages the private Keycloak realm-extension script as an ephemeral deployment job.
 # ABOUTME: Pins the Admin CLI to the server version without baking credentials into the image.
 
-FROM quay.io/keycloak/keycloak:26.5.2
+FROM quay.io/keycloak/keycloak:26.5.2@sha256:fb31a59deb46f746f2aaa25adc5da39ceccac4fd22d36a519562b0bf02e8df20
 
 COPY --chmod=0555 docker/keycloak/provision-control-plane-client.sh /opt/control-plane/bin/provision-control-plane-client.sh
 
+USER 1000
 ENTRYPOINT ["/bin/bash", "/opt/control-plane/bin/provision-control-plane-client.sh"]
