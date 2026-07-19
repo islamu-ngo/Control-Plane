@@ -178,9 +178,12 @@
 
     private ControlPlanePage<ControlPlaneCustomer> Customers => _result!.Value!;
 
+    private static ControlPlaneHalTarget CreateTarget =>
+        ControlPlanePageHalTargets.CustomersCollection(ControlPlaneLinkRelations.Create)!;
+
     private bool CanCreate =>
         _result?.IsSuccess == true
-        && ControlPlaneHal.HasLink(_result.Value, ControlPlaneLinkRelations.Create);
+        && ControlPlaneHal.HasLink(_result.Value, CreateTarget);
 
     private bool CanSubmitCreate =>
         CanCreate
@@ -258,16 +261,26 @@
             return;
         }
 
+        bool wasBusy = _creating;
         _creating = true;
         _operationMessage = null;
         _operationFailed = false;
 
-        var result = await CustomerService.CreateAsync(new ControlPlaneCustomerCreateRequest(
-            _displayName!.Trim(),
-            NormalizeOptional(_externalReference),
-            NormalizeOptional(_commercialAttributionReference)));
+        var result = await ControlPlaneHal.DispatchAsync(
+            _result!.Value,
+            CreateTarget,
+            wasBusy,
+            () => CustomerService.CreateAsync(new ControlPlaneCustomerCreateRequest(
+                _displayName!.Trim(),
+                NormalizeOptional(_externalReference),
+                NormalizeOptional(_commercialAttributionReference))));
 
         _creating = false;
+        if (result is null)
+        {
+            return;
+        }
+
         if (!result.IsSuccess)
         {
             _operationFailed = true;

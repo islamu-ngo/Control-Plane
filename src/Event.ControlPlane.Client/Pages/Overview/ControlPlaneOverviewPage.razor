@@ -82,7 +82,7 @@
                     <span class="instance-dashboard__identifier">@instance.Id</span>
                 </MetaContent>
                 <ActionsContent>
-                    @if (ControlPlaneHal.HasLink(instance, ControlPlaneLinkRelations.Restart))
+                    @if (HasInstanceLink(instance, ControlPlaneLinkRelations.Restart))
                     {
                         <ControlPlaneActionButton Disabled="@_actionPending"
                                                   StartIcon="@Icons.Material.Filled.RestartAlt"
@@ -90,7 +90,7 @@
                             Restart
                         </ControlPlaneActionButton>
                     }
-                    @if (ControlPlaneHal.HasLink(instance, ControlPlaneLinkRelations.Redeploy))
+                    @if (HasInstanceLink(instance, ControlPlaneLinkRelations.Redeploy))
                     {
                         <ControlPlaneActionButton Disabled="@_actionPending"
                                                   StartIcon="@Icons.Material.Filled.RocketLaunch"
@@ -98,7 +98,7 @@
                             Redeploy
                         </ControlPlaneActionButton>
                     }
-                    @if (ControlPlaneHal.HasLink(instance, ControlPlaneLinkRelations.RefreshStatus))
+                    @if (HasInstanceLink(instance, ControlPlaneLinkRelations.RefreshStatus))
                     {
                         <ControlPlaneActionButton Variant="Variant.Outlined"
                                                   Disabled="@_actionPending"
@@ -301,11 +301,11 @@
                 }
             </ControlPlanePanel>
 
-            @if (ControlPlaneHal.HasLink(instance, ControlPlaneLinkRelations.IssueRegistrationChallenge)
+            @if (HasInstanceLink(instance, ControlPlaneLinkRelations.IssueRegistrationChallenge)
                  || _challenge?.IsSuccess == true)
             {
                 <ControlPlanePanel Title="Managed registration" Description="Single-use Event bootstrap values">
-                    @if (ControlPlaneHal.HasLink(instance, ControlPlaneLinkRelations.IssueRegistrationChallenge))
+                    @if (HasInstanceLink(instance, ControlPlaneLinkRelations.IssueRegistrationChallenge))
                     {
                         <ControlPlaneActionButton Disabled="@_actionPending"
                                                   StartIcon="@Icons.Material.Filled.Key"
@@ -413,7 +413,7 @@
 
     private string RedeployAvailabilityLabel(ControlPlaneManagedEventInstance instance)
     {
-        if (ControlPlaneHal.HasLink(instance, ControlPlaneLinkRelations.Redeploy))
+        if (HasInstanceLink(instance, ControlPlaneLinkRelations.Redeploy))
         {
             return "Available";
         }
@@ -427,7 +427,7 @@
 
     private string RestartAvailabilityLabel(ControlPlaneManagedEventInstance instance)
     {
-        if (ControlPlaneHal.HasLink(instance, ControlPlaneLinkRelations.Restart))
+        if (HasInstanceLink(instance, ControlPlaneLinkRelations.Restart))
         {
             return "Available";
         }
@@ -555,9 +555,18 @@
             return;
         }
 
-        if (ControlPlaneHal.HasLink(_connection.Value, ControlPlaneLinkRelations.Servers))
+        if (HasConnectionLink(_connection.Value, ControlPlaneLinkRelations.Servers))
         {
-            var servers = await Infrastructure.ListServersAsync(connectionId);
+            var servers = await DispatchConnectionAsync(
+                _connection.Value,
+                ControlPlaneLinkRelations.Servers,
+                busy: false,
+                () => Infrastructure.ListServersAsync(connectionId));
+            if (servers is null)
+            {
+                return;
+            }
+
             if (!IsInstanceContextCurrent(generation, instanceId))
             {
                 return;
@@ -566,9 +575,18 @@
             _servers = servers;
         }
 
-        if (ControlPlaneHal.HasLink(_connection.Value, ControlPlaneLinkRelations.RunningDeployments))
+        if (HasConnectionLink(_connection.Value, ControlPlaneLinkRelations.RunningDeployments))
         {
-            var deployments = await Infrastructure.ListRunningDeploymentsAsync(connectionId);
+            var deployments = await DispatchConnectionAsync(
+                _connection.Value,
+                ControlPlaneLinkRelations.RunningDeployments,
+                busy: false,
+                () => Infrastructure.ListRunningDeploymentsAsync(connectionId));
+            if (deployments is null)
+            {
+                return;
+            }
+
             if (!IsInstanceContextCurrent(generation, instanceId))
             {
                 return;
@@ -584,16 +602,26 @@
         var instance = _instance?.Value;
         if (instance is null
             || !IsInstanceContextCurrent(generation, instance.Id)
-            || !ControlPlaneHal.HasLink(instance, ControlPlaneLinkRelations.RefreshStatus))
+            || !HasInstanceLink(instance, ControlPlaneLinkRelations.RefreshStatus))
         {
             return;
         }
 
         var instanceId = instance.Id;
+        bool wasBusy = _actionPending;
         _actionPending = true;
         try
         {
-            var result = await ManagedInstances.RefreshStatusAsync(instanceId);
+            var result = await DispatchInstanceAsync(
+                instance,
+                ControlPlaneLinkRelations.RefreshStatus,
+                wasBusy,
+                () => ManagedInstances.RefreshStatusAsync(instanceId));
+            if (result is null)
+            {
+                return;
+            }
+
             if (!IsInstanceContextCurrent(generation, instanceId))
             {
                 return;
@@ -629,18 +657,26 @@
         var instance = _instance?.Value;
         if (instance is null
             || !IsInstanceContextCurrent(generation, instance.Id)
-            || !ControlPlaneHal.HasLink(
-                instance,
-                ControlPlaneLinkRelations.IssueRegistrationChallenge))
+            || !HasInstanceLink(instance, ControlPlaneLinkRelations.IssueRegistrationChallenge))
         {
             return;
         }
 
         var instanceId = instance.Id;
+        bool wasBusy = _actionPending;
         _actionPending = true;
         try
         {
-            var challenge = await ManagedInstances.IssueRegistrationChallengeAsync(instanceId);
+            var challenge = await DispatchInstanceAsync(
+                instance,
+                ControlPlaneLinkRelations.IssueRegistrationChallenge,
+                wasBusy,
+                () => ManagedInstances.IssueRegistrationChallengeAsync(instanceId));
+            if (challenge is null)
+            {
+                return;
+            }
+
             if (!IsInstanceContextCurrent(generation, instanceId))
             {
                 return;
@@ -677,7 +713,7 @@
         var instance = _instance?.Value;
         if (instance is null
             || !IsInstanceContextCurrent(generation, instance.Id)
-            || !ControlPlaneHal.HasLink(instance, ControlPlaneLinkRelations.Redeploy))
+            || !HasInstanceLink(instance, ControlPlaneLinkRelations.Redeploy))
         {
             return;
         }
@@ -691,17 +727,27 @@
                 "Redeploy")
             || !IsInstanceContextCurrent(generation, instanceId)
             || _instance?.Value?.Id != instanceId
-            || !ControlPlaneHal.HasLink(_instance.Value, ControlPlaneLinkRelations.Redeploy))
+            || !HasInstanceLink(_instance.Value, ControlPlaneLinkRelations.Redeploy))
         {
             return;
         }
 
+        bool wasBusy = _actionPending;
         _actionPending = true;
         _redeployIdempotencyKey ??= Guid.CreateVersion7().ToString("N");
         var idempotencyKey = _redeployIdempotencyKey;
         try
         {
-            var result = await ManagedInstances.RedeployAsync(instanceId, idempotencyKey);
+            var result = await DispatchInstanceAsync(
+                instance,
+                ControlPlaneLinkRelations.Redeploy,
+                wasBusy,
+                () => ManagedInstances.RedeployAsync(instanceId, idempotencyKey));
+            if (result is null)
+            {
+                return;
+            }
+
             if (!IsInstanceContextCurrent(generation, instanceId))
             {
                 return;
@@ -738,7 +784,7 @@
         var instance = _instance?.Value;
         if (instance is null
             || !IsInstanceContextCurrent(generation, instance.Id)
-            || !ControlPlaneHal.HasLink(instance, ControlPlaneLinkRelations.Restart))
+            || !HasInstanceLink(instance, ControlPlaneLinkRelations.Restart))
         {
             return;
         }
@@ -752,17 +798,27 @@
                 "Restart")
             || !IsInstanceContextCurrent(generation, instanceId)
             || _instance?.Value?.Id != instanceId
-            || !ControlPlaneHal.HasLink(_instance.Value, ControlPlaneLinkRelations.Restart))
+            || !HasInstanceLink(_instance.Value, ControlPlaneLinkRelations.Restart))
         {
             return;
         }
 
+        bool wasBusy = _actionPending;
         _actionPending = true;
         _restartIdempotencyKey ??= Guid.CreateVersion7().ToString("N");
         var idempotencyKey = _restartIdempotencyKey;
         try
         {
-            var result = await ManagedInstances.RestartAsync(instanceId, idempotencyKey);
+            var result = await DispatchInstanceAsync(
+                instance,
+                ControlPlaneLinkRelations.Restart,
+                wasBusy,
+                () => ManagedInstances.RestartAsync(instanceId, idempotencyKey));
+            if (result is null)
+            {
+                return;
+            }
+
             if (!IsInstanceContextCurrent(generation, instanceId))
             {
                 return;
@@ -791,6 +847,40 @@
                 _actionPending = false;
             }
         }
+    }
+
+    private static bool HasInstanceLink(ControlPlaneManagedEventInstance instance, string relation)
+    {
+        return ControlPlanePageHalTargets.ManagedInstance(instance.Id, relation) is { } target
+            && ControlPlaneHal.HasLink(instance, target);
+    }
+
+    private static Task<ControlPlaneResult<T>?> DispatchInstanceAsync<T>(
+        ControlPlaneManagedEventInstance instance,
+        string relation,
+        bool busy,
+        Func<Task<ControlPlaneResult<T>>> dispatch)
+    {
+        return ControlPlanePageHalTargets.ManagedInstance(instance.Id, relation) is { } target
+            ? ControlPlaneHal.DispatchAsync(instance, target, busy, dispatch)
+            : Task.FromResult<ControlPlaneResult<T>?>(null);
+    }
+
+    private static bool HasConnectionLink(ControlPlaneCoolifyConnection connection, string relation)
+    {
+        return ControlPlanePageHalTargets.Connection(connection.Id, relation) is { } target
+            && ControlPlaneHal.HasLink(connection, target);
+    }
+
+    private static Task<ControlPlaneResult<T>?> DispatchConnectionAsync<T>(
+        ControlPlaneCoolifyConnection connection,
+        string relation,
+        bool busy,
+        Func<Task<ControlPlaneResult<T>>> dispatch)
+    {
+        return ControlPlanePageHalTargets.Connection(connection.Id, relation) is { } target
+            ? ControlPlaneHal.DispatchAsync(connection, target, busy, dispatch)
+            : Task.FromResult<ControlPlaneResult<T>?>(null);
     }
 
     private bool IsGenerationCurrent(long generation) =>

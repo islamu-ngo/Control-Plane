@@ -173,9 +173,12 @@ public static class ControlPlaneMutationRelations
         }
     }
 
-    private static bool IsAllowed(string relation, string method) =>
+    internal static bool IsAllowed(string relation, string method) =>
         AllowedMethods.TryGetValue(relation, out var allowedMethod)
         && StringComparer.Ordinal.Equals(allowedMethod, method);
+
+    internal static bool IsRegisteredRelation(string relation) =>
+        AllowedMethods.ContainsKey(relation);
 
     private static void EnsureMutationMethod(string method)
     {
@@ -185,7 +188,7 @@ public static class ControlPlaneMutationRelations
         }
     }
 
-    private static bool IsMutationMethod(string method) =>
+    internal static bool IsMutationMethod(string method) =>
         HttpMethods.IsPost(method)
         || HttpMethods.IsPut(method)
         || HttpMethods.IsPatch(method)

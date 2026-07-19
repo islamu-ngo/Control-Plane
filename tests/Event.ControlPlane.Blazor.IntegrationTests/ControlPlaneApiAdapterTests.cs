@@ -43,7 +43,71 @@ public sealed class ControlPlaneApiAdapterTests
         await Assert.That(result.Value!.Partner!.Status).IsEqualTo(ControlPlaneAccountStatus.Active);
         await Assert.That(ControlPlaneHal.HasLink(
             result.Value.Links,
-            ControlPlaneLinkRelations.Current)).IsTrue();
+            ControlPlaneLinkRelations.Current,
+            "GET",
+            "/api/partners/current")).IsTrue();
+    }
+
+    [Test]
+    public async Task GetContextAsync_PreservesDuplicateCaseRelationsForFailClosedValidation()
+    {
+        var adapter = CreateAdapter(new DuplicateRelationPartnerContextHandler());
+
+        var result = await adapter.GetContextAsync();
+
+        await Assert.That(result.IsSuccess).IsTrue();
+        await Assert.That(ControlPlaneHal.HasLink(
+            result.Value!.Links,
+            ControlPlaneLinkRelations.Current,
+            "GET",
+            "/api/partners/current")).IsFalse();
+    }
+
+    [Test]
+    public async Task GetContextAsync_RejectsExactDuplicateJsonRelationKey()
+    {
+        var adapter = CreateAdapter(new ExactDuplicateRelationPartnerContextHandler());
+
+        var result = await adapter.GetContextAsync();
+
+        await Assert.That(result.Kind).IsEqualTo(ControlPlaneResultKind.Failed);
+        await Assert.That(result.Value).IsNull();
+    }
+
+    [Test]
+    public async Task GetContextAsync_PreservesTemplatedHalFlagThroughAdapter()
+    {
+        var adapter = CreateAdapter(new TemplatedRelationPartnerContextHandler());
+
+        var result = await adapter.GetContextAsync();
+
+        await Assert.That(result.IsSuccess).IsTrue();
+        await Assert.That(ControlPlaneHal.HasLink(
+            result.Value!.Links,
+            ControlPlaneLinkRelations.ProjectEnvironments,
+            "GET",
+            "/api/infrastructure-connections/coolify/01980b25-6400-7000-8000-000000000501/projects/{projectUuid}/environments",
+            templated: true)).IsTrue();
+    }
+
+    [Arguments("null")]
+    [Arguments("{ \"href\": \"\", \"method\": \"POST\" }")]
+    [Arguments("{ \"href\": \"   \", \"method\": \"POST\" }")]
+    [Test]
+    public async Task GetContextAsync_InvalidCaseVariantDuplicateFailsTheWholeLinkSetClosed(
+        string invalidLinkJson)
+    {
+        var adapter = CreateAdapter(new InvalidDuplicateRelationPartnerContextHandler(invalidLinkJson));
+
+        var result = await adapter.GetContextAsync();
+
+        await Assert.That(result.IsSuccess).IsTrue();
+        await Assert.That(result.Value!.Links).IsEmpty();
+        await Assert.That(ControlPlaneHal.HasLink(
+            result.Value.Links,
+            ControlPlaneLinkRelations.Archive,
+            "POST",
+            "/api/customers/01980b25-6400-7000-8000-000000000502/archive")).IsFalse();
     }
 
     [Test]
@@ -162,6 +226,98 @@ public sealed class ControlPlaneApiAdapterTests
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             return new HttpResponseMessage(HttpStatusCode.OK);
         }
+    }
+
+    private sealed class DuplicateRelationPartnerContextHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """
+                    {
+                      "partner": null,
+                      "_links": {
+                        "current": { "href": "/api/partners/current", "method": "GET" },
+                        "CURRENT": { "href": "/api/partners/current", "method": "GET" }
+                      }
+                    }
+                    """,
+                    Encoding.UTF8,
+                    "application/json")
+            });
+    }
+
+    private sealed class InvalidDuplicateRelationPartnerContextHandler(
+        string invalidLinkJson) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    $$"""
+                    {
+                      "partner": null,
+                      "_links": {
+                        "archive": { "href": "/api/customers/01980b25-6400-7000-8000-000000000502/archive", "method": "POST" },
+                        "ARCHIVE": {{invalidLinkJson}}
+                      }
+                    }
+                    """,
+                    Encoding.UTF8,
+                    "application/json")
+            });
+    }
+
+    private sealed class ExactDuplicateRelationPartnerContextHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """
+                    {
+                      "partner": null,
+                      "_links": {
+                        "current": { "href": "/api/partners/current", "method": "GET" },
+                        "current": { "href": "/api/partners/current", "method": "POST" }
+                      }
+                    }
+                    """,
+                    Encoding.UTF8,
+                    "application/json")
+            });
+    }
+
+    private sealed class TemplatedRelationPartnerContextHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """
+                    {
+                      "partner": null,
+                      "_links": {
+                        "project-environments": {
+                          "href": "/api/infrastructure-connections/coolify/01980b25-6400-7000-8000-000000000501/projects/{projectUuid}/environments",
+                          "method": "GET",
+                          "templated": true
+                        }
+                      }
+                    }
+                    """,
+                    Encoding.UTF8,
+                    "application/json")
+            });
     }
 
     private sealed class ThrowingHandler : HttpMessageHandler

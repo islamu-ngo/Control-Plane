@@ -188,9 +188,9 @@
 
     private ControlPlaneCustomer Customer => _customer!.Value!;
     private string PageTitleText => _customer?.Value?.DisplayName ?? "Customer";
-    private bool CanUpdate => ControlPlaneHal.HasLink(Customer, ControlPlaneLinkRelations.Update);
-    private bool CanArchive => ControlPlaneHal.HasLink(Customer, ControlPlaneLinkRelations.Archive);
-    private bool CanRestore => ControlPlaneHal.HasLink(Customer, ControlPlaneLinkRelations.Restore);
+    private bool CanUpdate => HasCustomerLink(ControlPlaneLinkRelations.Update);
+    private bool CanArchive => HasCustomerLink(ControlPlaneLinkRelations.Archive);
+    private bool CanRestore => HasCustomerLink(ControlPlaneLinkRelations.Restore);
     private bool CanSubmitUpdate => CanUpdate && !_mutating && !string.IsNullOrWhiteSpace(_displayName);
     private string ProblemMessage => ControlPlaneUiText.Problem(_customer, "The customer could not be loaded.");
     private string OperationMessageClass => _operationFailed
@@ -205,8 +205,14 @@
         var customer = CustomerService.GetAsync(CustomerId);
         var summary = CustomerService.GetOperationsSummaryAsync(CustomerId);
         await Task.WhenAll(customer, summary);
-        _customer = await customer;
-        _summary = await summary;
+        var loadedCustomer = await customer;
+        var loadedSummary = await summary;
+        _customer = loadedCustomer.IsSuccess && loadedCustomer.Value?.Id != CustomerId
+            ? IdentityMismatch<ControlPlaneCustomer>()
+            : loadedCustomer;
+        _summary = loadedSummary.IsSuccess && loadedSummary.Value?.Customer.Id != CustomerId
+            ? IdentityMismatch<ControlPlaneCustomerOperationsSummary>()
+            : loadedSummary;
         _loading = false;
     }
 
@@ -224,39 +230,88 @@
     private async Task UpdateAsync()
     {
         if (!CanSubmitUpdate) return;
-        await MutateAsync(CustomerService.UpdateAsync(CustomerId, new(
-            Customer.Revision,
-            _displayName!.Trim(),
-            Normalize(_externalReference),
-            Normalize(_commercialAttributionReference))), "Customer updated.");
+        var customer = Customer;
+        var target = ControlPlanePageHalTargets.Customer(
+            customer.Id,
+            ControlPlaneLinkRelations.Update)!;
+        await MutateAsync(
+            customer,
+            target,
+            () => CustomerService.UpdateAsync(customer.Id, new(
+                customer.Revision,
+                _displayName!.Trim(),
+                Normalize(_externalReference),
+                Normalize(_commercialAttributionReference))),
+            "Customer updated.");
         _editing = false;
     }
 
     private async Task ArchiveAsync()
     {
-        if (!CanArchive || !await ConfirmAsync("Archive customer", "ARCHIVE")) return;
-        await MutateAsync(CustomerService.ArchiveAsync(CustomerId, Customer.Revision), "Customer archived.");
+        if (!CanArchive) return;
+        var customer = Customer;
+        var target = ControlPlanePageHalTargets.Customer(
+            customer.Id,
+            ControlPlaneLinkRelations.Archive)!;
+        if (!await ConfirmAsync(customer, "Archive customer", "ARCHIVE")) return;
+        await MutateAsync(
+            customer,
+            target,
+            () => CustomerService.ArchiveAsync(customer.Id, customer.Revision),
+            "Customer archived.");
     }
 
     private async Task RestoreAsync()
     {
-        if (!CanRestore || !await ConfirmAsync("Restore customer", "RESTORE")) return;
-        await MutateAsync(CustomerService.RestoreAsync(CustomerId, Customer.Revision), "Customer restored.");
+        if (!CanRestore) return;
+        var customer = Customer;
+        var target = ControlPlanePageHalTargets.Customer(
+            customer.Id,
+            ControlPlaneLinkRelations.Restore)!;
+        if (!await ConfirmAsync(customer, "Restore customer", "RESTORE")) return;
+        await MutateAsync(
+            customer,
+            target,
+            () => CustomerService.RestoreAsync(customer.Id, customer.Revision),
+            "Customer restored.");
     }
 
-    private Task<bool> ConfirmAsync(string title, string phrase) => ControlPlaneConfirmation.ShowAsync(
+    private Task<bool> ConfirmAsync(ControlPlaneCustomer customer, string title, string phrase) => ControlPlaneConfirmation.ShowAsync(
         Dialogs,
         title,
-        $"Apply this lifecycle transition to {Customer.DisplayName}. Historical operations remain retained.",
-        $"{phrase} {Customer.DisplayName}",
+        $"Apply this lifecycle transition to {customer.DisplayName}. Historical operations remain retained.",
+        $"{phrase} {customer.DisplayName}",
         title,
         phrase == "ARCHIVE" ? Color.Warning : Color.Primary);
 
-    private async Task MutateAsync(Task<ControlPlaneResult<ControlPlaneCustomer>> mutation, string successMessage)
+    private async Task MutateAsync(
+        ControlPlaneCustomer customer,
+        ControlPlaneHalTarget target,
+        Func<Task<ControlPlaneResult<ControlPlaneCustomer>>> mutation,
+        string successMessage)
     {
+        if (_mutating
+            || CustomerId != customer.Id
+            || _customer?.Value is not { } current
+            || current.Id != customer.Id
+            || current.Revision != customer.Revision)
+        {
+            return;
+        }
+
         _mutating = true;
         _operationMessage = null;
-        var result = await mutation;
+        var result = await ControlPlaneHal.DispatchAsync(
+            current,
+            target,
+            busy: false,
+            mutation);
+        if (result is null)
+        {
+            _mutating = false;
+            return;
+        }
+
         _operationFailed = !result.IsSuccess;
         _operationMessage = result.IsSuccess
             ? successMessage
@@ -278,6 +333,15 @@
     };
 
     private static string CountLabel(int count, string noun) => count == 1 ? $"1 {noun}" : $"{count:N0} {noun}s";
+    private bool HasCustomerLink(string relation) =>
+        ControlPlanePageHalTargets.Customer(Customer.Id, relation) is { } target
+        && ControlPlaneHal.HasLink(Customer, target);
+    private static ControlPlaneResult<T> IdentityMismatch<T>() =>
+        ControlPlaneResult.Failure<T>(
+            ControlPlaneResultKind.Failed,
+            new ControlPlaneProblem(
+                "resource_identity_mismatch",
+                "The returned customer resource did not match the requested customer."));
     private static string? Normalize(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     private static string Display(string? value) => string.IsNullOrWhiteSpace(value) ? "Not set" : value;
 }

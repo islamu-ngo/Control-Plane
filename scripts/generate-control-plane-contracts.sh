@@ -7,6 +7,7 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+DOTNET_ENVIRONMENT=Development ASPNETCORE_ENVIRONMENT=Development \
 dotnet build "$root/src/Event.ControlPlane.API/Event.ControlPlane.API.csproj" \
   --configuration Release \
   --verbosity quiet

@@ -225,8 +225,12 @@
     private int _maximumActiveOperationsPerDeployment;
     private ElementReference _operationStatus;
 
-    private bool CanBootstrap =>
-        ControlPlaneHal.HasLink(_partnerContext?.Value, ControlPlaneLinkRelations.Bootstrap);
+    private static ControlPlaneHalTarget FleetTarget(string relation) =>
+        ControlPlanePageHalTargets.Fleet(relation)!;
+
+    private bool CanBootstrap => ControlPlaneHal.HasLink(
+        _partnerContext?.Value,
+        FleetTarget(ControlPlaneLinkRelations.Bootstrap));
 
     private bool CanSubmitBootstrap =>
         CanBootstrap
@@ -236,7 +240,9 @@
 
     private ControlPlanePartner Partner => _partnerContext!.Value!.Partner!;
     private ControlPlaneFleetOperations Fleet => _fleet!.Value!;
-    private bool CanUpdateCapacity => ControlPlaneHal.HasLink(_partnerContext?.Value, ControlPlaneLinkRelations.UpdateCapacity);
+    private bool CanUpdateCapacity => ControlPlaneHal.HasLink(
+        _partnerContext?.Value,
+        FleetTarget(ControlPlaneLinkRelations.UpdateCapacity));
 
     private string ProblemMessage =>
         ControlPlaneUiText.Problem(_partnerContext, "The control-plane API adapter is unavailable.");
@@ -299,10 +305,21 @@
             return;
         }
 
+        bool wasBusy = _submitting;
         _submitting = true;
         _operationMessage = null;
-        var result = await PartnerService.BootstrapAsync(
-            new ControlPlanePartnerBootstrapRequest(displayName));
+        var result = await ControlPlaneHal.DispatchAsync(
+            _partnerContext!.Value,
+            FleetTarget(ControlPlaneLinkRelations.Bootstrap),
+            wasBusy,
+            () => PartnerService.BootstrapAsync(
+                new ControlPlanePartnerBootstrapRequest(displayName)));
+        if (result is null)
+        {
+            _submitting = false;
+            return;
+        }
+
         _operationFailed = !result.IsSuccess;
         _operationMessage = result.IsSuccess
             ? "Partner account bootstrapped."
@@ -333,16 +350,27 @@
     private async Task UpdateCapacityAsync()
     {
         if (!CanUpdateCapacity || _submitting) return;
+        bool wasBusy = _submitting;
         _submitting = true;
-        var result = await PartnerService.UpdateCapacityPolicyAsync(new(
-            Partner.Revision,
-            new(
-                _maximumActiveCustomers,
-                _maximumManagedInstancesPerCustomer,
-                _maximumActiveOperations,
-                _maximumActiveOnboardingPerCustomer,
-                _maximumProviderProfilesPerCustomer,
-                _maximumActiveOperationsPerDeployment)));
+        var result = await ControlPlaneHal.DispatchAsync(
+            _partnerContext!.Value,
+            FleetTarget(ControlPlaneLinkRelations.UpdateCapacity),
+            wasBusy,
+            () => PartnerService.UpdateCapacityPolicyAsync(new(
+                Partner.Revision,
+                new(
+                    _maximumActiveCustomers,
+                    _maximumManagedInstancesPerCustomer,
+                    _maximumActiveOperations,
+                    _maximumActiveOnboardingPerCustomer,
+                    _maximumProviderProfilesPerCustomer,
+                    _maximumActiveOperationsPerDeployment))));
+        if (result is null)
+        {
+            _submitting = false;
+            return;
+        }
+
         _operationFailed = !result.IsSuccess;
         _operationMessage = result.IsSuccess
             ? "Capacity policy updated."

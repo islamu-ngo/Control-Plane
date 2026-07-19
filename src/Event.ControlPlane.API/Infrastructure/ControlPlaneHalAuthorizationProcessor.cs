@@ -18,7 +18,20 @@ internal sealed class ControlPlaneHalAuthorizationProcessor(
         object value,
         CancellationToken cancellationToken)
     {
-        IReadOnlyList<LinkCandidate> links = CollectCandidates(value);
+        CandidateCollection collection = CollectCandidates(value);
+        if (collection.HasInvalidActionLink)
+        {
+            return new Microsoft.AspNetCore.Mvc.ProblemDetails
+            {
+                Status = StatusCodes.Status500InternalServerError,
+                Title = "Invalid action metadata",
+                Type = "urn:event-control-plane:problem:invalid_hal_response",
+                Detail = "The response action metadata is incomplete or inconsistent.",
+                Extensions = { ["code"] = "invalid_hal_response" }
+            };
+        }
+
+        IReadOnlyList<LinkCandidate> links = collection.Links;
         if (links.Count == 0)
         {
             return null;
@@ -39,13 +52,16 @@ internal sealed class ControlPlaneHalAuthorizationProcessor(
         {
             Status = StatusCodes.Status503ServiceUnavailable,
             Title = "Authorization service unavailable",
+            Type = "urn:event-control-plane:problem:authorization_service_unavailable",
+            Detail = "The authorization service could not determine the available actions.",
             Extensions = { ["code"] = "authorization_service_unavailable" }
         };
     }
 
-    private static IReadOnlyList<LinkCandidate> CollectCandidates(object value)
+    private static CandidateCollection CollectCandidates(object value)
     {
         var candidates = new List<LinkCandidate>();
+        bool hasInvalidActionLink = false;
         var pending = new Stack<object>();
         var visited = new HashSet<object>(ReferenceEqualityComparer.Instance);
         pending.Push(value);
@@ -67,12 +83,40 @@ internal sealed class ControlPlaneHalAuthorizationProcessor(
             {
                 foreach ((string relation, ControlPlaneHalLink link) in links)
                 {
-                    if (link.AuthorizationCandidate is { } candidate)
+                    if (link is null)
                     {
-                        candidates.Add(new LinkCandidate(links, relation, candidate));
+                        hasInvalidActionLink = true;
+                        continue;
                     }
+
+                    bool governedAction = IsGovernedAction(relation, link);
+                    if (!governedAction)
+                    {
+                        continue;
+                    }
+
+                    if (links.IsReadOnly
+                        || !ControlPlaneMutationRelations.IsAllowed(relation, link.Method)
+                        || link.AuthorizationCandidate is not { } candidate
+                        || !StringComparer.Ordinal.Equals(
+                            candidate.Entry.MutationRelation,
+                            relation)
+                        || !ControlPlaneAuthorizationCatalog.Entries.Contains(candidate.Entry))
+                    {
+                        hasInvalidActionLink = true;
+                        continue;
+                    }
+
+                    candidates.Add(new LinkCandidate(links, relation, candidate));
                 }
 
+                continue;
+            }
+
+            if (current is IReadOnlyDictionary<string, ControlPlaneHalLink> readOnlyLinks)
+            {
+                hasInvalidActionLink |= readOnlyLinks.Any(link =>
+                    link.Value is null || IsGovernedAction(link.Key, link.Value));
                 continue;
             }
 
@@ -105,8 +149,14 @@ internal sealed class ControlPlaneHalAuthorizationProcessor(
             }
         }
 
-        return candidates;
+        return new CandidateCollection(candidates, hasInvalidActionLink);
     }
+
+    private static bool IsGovernedAction(string relation, ControlPlaneHalLink link) =>
+        ControlPlaneMutationRelations.IsRegisteredRelation(relation)
+        || ControlPlaneMutationRelations.IsMutationMethod(link.Method)
+        || !HttpMethods.IsGet(link.Method)
+        || link.AuthorizationCandidate is not null;
 
     private static void RemoveCandidates(
         IEnumerable<LinkCandidate> links,
@@ -125,4 +175,8 @@ internal sealed class ControlPlaneHalAuthorizationProcessor(
         IDictionary<string, ControlPlaneHalLink> Links,
         string Relation,
         CerbosHalAuthorizationCandidate Candidate);
+
+    private sealed record CandidateCollection(
+        IReadOnlyList<LinkCandidate> Links,
+        bool HasInvalidActionLink);
 }

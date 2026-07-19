@@ -1,5 +1,5 @@
 // ABOUTME: Verifies nested HAL mutation links are filtered through one bounded Cerbos batch.
-// ABOUTME: Proves denied and unavailable decisions fail closed while self links remain visible.
+// ABOUTME: Proves malformed, denied, and unavailable actions fail closed while GET navigation remains visible.
 
 using Event.ControlPlane.API.Infrastructure;
 using Event.ControlPlane.Application.Abstractions;
@@ -7,6 +7,7 @@ using Event.ControlPlane.Application.Authorization;
 using Event.ControlPlane.Domain.Accounts;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
+using System.Collections.ObjectModel;
 
 namespace Event.ControlPlane.API.IntegrationTests;
 
@@ -55,6 +56,129 @@ public sealed class ControlPlaneHalAuthorizationFilterTests
         await Assert.That(resource.Items[0].Links).DoesNotContainKey(ControlPlaneMutationRelations.Update);
     }
 
+    [Arguments(ControlPlaneMutationRelations.Update, "PUT")]
+    [Arguments("unregistered-mutation", "POST")]
+    [Arguments(ControlPlaneMutationRelations.Update, "POST")]
+    [Arguments(ControlPlaneMutationRelations.Update, "GET")]
+    [Test]
+    public async Task RawOrMethodMismatchedMutationLink_RejectsTheEntireResponse(
+        string relation,
+        string method)
+    {
+        var client = new RecordingDecisionClient(_ => CerbosDecisionOutcome.Allow);
+        var filter = new ControlPlaneHalAuthorizationFilter(new TestActor(), client);
+        var resource = new NestedResource(
+            [],
+            new Dictionary<string, ControlPlaneHalLink>
+            {
+                ["self"] = new("/api/customers/1", HttpMethods.Get),
+                [relation] = new("/api/customers/1", method)
+            });
+
+        object? result = await filter.AuthorizeResultAsync(
+            TypedResults.Ok(resource),
+            CancellationToken.None);
+
+        await Assert.That(result).IsAssignableTo<IStatusCodeHttpResult>();
+        await Assert.That(((IStatusCodeHttpResult)result!).StatusCode)
+            .IsEqualTo(StatusCodes.Status500InternalServerError);
+        await Assert.That(client.BatchCalls).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task CandidateRegisteredForAnotherRelation_RejectsTheEntireResponse()
+    {
+        var client = new RecordingDecisionClient(_ => CerbosDecisionOutcome.Allow);
+        var filter = new ControlPlaneHalAuthorizationFilter(new TestActor(), client);
+        NestedResource resource = BuildNestedResource();
+        ControlPlaneHalLink update = resource.Links[ControlPlaneMutationRelations.Update];
+        resource.Links.Remove(ControlPlaneMutationRelations.Update);
+        resource.Links[ControlPlaneMutationRelations.Archive] = update;
+
+        object? result = await filter.AuthorizeResultAsync(
+            TypedResults.Ok(resource),
+            CancellationToken.None);
+
+        await Assert.That(result).IsAssignableTo<IStatusCodeHttpResult>();
+        await Assert.That(((IStatusCodeHttpResult)result!).StatusCode)
+            .IsEqualTo(StatusCodes.Status500InternalServerError);
+        await Assert.That(client.BatchCalls).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task ForgedCandidateOutsideAuthorizationCatalog_RejectsTheEntireResponse()
+    {
+        var client = new RecordingDecisionClient(_ => CerbosDecisionOutcome.Allow);
+        var filter = new ControlPlaneHalAuthorizationFilter(new TestActor(), client);
+        ControlPlaneAuthorizationCatalogEntry registered = ControlPlaneAuthorizationCatalog.Entries.Single(
+            entry => entry.MutationRelation == ControlPlaneMutationRelations.Update
+                && entry.ResourceKind == "customer_account");
+        var resource = new NestedResource(
+            [],
+            new Dictionary<string, ControlPlaneHalLink>
+            {
+                [ControlPlaneMutationRelations.Update] = new(
+                    "/api/customers/1",
+                    HttpMethods.Put)
+                {
+                    AuthorizationCandidate = new CerbosHalAuthorizationCandidate(
+                        registered with { Operation = "forged-operation" },
+                        new CerbosResourceFacts(CustomerId, PartnerId, CustomerId, "active"))
+                }
+            });
+
+        object? result = await filter.AuthorizeResultAsync(
+            TypedResults.Ok(resource),
+            CancellationToken.None);
+
+        await Assert.That(result).IsAssignableTo<IStatusCodeHttpResult>();
+        await Assert.That(((IStatusCodeHttpResult)result!).StatusCode)
+            .IsEqualTo(StatusCodes.Status500InternalServerError);
+        await Assert.That(client.BatchCalls).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task UnregisteredGetNavigation_RemainsVisibleWithoutAuthorizationCall()
+    {
+        var client = new RecordingDecisionClient(_ => CerbosDecisionOutcome.Allow);
+        var filter = new ControlPlaneHalAuthorizationFilter(new TestActor(), client);
+        var resource = new NestedResource(
+            [],
+            new Dictionary<string, ControlPlaneHalLink>
+            {
+                ["self"] = new("/api/customers/1", HttpMethods.Get),
+                ["summary"] = new("/api/customers/1/summary", HttpMethods.Get)
+            });
+
+        object? result = await filter.AuthorizeResultAsync(
+            TypedResults.Ok(resource),
+            CancellationToken.None);
+
+        await Assert.That(result).IsTypeOf<Ok<NestedResource>>();
+        await Assert.That(resource.Links).ContainsKey("summary");
+        await Assert.That(client.BatchCalls).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task ReadOnlyMutationGraph_RejectsInsteadOfBypassingDeniedLinkRemoval()
+    {
+        var client = new RecordingDecisionClient(_ => CerbosDecisionOutcome.Allow);
+        var filter = new ControlPlaneHalAuthorizationFilter(new TestActor(), client);
+        NestedResource mutable = BuildNestedResource();
+        var resource = new ReadOnlyNestedResource(
+            new ReadOnlyDictionary<string, ControlPlaneHalLink>(
+                new Dictionary<string, ControlPlaneHalLink>(mutable.Links)));
+
+        object? result = await filter.AuthorizeResultAsync(
+            TypedResults.Ok(resource),
+            CancellationToken.None);
+
+        await Assert.That(result).IsAssignableTo<IStatusCodeHttpResult>();
+        await Assert.That(((IStatusCodeHttpResult)result!).StatusCode)
+            .IsEqualTo(StatusCodes.Status500InternalServerError);
+        await Assert.That(client.BatchCalls).IsEqualTo(0);
+    }
+
     private static NestedResource BuildNestedResource()
     {
         var rootLinks = new Dictionary<string, ControlPlaneHalLink>
@@ -95,6 +219,9 @@ public sealed class ControlPlaneHalAuthorizationFilterTests
         IDictionary<string, ControlPlaneHalLink> Links);
 
     private sealed record NestedItem(IDictionary<string, ControlPlaneHalLink> Links);
+
+    private sealed record ReadOnlyNestedResource(
+        IReadOnlyDictionary<string, ControlPlaneHalLink> Links);
 
     private sealed class RecordingDecisionClient(
         Func<CerbosBatchCheckItem, CerbosDecisionOutcome> decide) : ICerbosDecisionClient

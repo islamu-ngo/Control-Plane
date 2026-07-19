@@ -62,18 +62,138 @@ public sealed class ControlPlaneClientContractCharacterizationTests
     }
 
     [Test]
-    public async Task HalLookup_IsNullSafeAndUsesServerProvidedRelations()
+    public async Task HalLookup_RequiresExactRelationMethodRelativeTargetAndTemplateShape()
     {
-        var links = new Dictionary<string, ControlPlaneHalLink>(StringComparer.OrdinalIgnoreCase)
+        var customerId = Guid.Parse("01980b25-6400-7000-8000-000000000111");
+        string expectedHref = $"/api/customers/{customerId}/archive";
+        var links = new Dictionary<string, ControlPlaneHalLink>(StringComparer.Ordinal)
         {
-            ["SUSPEND"] = new("/api/tenants/1/suspend", "POST")
+            [ControlPlaneLinkRelations.Archive] = new(expectedHref, "POST")
         };
-        var tenant = new ControlPlaneTenantSummary(Guid.NewGuid(), "North", "north", "active", Links: links);
+        var customer = new ControlPlaneCustomer(
+            customerId,
+            Guid.CreateVersion7(),
+            "North",
+            null,
+            null,
+            ControlPlaneAccountStatus.Active,
+            7,
+            DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow,
+            links);
 
-        await Assert.That(ControlPlaneHal.HasLink(tenant, ControlPlaneLinkRelations.Suspend)).IsTrue();
-        await Assert.That(ControlPlaneHal.HasLink(tenant, ControlPlaneLinkRelations.Archive)).IsFalse();
-        await Assert.That(ControlPlaneHal.HasLink((IControlPlaneHalResource?)null, ControlPlaneLinkRelations.Suspend)).IsFalse();
-        await Assert.That(ControlPlaneHal.HasLink((IReadOnlyDictionary<string, ControlPlaneHalLink>?)null, ControlPlaneLinkRelations.Suspend)).IsFalse();
+        await Assert.That(ControlPlaneHal.HasLink(
+            customer,
+            ControlPlaneLinkRelations.Archive,
+            "POST",
+            expectedHref)).IsTrue();
+        await Assert.That(ControlPlaneHal.HasLink(
+            customer,
+            ControlPlaneLinkRelations.Archive,
+            "PUT",
+            expectedHref)).IsFalse();
+        await Assert.That(ControlPlaneHal.HasLink(
+            customer,
+            ControlPlaneLinkRelations.Archive,
+            "POST",
+            $"/api/customers/{Guid.CreateVersion7()}/archive")).IsFalse();
+        await Assert.That(ControlPlaneHal.HasLink(
+            (IControlPlaneHalResource?)null,
+            ControlPlaneLinkRelations.Archive,
+            "POST",
+            expectedHref)).IsFalse();
+        await Assert.That(ControlPlaneHal.HasLink(
+            (IReadOnlyDictionary<string, ControlPlaneHalLink>?)null,
+            ControlPlaneLinkRelations.Archive,
+            "POST",
+            expectedHref)).IsFalse();
+    }
+
+    [Arguments("https://control-plane.test/api/customers/1/archive")]
+    [Arguments("//control-plane.test/api/customers/1/archive")]
+    [Arguments("/api/customers/1/../2/archive")]
+    [Arguments("/api/customers/1/%2e%2e/2/archive")]
+    [Arguments("/api/customers/2/archive")]
+    [Arguments("/api/customers/1/archive#fragment")]
+    [Test]
+    public async Task HalLookup_HostileOrCrossResourceTargetNeverEnables(string href)
+    {
+        const string expected = "/api/customers/1/archive";
+        var links = new Dictionary<string, ControlPlaneHalLink>
+        {
+            [ControlPlaneLinkRelations.Archive] = new(href, "POST")
+        };
+
+        await Assert.That(ControlPlaneHal.HasLink(
+            links,
+            ControlPlaneLinkRelations.Archive,
+            "POST",
+            expected)).IsFalse();
+    }
+
+    [Test]
+    public async Task HalLookup_RejectsWrongCaseDuplicateAndTemplateMismatch()
+    {
+        const string template = "/api/infrastructure-connections/coolify/1/projects/{projectUuid}/environments";
+        var duplicate = new Dictionary<string, ControlPlaneHalLink>(StringComparer.Ordinal)
+        {
+            [ControlPlaneLinkRelations.ProjectEnvironments] = new(template, "GET", Templated: true),
+            ["PROJECT-ENVIRONMENTS"] = new(template, "GET", Templated: true)
+        };
+        var wrongCase = new Dictionary<string, ControlPlaneHalLink>(StringComparer.Ordinal)
+        {
+            ["PROJECT-ENVIRONMENTS"] = new(template, "GET", Templated: true)
+        };
+        var notTemplated = new Dictionary<string, ControlPlaneHalLink>(StringComparer.Ordinal)
+        {
+            [ControlPlaneLinkRelations.ProjectEnvironments] = new(template, "GET", Templated: false)
+        };
+
+        await Assert.That(ControlPlaneHal.HasLink(
+            duplicate,
+            ControlPlaneLinkRelations.ProjectEnvironments,
+            "GET",
+            template,
+            templated: true)).IsFalse();
+        await Assert.That(ControlPlaneHal.HasLink(
+            wrongCase,
+            ControlPlaneLinkRelations.ProjectEnvironments,
+            "GET",
+            template,
+            templated: true)).IsFalse();
+        await Assert.That(ControlPlaneHal.HasLink(
+            notTemplated,
+            ControlPlaneLinkRelations.ProjectEnvironments,
+            "GET",
+            template,
+            templated: true)).IsFalse();
+    }
+
+    [Test]
+    public async Task HalLookup_DeploymentRevisionRequiresTheExactResourceAndRevisionTarget()
+    {
+        var deploymentId = Guid.Parse("01980b25-6400-7000-8000-000000000431");
+        string revisionSeven = $"/api/event-deployments/{deploymentId}/revisions/7/approve";
+        var links = new Dictionary<string, ControlPlaneHalLink>
+        {
+            [ControlPlaneLinkRelations.Approve] = new(revisionSeven, "POST")
+        };
+
+        await Assert.That(ControlPlaneHal.HasLink(
+            links,
+            ControlPlaneLinkRelations.Approve,
+            "POST",
+            revisionSeven)).IsTrue();
+        await Assert.That(ControlPlaneHal.HasLink(
+            links,
+            ControlPlaneLinkRelations.Approve,
+            "POST",
+            $"/api/event-deployments/{deploymentId}/revisions/8/approve")).IsFalse();
+        await Assert.That(ControlPlaneHal.HasLink(
+            links,
+            ControlPlaneLinkRelations.Approve,
+            "POST",
+            $"/api/event-deployments/{Guid.CreateVersion7()}/revisions/7/approve")).IsFalse();
     }
 
     [Test]

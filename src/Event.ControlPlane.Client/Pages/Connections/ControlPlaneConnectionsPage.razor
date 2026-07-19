@@ -127,7 +127,7 @@
                             @if (HasAnyAction(connection))
                             {
                                 <div class="control-plane-connections__actions" aria-label="@($"Actions for {connection.Endpoint.Host}")">
-                                    @if (ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Validate))
+                                    @if (HasConnectionLink(connection, ControlPlaneLinkRelations.Validate))
                                     {
                                         <ControlPlaneActionButton Size="Size.Small"
                                                                   Variant="Variant.Outlined"
@@ -137,7 +137,7 @@
                                             Validate
                                         </ControlPlaneActionButton>
                                     }
-                                    @if (ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.RotateCredential))
+                                    @if (HasConnectionLink(connection, ControlPlaneLinkRelations.RotateCredential))
                                     {
                                         <ControlPlaneActionButton Size="Size.Small"
                                                                   Variant="Variant.Outlined"
@@ -147,7 +147,7 @@
                                             Rotate credential
                                         </ControlPlaneActionButton>
                                     }
-                                    @if (ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Disable))
+                                    @if (HasConnectionLink(connection, ControlPlaneLinkRelations.Disable))
                                     {
                                         <ControlPlaneActionButton Size="Size.Small"
                                                                   Variant="Variant.Outlined"
@@ -157,7 +157,7 @@
                                             Disable
                                         </ControlPlaneActionButton>
                                     }
-                                    @if (ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Revoke))
+                                    @if (HasConnectionLink(connection, ControlPlaneLinkRelations.Revoke))
                                     {
                                         <ControlPlaneActionButton Size="Size.Small"
                                                                   Color="Color.Error"
@@ -168,7 +168,7 @@
                                             Revoke
                                         </ControlPlaneActionButton>
                                     }
-                                    @if (ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Projects))
+                                    @if (HasConnectionLink(connection, ControlPlaneLinkRelations.Projects))
                                     {
                                         <ControlPlaneActionButton Size="Size.Small"
                                                                   Variant="Variant.Text"
@@ -178,7 +178,7 @@
                                             Projects
                                         </ControlPlaneActionButton>
                                     }
-                                    @if (ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Services))
+                                    @if (HasConnectionLink(connection, ControlPlaneLinkRelations.Services))
                                     {
                                         <ControlPlaneActionButton Size="Size.Small"
                                                                   Variant="Variant.Text"
@@ -188,7 +188,7 @@
                                             Services
                                         </ControlPlaneActionButton>
                                     }
-                                    @if (ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.RunningDeployments))
+                                    @if (HasConnectionLink(connection, ControlPlaneLinkRelations.RunningDeployments))
                                     {
                                         <ControlPlaneActionButton Size="Size.Small"
                                                                   Variant="Variant.Text"
@@ -198,7 +198,7 @@
                                             Running deployments
                                         </ControlPlaneActionButton>
                                     }
-                                    @if (ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Servers))
+                                    @if (HasConnectionLink(connection, ControlPlaneLinkRelations.Servers))
                                     {
                                         <ControlPlaneActionButton Size="Size.Small"
                                                                   Variant="Variant.Text"
@@ -301,7 +301,7 @@
                                             <li><strong>@DisplayValue(project.Name)</strong><span>@project.Uuid</span></li>
                                         }
                                     </ul>
-                                    @if (ControlPlaneHal.HasLink(_selectedConnection, ControlPlaneLinkRelations.ProjectEnvironments))
+                                    @if (HasConnectionLink(_selectedConnection, ControlPlaneLinkRelations.ProjectEnvironments))
                                     {
                                         <div class="control-plane-connections__environment-query">
                                             <MudSelect T="string"
@@ -419,8 +419,10 @@
 
     private ControlPlanePage<ControlPlaneCoolifyConnection> Connections => _connections!.Value!;
 
-    private bool CanCreate =>
-        ControlPlaneHal.HasLink(Connections, ControlPlaneLinkRelations.Create);
+    private static ControlPlaneHalTarget CreateTarget =>
+        ControlPlanePageHalTargets.ConnectionsCollection(ControlPlaneLinkRelations.Create)!;
+
+    private bool CanCreate => ControlPlaneHal.HasLink(Connections, CreateTarget);
 
     private bool CanSubmitCreate =>
         !_busy
@@ -457,25 +459,36 @@
             return;
         }
 
+        var wasBusy = _busy;
         _busy = true;
         try
         {
-            ControlPlaneResult<ControlPlaneCoolifyConnection> result;
-            try
+            var result = await ControlPlaneHal.DispatchAsync(
+                Connections,
+                CreateTarget,
+                wasBusy,
+                async () =>
+                {
+                    try
+                    {
+                        return await InfrastructureService.CreateAsync(
+                            new ControlPlaneCoolifyConnectionCreateRequest(
+                                endpoint,
+                                _teamReference!.Trim(),
+                                PermissionProfile(
+                                    _createSensitiveReadPermission,
+                                    _createWritePermission,
+                                    _createDeployPermission),
+                                _credential!));
+                    }
+                    finally
+                    {
+                        _credential = null;
+                    }
+                });
+            if (result is null)
             {
-                result = await InfrastructureService.CreateAsync(
-                    new ControlPlaneCoolifyConnectionCreateRequest(
-                        endpoint,
-                        _teamReference!.Trim(),
-                        PermissionProfile(
-                            _createSensitiveReadPermission,
-                            _createWritePermission,
-                            _createDeployPermission),
-                        _credential!));
-            }
-            finally
-            {
-                _credential = null;
+                return;
             }
 
             SetResultMessage(result, "Connection added.");
@@ -502,7 +515,7 @@
 
     private async Task RunLifecycleAsync(ControlPlaneCoolifyConnection connection, string relation)
     {
-        if (_busy || !ControlPlaneHal.HasLink(connection, relation))
+        if (_busy || !HasConnectionLink(connection, relation))
         {
             return;
         }
@@ -514,11 +527,12 @@
                     $"Disable the Coolify connection for {connection.Endpoint.Host}. Managed operations using it will become unavailable.",
                     $"DISABLE {connection.Endpoint.Host}",
                     "Disable connection")
-                || !ControlPlaneHal.HasLink(connection, relation)))
+                || !HasConnectionLink(connection, relation)))
         {
             return;
         }
 
+        var wasBusy = _busy;
         _busy = true;
         try
         {
@@ -531,7 +545,7 @@
                     || current.Value.Id != connection.Id
                     || !Equals(current.Value.Endpoint, connection.Endpoint)
                     || current.Value.Status != connection.Status
-                    || !ControlPlaneHal.HasLink(current.Value, relation))
+                    || !HasConnectionLink(current.Value, relation))
                 {
                     SetMessage(
                         "The connection changed after confirmation. Review its current state before trying again.",
@@ -543,15 +557,23 @@
                 currentConnection = current.Value;
             }
 
-            ControlPlaneResult<ControlPlaneCoolifyConnection> result = relation switch
+            var result = await DispatchConnectionAsync(
+                currentConnection,
+                relation,
+                wasBusy,
+                () => relation switch
+                {
+                    ControlPlaneLinkRelations.Validate => InfrastructureService.ValidateAsync(currentConnection.Id),
+                    ControlPlaneLinkRelations.Disable => InfrastructureService.DisableAsync(currentConnection.Id),
+                    ControlPlaneLinkRelations.Revoke => InfrastructureService.RevokeAsync(currentConnection.Id),
+                    _ => Task.FromResult(ControlPlaneResult.Failure<ControlPlaneCoolifyConnection>(
+                        ControlPlaneResultKind.ValidationFailed,
+                        new ControlPlaneProblem("unsupported_action", "Connection action is not supported.")))
+                });
+            if (result is null)
             {
-                ControlPlaneLinkRelations.Validate => await InfrastructureService.ValidateAsync(currentConnection.Id),
-                ControlPlaneLinkRelations.Disable => await InfrastructureService.DisableAsync(currentConnection.Id),
-                ControlPlaneLinkRelations.Revoke => await InfrastructureService.RevokeAsync(currentConnection.Id),
-                _ => ControlPlaneResult.Failure<ControlPlaneCoolifyConnection>(
-                    ControlPlaneResultKind.ValidationFailed,
-                    new ControlPlaneProblem("unsupported_action", "Connection action is not supported."))
-            };
+                return;
+            }
 
             SetResultMessage(result, relation switch
             {
@@ -577,7 +599,7 @@
 
     private async Task RevokeAsync(ControlPlaneCoolifyConnection connection)
     {
-        if (_busy || !ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Revoke))
+        if (_busy || !HasConnectionLink(connection, ControlPlaneLinkRelations.Revoke))
         {
             return;
         }
@@ -588,7 +610,7 @@
                 $"Permanently revoke the Coolify connection for {connection.Endpoint.Host}. Stored credentials will no longer be usable.",
                 $"REVOKE {connection.Endpoint.Host}",
                 "Revoke connection")
-            && ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Revoke))
+            && HasConnectionLink(connection, ControlPlaneLinkRelations.Revoke))
         {
             await RunLifecycleAsync(connection, ControlPlaneLinkRelations.Revoke);
         }
@@ -596,7 +618,7 @@
 
     private void BeginRotation(ControlPlaneCoolifyConnection connection)
     {
-        if (!ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.RotateCredential))
+        if (!HasConnectionLink(connection, ControlPlaneLinkRelations.RotateCredential))
         {
             return;
         }
@@ -623,7 +645,7 @@
     private bool CanSubmitRotation(ControlPlaneCoolifyConnection connection) =>
         !_busy
         && _rotationConnectionId == connection.Id
-        && ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.RotateCredential)
+        && HasConnectionLink(connection, ControlPlaneLinkRelations.RotateCredential)
         && !string.IsNullOrWhiteSpace(_rotationCredential);
 
     private async Task RotateCredentialAsync(ControlPlaneCoolifyConnection connection)
@@ -633,24 +655,35 @@
             return;
         }
 
+        var wasBusy = _busy;
         _busy = true;
         try
         {
-            ControlPlaneResult<ControlPlaneCoolifyConnection> result;
-            try
+            var result = await DispatchConnectionAsync(
+                connection,
+                ControlPlaneLinkRelations.RotateCredential,
+                wasBusy,
+                async () =>
+                {
+                    try
+                    {
+                        return await InfrastructureService.RotateCredentialAsync(
+                            connection.Id,
+                            new ControlPlaneCoolifyCredentialRotationRequest(
+                                PermissionProfile(
+                                    _rotationSensitiveReadPermission,
+                                    _rotationWritePermission,
+                                    _rotationDeployPermission),
+                                _rotationCredential!));
+                    }
+                    finally
+                    {
+                        _rotationCredential = null;
+                    }
+                });
+            if (result is null)
             {
-                result = await InfrastructureService.RotateCredentialAsync(
-                    connection.Id,
-                    new ControlPlaneCoolifyCredentialRotationRequest(
-                        PermissionProfile(
-                            _rotationSensitiveReadPermission,
-                            _rotationWritePermission,
-                            _rotationDeployPermission),
-                        _rotationCredential!));
-            }
-            finally
-            {
-                _rotationCredential = null;
+                return;
             }
 
             SetResultMessage(result, "Credential rotated.");
@@ -711,7 +744,7 @@
     {
         if (_selectedConnection is null
             || _busy
-            || !ControlPlaneHal.HasLink(_selectedConnection, ControlPlaneLinkRelations.ProjectEnvironments)
+            || !HasConnectionLink(_selectedConnection, ControlPlaneLinkRelations.ProjectEnvironments)
             || string.IsNullOrWhiteSpace(_selectedProjectUuid))
         {
             return;
@@ -730,7 +763,7 @@
         Func<Task<ControlPlaneResult<IReadOnlyList<T>>>> request,
         Action<ControlPlaneResult<IReadOnlyList<T>>> assign)
     {
-        if (_busy || !ControlPlaneHal.HasLink(connection, relation))
+        if (_busy || !HasConnectionLink(connection, relation))
         {
             return;
         }
@@ -738,11 +771,17 @@
         SelectConnection(connection);
         var inventoryLabel = InventoryLabel(relation);
         SetInventoryStatus($"Loading {inventoryLabel}.", failed: false);
+        var wasBusy = _busy;
         _busy = true;
         StateHasChanged();
         try
         {
-            var result = await request();
+            var result = await DispatchConnectionAsync(connection, relation, wasBusy, request);
+            if (result is null)
+            {
+                return;
+            }
+
             assign(result);
             SetInventoryStatus(
                 result.IsSuccess && result.Value is not null
@@ -833,15 +872,32 @@
         return valid;
     }
 
+    private static bool HasConnectionLink(ControlPlaneCoolifyConnection connection, string relation)
+    {
+        return ControlPlanePageHalTargets.Connection(connection.Id, relation) is { } target
+            && ControlPlaneHal.HasLink(connection, target);
+    }
+
+    private static Task<ControlPlaneResult<T>?> DispatchConnectionAsync<T>(
+        ControlPlaneCoolifyConnection connection,
+        string relation,
+        bool busy,
+        Func<Task<ControlPlaneResult<T>>> dispatch)
+    {
+        return ControlPlanePageHalTargets.Connection(connection.Id, relation) is { } target
+            ? ControlPlaneHal.DispatchAsync(connection, target, busy, dispatch)
+            : Task.FromResult<ControlPlaneResult<T>?>(null);
+    }
+
     private static bool HasAnyAction(ControlPlaneCoolifyConnection connection) =>
-        ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Validate)
-        || ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.RotateCredential)
-        || ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Disable)
-        || ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Revoke)
-        || ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Projects)
-        || ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Services)
-        || ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.RunningDeployments)
-        || ControlPlaneHal.HasLink(connection, ControlPlaneLinkRelations.Servers);
+        HasConnectionLink(connection, ControlPlaneLinkRelations.Validate)
+        || HasConnectionLink(connection, ControlPlaneLinkRelations.RotateCredential)
+        || HasConnectionLink(connection, ControlPlaneLinkRelations.Disable)
+        || HasConnectionLink(connection, ControlPlaneLinkRelations.Revoke)
+        || HasConnectionLink(connection, ControlPlaneLinkRelations.Projects)
+        || HasConnectionLink(connection, ControlPlaneLinkRelations.Services)
+        || HasConnectionLink(connection, ControlPlaneLinkRelations.RunningDeployments)
+        || HasConnectionLink(connection, ControlPlaneLinkRelations.Servers);
 
     private void SetResultMessage<T>(ControlPlaneResult<T> result, string successMessage) =>
         SetMessage(result.IsSuccess ? successMessage : ProblemMessage(result), !result.IsSuccess);

@@ -8,8 +8,11 @@ namespace Event.ControlPlane.Blazor.Api;
 
 public partial class ControlPlaneApiClient
 {
-    static partial void UpdateJsonSerializerSettings(JsonSerializerOptions settings) =>
+    static partial void UpdateJsonSerializerSettings(JsonSerializerOptions settings)
+    {
+        settings.AllowDuplicateProperties = false;
         settings.Converters.Add(new JsonStringEnumConverter(
             JsonNamingPolicy.CamelCase,
             allowIntegerValues: false));
+    }
 }

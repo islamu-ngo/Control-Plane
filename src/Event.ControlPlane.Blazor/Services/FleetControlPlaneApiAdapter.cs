@@ -1478,12 +1478,12 @@ public sealed class FleetControlPlaneApiAdapter(
             return ControlPlaneHal.EmptyLinks;
         }
 
-        var mapped = new Dictionary<string, ControlPlaneHalLink>(StringComparer.OrdinalIgnoreCase);
+        var mapped = new Dictionary<string, ControlPlaneHalLink>(StringComparer.Ordinal);
         foreach (var (relation, link) in links)
         {
             if (string.IsNullOrWhiteSpace(relation) || string.IsNullOrWhiteSpace(link?.Href))
             {
-                continue;
+                return ControlPlaneHal.EmptyLinks;
             }
 
             mapped[relation] = new ControlPlaneHalLink(
