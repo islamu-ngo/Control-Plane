@@ -89,7 +89,7 @@ The completed Phase S Task 20 acceptance gate recorded:
 - unchanged EF model/migration hashes and protected provider artifacts;
 - public Event read-only boundary evidence.
 
-`EventReferenceAlignmentTests` and `FinalMandatoryHandoffTests` keep the resumed and completed states synchronized.
+Architecture gates assert current source, dependency, and runtime-topology capabilities. Completed plan prose remains historical context, not executable authority.
 
 ## Risks
 
