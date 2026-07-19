@@ -9,7 +9,7 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.AddControlPlaneServiceDefaults();
+builder.AddControlPlaneServiceDefaults(includeOidcReadiness: false);
 builder.Services.AddControlPlanePersistence(builder.Configuration);
 builder.Services.AddControlPlaneSvixPublisher(builder.Configuration);
 builder.Services.AddSingleton<MigrationState>();

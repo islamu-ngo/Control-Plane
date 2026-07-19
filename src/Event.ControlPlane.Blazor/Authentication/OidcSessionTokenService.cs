@@ -56,6 +56,30 @@ public sealed class OidcSessionTokenService
             return null;
         }
 
+        return await GetStoredAccessTokenAsync(
+            sessionKey,
+            expectedSubject: null,
+            correlationId,
+            cancellationToken);
+    }
+
+    internal Task<string?> GetAccessTokenAsync(
+        CircuitSessionReference session,
+        CancellationToken cancellationToken) =>
+        session.IsValid
+            ? GetStoredAccessTokenAsync(
+                session.SessionKey,
+                session.Subject,
+                session.CircuitId,
+                cancellationToken)
+            : Task.FromResult<string?>(null);
+
+    private async Task<string?> GetStoredAccessTokenAsync(
+        string sessionKey,
+        string? expectedSubject,
+        string correlationId,
+        CancellationToken cancellationToken)
+    {
         try
         {
             await using var lease = await _ticketStore.TryAcquireLeaseAsync(
@@ -69,12 +93,17 @@ public sealed class OidcSessionTokenService
             }
 
             var current = await _ticketStore.RetrieveForUpdateAsync(sessionKey, lease, cancellationToken);
-            if (current is null)
+            if (current is null
+                || expectedSubject is not null
+                && !string.Equals(
+                    current.Principal.FindFirst("sub")?.Value,
+                    expectedSubject,
+                    StringComparison.Ordinal))
             {
                 return null;
             }
 
-            if (TryGetUsableAccessToken(current.Properties, RefreshSkew, out accessToken))
+            if (TryGetUsableAccessToken(current.Properties, RefreshSkew, out var accessToken))
             {
                 return accessToken;
             }

@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Globalization;
 using System.Security.Claims;
+using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
@@ -31,12 +32,15 @@ internal sealed class ProtectedTicketStore : ITicketStore
     private readonly DirectoryInfo _directory;
     private readonly ILogger<ProtectedTicketStore> _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly Action<string> _deleteTicket;
+    private readonly ConcurrentDictionary<string, byte> _locallyRevoked = new(StringComparer.Ordinal);
 
     public ProtectedTicketStore(
         IDataProtectionProvider provider,
         DirectoryInfo directory,
         ILogger<ProtectedTicketStore> logger,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        Action<string>? deleteTicket = null)
     {
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentNullException.ThrowIfNull(directory);
@@ -46,6 +50,7 @@ internal sealed class ProtectedTicketStore : ITicketStore
         _directory = Directory.CreateDirectory(directory.FullName);
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _deleteTicket = deleteTicket ?? File.Delete;
         SetDirectoryMode(_directory.FullName);
     }
 
@@ -137,6 +142,11 @@ internal sealed class ProtectedTicketStore : ITicketStore
         CancellationToken cancellationToken)
     {
         EnsureLeaseMatches(key, lease);
+        if (_locallyRevoked.ContainsKey(key) || File.Exists(RevocationPathFor(key)))
+        {
+            return null;
+        }
+
         var path = PathFor(key);
         byte[]? protectedPayload = null;
         byte[]? serializedTicket = null;
@@ -537,7 +547,9 @@ internal sealed class ProtectedTicketStore : ITicketStore
 
     private string LockPathFor(string key) => $"{PathFor(key)}.refresh.lock";
 
-    private static bool IsValidSessionKey(string? value, out string key)
+    private string RevocationPathFor(string key) => $"{PathFor(key)}.revoked";
+
+    internal static bool IsValidSessionKey(string? value, out string key)
     {
         key = value ?? string.Empty;
         return value is not null
@@ -607,7 +619,24 @@ internal sealed class ProtectedTicketStore : ITicketStore
             throw new InvalidOperationException("The authentication session lock was released.");
         }
 
-        TryDelete(PathFor(key));
+        _locallyRevoked[key] = 0;
+        var revocationPath = RevocationPathFor(key);
+        try
+        {
+            File.WriteAllBytes(revocationPath, []);
+            SetFileMode(revocationPath);
+            _deleteTicket(PathFor(key));
+            TryDelete(revocationPath);
+            _locallyRevoked.TryRemove(key, out _);
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(
+                "Authentication session physical deletion failed with {FailureType}; the session remains revoked.",
+                exception.GetType().Name);
+            throw;
+        }
     }
 
     private static async ValueTask DisposeStreamAsync(FileStream? stream)

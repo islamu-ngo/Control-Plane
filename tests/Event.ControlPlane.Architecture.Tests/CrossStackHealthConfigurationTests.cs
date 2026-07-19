@@ -6,6 +6,28 @@ namespace Event.ControlPlane.Architecture.Tests;
 public sealed class CrossStackHealthConfigurationTests
 {
     [Test]
+    public async Task ProcessHealth_IsRegisteredOnlyForDependenciesOwnedByEachHost()
+    {
+        string root = FindRepositoryRoot();
+        string migrationProgram = await File.ReadAllTextAsync(Path.Combine(
+            root,
+            "src",
+            "Event.ControlPlane.MigrationService",
+            "Program.cs"));
+        string blazorProgram = await File.ReadAllTextAsync(Path.Combine(
+            root,
+            "src",
+            "Event.ControlPlane.Blazor",
+            "Program.cs"));
+
+        await Assert.That(migrationProgram)
+            .Contains("AddControlPlaneServiceDefaults(includeOidcReadiness: false)");
+        await Assert.That(blazorProgram).Contains("AddCheck<ControlPlaneApiHealthCheck>");
+        await Assert.That(blazorProgram).Contains("AddCheck<ProtectedTicketStoreHealthCheck>");
+        await Assert.That(blazorProgram).Contains("AddCheck<HostStoppingHealthCheck>");
+    }
+
+    [Test]
     public async Task MandatoryHealth_IsFailClosedDegradedAndPrivatelyObservable()
     {
         string root = FindRepositoryRoot();
@@ -41,6 +63,12 @@ public sealed class CrossStackHealthConfigurationTests
             "Event.ControlPlane.API",
             "ManagedInstances",
             "RegistrationChallengeCleanupWorker.cs"));
+        string credentialCleanupWorker = await File.ReadAllTextAsync(Path.Combine(
+            root,
+            "src",
+            "Event.ControlPlane.API",
+            "Security",
+            "CredentialFileIntentWorker.cs"));
         string defaults = await File.ReadAllTextAsync(Path.Combine(
             root,
             "src",
@@ -59,6 +87,9 @@ public sealed class CrossStackHealthConfigurationTests
         await Assert.That(health).Contains("entry.Status == HealthStatus.Healthy");
         await Assert.That(svixHealth).Contains("durable events remain queued");
         await Assert.That(webhookWorker).Contains("readinessGate.CanClaimAsync");
+        await Assert.That(credentialCleanupWorker).Contains("readinessGate.CanClaimAsync");
+        await Assert.That(health).Contains("CredentialFileCleanup");
+        await Assert.That(telemetry).Contains("credential_file_intents");
         await Assert.That(defaults).Contains("LocalPort == ManagementPort");
         await Assert.That(defaults).Contains("Results.NotFound()");
         await Assert.That(telemetry).DoesNotContain("partner.id");
@@ -67,6 +98,7 @@ public sealed class CrossStackHealthConfigurationTests
         await Assert.That(telemetry).DoesNotContain("operation.id");
         await Assert.That(operationWorker).DoesNotContain("LogError(exception");
         await Assert.That(cleanupWorker).DoesNotContain("LogError(exception");
+        await Assert.That(credentialCleanupWorker).DoesNotContain("LogError(exception");
     }
 
     private static string FindRepositoryRoot()

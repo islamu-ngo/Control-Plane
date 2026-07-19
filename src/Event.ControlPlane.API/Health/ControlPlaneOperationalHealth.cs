@@ -6,6 +6,7 @@ using System.Collections.Frozen;
 using Event.ControlPlane.API.ManagedInstances;
 using Event.ControlPlane.API.Onboarding;
 using Event.ControlPlane.API.Operations;
+using Event.ControlPlane.API.Security;
 using Event.ControlPlane.API.Webhooks;
 using Event.ControlPlane.Application.Observability;
 using Event.ControlPlane.Application.Security;
@@ -14,6 +15,7 @@ using Event.ControlPlane.Domain.Infrastructure;
 using Event.ControlPlane.Domain.Onboarding;
 using Event.ControlPlane.Domain.Operations;
 using Event.ControlPlane.Domain.Registration;
+using Event.ControlPlane.Domain.Security;
 using Event.ControlPlane.Domain.Webhooks;
 using Event.ControlPlane.Persistence;
 using Microsoft.AspNetCore.DataProtection;
@@ -35,6 +37,7 @@ internal sealed class ControlPlaneWorkerState
     public const string Operations = "operations";
     public const string RegistrationCleanup = "registration-cleanup";
     public const string WebhookPublications = "webhook-publication";
+    public const string CredentialFileCleanup = "credential-file-cleanup";
 
     private readonly ConcurrentDictionary<string, WorkerHeartbeat> _heartbeats =
         new(StringComparer.Ordinal);
@@ -177,7 +180,7 @@ internal sealed class CoolifyConnectionHealthCheck(
             foreach (var connection in connections)
             {
                 var available = await credentialStore.UseAsync(
-                    new ConnectorCredentialReference(connection.CredentialReference),
+                    new ConnectorCredentialReference(connection.RequireCredentialReference()),
                     (_, _) => Task.FromResult(true),
                     cancellationToken);
                 if (!available)
@@ -234,7 +237,8 @@ internal sealed class ControlPlaneWorkerHealthCheck(
     IDbContextFactory<ControlPlaneDbContext> dbContextFactory,
     IOptions<OperationRunnerOptions> operationOptions,
     IOptions<OutboundWebhookPublicationWorkerOptions> webhookOptions,
-    IOptions<RegistrationChallengeCleanupWorkerOptions> cleanupOptions) : IHealthCheck
+    IOptions<RegistrationChallengeCleanupWorkerOptions> cleanupOptions,
+    IOptions<CredentialFileIntentWorkerOptions> credentialCleanupOptions) : IHealthCheck
 {
     private const int BacklogProbeLimit = 100;
 
@@ -245,7 +249,11 @@ internal sealed class ControlPlaneWorkerHealthCheck(
         var now = DateTimeOffset.UtcNow;
         if (!IsCurrent(ControlPlaneWorkerState.Operations, operationOptions.Value.Enabled, now)
             || !IsCurrent(ControlPlaneWorkerState.WebhookPublications, webhookOptions.Value.Enabled, now)
-            || !IsCurrent(ControlPlaneWorkerState.RegistrationCleanup, cleanupOptions.Value.Enabled, now))
+            || !IsCurrent(ControlPlaneWorkerState.RegistrationCleanup, cleanupOptions.Value.Enabled, now)
+            || !IsCurrent(
+                ControlPlaneWorkerState.CredentialFileCleanup,
+                credentialCleanupOptions.Value.Enabled,
+                now))
         {
             return HealthCheckResult.Unhealthy("A durable worker heartbeat is unavailable.");
         }
@@ -286,14 +294,26 @@ internal sealed class ControlPlaneWorkerHealthCheck(
                             || challenge.Status == RegistrationChallengeStatus.AttemptsExhausted))
                 .Take(BacklogProbeLimit)
                 .CountAsync(cancellationToken);
+            var credentialCleanups = await dbContext.CredentialFileIntents
+                .AsNoTracking()
+                .Where(intent => intent.DueAt <= now
+                    && (intent.Status == CredentialFileIntentStatus.Pending
+                        || intent.Status == CredentialFileIntentStatus.Claimed
+                            && intent.ClaimExpiresAt <= now))
+                .Take(BacklogProbeLimit)
+                .CountAsync(cancellationToken);
             ControlPlaneTelemetry.RecordBacklog(ControlPlaneWorkerState.Operations, operations);
             ControlPlaneTelemetry.RecordBacklog(
                 ControlPlaneWorkerState.WebhookPublications,
                 publications);
             ControlPlaneTelemetry.RecordBacklog(ControlPlaneWorkerState.RegistrationCleanup, cleanups);
+            ControlPlaneTelemetry.RecordBacklog(
+                ControlPlaneWorkerState.CredentialFileCleanup,
+                credentialCleanups);
             return operations >= BacklogProbeLimit
                 || publications >= BacklogProbeLimit
                 || cleanups >= BacklogProbeLimit
+                || credentialCleanups >= BacklogProbeLimit
                     ? HealthCheckResult.Degraded("A durable worker backlog reached the readiness probe bound.")
                     : HealthCheckResult.Healthy();
         }

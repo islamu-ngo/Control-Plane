@@ -22,7 +22,9 @@ public static class ControlPlaneServiceDefaultsExtensions
     public const string MeterName = "Event.ControlPlane";
     public const int ManagementPort = 9090;
 
-    public static WebApplicationBuilder AddControlPlaneServiceDefaults(this WebApplicationBuilder builder)
+    public static WebApplicationBuilder AddControlPlaneServiceDefaults(
+        this WebApplicationBuilder builder,
+        bool includeOidcReadiness = true)
     {
         builder.Services.AddOpenTelemetry()
             .ConfigureResource(resource => resource.AddService(builder.Environment.ApplicationName))
@@ -43,14 +45,18 @@ public static class ControlPlaneServiceDefaultsExtensions
             builder.Services.AddOpenTelemetry().UseOtlpExporter();
         }
 
-        builder.Services.AddHttpClient(OidcDiscoveryHealthCheck.HttpClientName, client =>
-            client.Timeout = OidcDiscoveryHealthCheck.Timeout);
-        builder.Services.AddHealthChecks()
-            .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"])
-            .AddCheck<OidcDiscoveryHealthCheck>(
+        IHealthChecksBuilder healthChecks = builder.Services.AddHealthChecks()
+            .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"]);
+        if (includeOidcReadiness)
+        {
+            builder.Services.AddHttpClient(OidcDiscoveryHealthCheck.HttpClientName, client =>
+                client.Timeout = OidcDiscoveryHealthCheck.Timeout);
+            healthChecks.AddCheck<OidcDiscoveryHealthCheck>(
                 "oidc-discovery",
                 failureStatus: HealthStatus.Unhealthy,
                 tags: ["ready"]);
+        }
+
         return builder;
     }
 

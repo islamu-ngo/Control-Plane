@@ -9,9 +9,10 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 
 namespace Event.ControlPlane.Blazor.Services;
 
-public sealed class UserAccessTokenHandler(
+internal sealed class UserAccessTokenHandler(
     IHttpContextAccessor httpContextAccessor,
-    OidcSessionTokenService? sessionTokens = null) : DelegatingHandler
+    OidcSessionTokenService? sessionTokens = null,
+    CircuitSessionAccessor? circuitSessions = null) : DelegatingHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
@@ -37,6 +38,17 @@ public sealed class UserAccessTokenHandler(
                 {
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                 }
+            }
+        }
+        else if (sessionTokens is not null
+                 && circuitSessions?.Current is { } circuitSession)
+        {
+            var token = await sessionTokens.GetAccessTokenAsync(
+                circuitSession,
+                cancellationToken);
+            if (!string.IsNullOrWhiteSpace(token))
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             }
         }
 

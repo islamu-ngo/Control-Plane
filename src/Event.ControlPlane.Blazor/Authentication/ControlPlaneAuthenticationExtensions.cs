@@ -1,6 +1,7 @@
 // ABOUTME: Registers the private confidential OIDC cookie flow and instance-administrator policy.
 // ABOUTME: Requires canonical confidential OIDC configuration before any environment can start.
 
+using Event.ControlPlane.Blazor.Health;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
@@ -8,6 +9,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
@@ -42,6 +44,11 @@ public static class ControlPlaneAuthenticationExtensions
         services.AddDataProtection()
             .SetApplicationName(ControlPlaneAuthenticationDefaults.DataProtectionApplicationName)
             .PersistKeysToFileSystem(keyDirectory);
+        services.AddHealthChecks().AddCheck(
+            "data-protection-key-storage",
+            new DataProtectionKeyDirectoryHealthCheck(keyDirectory),
+            failureStatus: HealthStatus.Unhealthy,
+            tags: ["ready"]);
         services.AddSingleton(serviceProvider => new ProtectedTicketStore(
             serviceProvider.GetRequiredService<IDataProtectionProvider>(),
             sessionDirectory,

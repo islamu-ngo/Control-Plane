@@ -16,7 +16,8 @@ namespace Event.ControlPlane.Blazor.IntegrationTests;
 internal sealed class ControlPlaneApplicationFactory(
     string environment = "Development",
     IReadOnlyDictionary<string, string?>? overrides = null,
-    bool authenticated = false)
+    bool authenticated = false,
+    Action<IServiceCollection>? configureServices = null)
     : WebApplicationFactory<Program>
 {
     private static readonly string BffStateRoot = Path.Combine(
@@ -33,7 +34,10 @@ internal sealed class ControlPlaneApplicationFactory(
             ["BlazorOidc:ClientSecret"] = "test-only-client-secret",
             ["ControlPlaneApi:BaseUrl"] = "https://api.test/",
             ["BffSession:KeyDirectory"] = BffKeyDirectory,
-            ["BffSession:SessionDirectory"] = BffSessionDirectory
+            ["BffSession:SessionDirectory"] = BffSessionDirectory,
+            ["AllowedHosts"] = "localhost",
+            ["ForwardedHeaders:AllowedHosts:0"] = "localhost",
+            ["ForwardedHeaders:KnownNetworks:0"] = "127.0.0.1/32"
         };
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -51,17 +55,24 @@ internal sealed class ControlPlaneApplicationFactory(
             builder.UseSetting(pair.Key, pair.Value);
         }
 
-        if (authenticated)
+        if (authenticated || configureServices is not null)
         {
             builder.ConfigureTestServices(services =>
-                services.AddAuthentication(options =>
+            {
+                if (authenticated)
+                {
+                    services.AddAuthentication(options =>
                     {
                         options.DefaultAuthenticateScheme = TestAuthenticationHandler.SchemeName;
                         options.DefaultChallengeScheme = TestAuthenticationHandler.SchemeName;
                     })
                     .AddScheme<AuthenticationSchemeOptions, TestAuthenticationHandler>(
                         TestAuthenticationHandler.SchemeName,
-                        _ => { }));
+                        _ => { });
+                }
+
+                configureServices?.Invoke(services);
+            });
         }
     }
 

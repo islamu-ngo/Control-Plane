@@ -6,6 +6,7 @@ using Event.ControlPlane.Blazor.Api;
 using Event.ControlPlane.Blazor.Components;
 using Event.ControlPlane.Blazor.Endpoints;
 using Event.ControlPlane.Blazor.Extensions;
+using Event.ControlPlane.Blazor.Health;
 using Event.ControlPlane.Blazor.Security;
 using Event.ControlPlane.Blazor.Services;
 using Event.ControlPlane.Client;
@@ -13,11 +14,16 @@ using Event.ControlPlane.Client.Extensions;
 using Event.ControlPlane.Client.Services;
 using Event.ControlPlane.ServiceDefaults;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using MudBlazor.Services;
 using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
+ControlPlaneProductionConfiguration.ValidateProxyBoundary(
+    builder.Configuration,
+    builder.Environment);
 
 builder.Host.UseSerilog((context, services, configuration) =>
     configuration
@@ -45,6 +51,8 @@ builder.Services.AddAntiforgery(options =>
 builder.Services.AddControlPlaneAuthentication(
     builder.Configuration,
     builder.Environment);
+builder.Services.AddSingleton<CircuitSessionAccessor>();
+builder.Services.AddScoped<CircuitHandler, ControlPlaneCircuitHandler>();
 
 builder.Services.AddMudServices(config =>
 {
@@ -60,6 +68,29 @@ builder.Services.AddMudServices(config =>
 builder.Services.AddEventControlPlaneClient();
 
 var apiBaseUri = builder.Configuration.GetControlPlaneApiBaseUri();
+builder.Services.AddHttpClient<ControlPlaneApiHealthCheck>(client =>
+{
+    client.BaseAddress = new Uri(apiBaseUri, "/");
+    client.Timeout = ControlPlaneApiHealthCheck.Timeout;
+})
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        UseCookies = false,
+        AllowAutoRedirect = false
+    });
+builder.Services.AddHealthChecks()
+    .AddCheck<ControlPlaneApiHealthCheck>(
+        "control-plane-api",
+        failureStatus: HealthStatus.Unhealthy,
+        tags: ["ready"])
+    .AddCheck<ProtectedTicketStoreHealthCheck>(
+        "protected-ticket-storage",
+        failureStatus: HealthStatus.Unhealthy,
+        tags: ["ready"])
+    .AddCheck<HostStoppingHealthCheck>(
+        "host-stopping",
+        failureStatus: HealthStatus.Unhealthy,
+        tags: ["ready"]);
 builder.Services.AddHttpClient(AdminAuthorityClaimsEnricher.HttpClientName, client =>
 {
     client.BaseAddress = apiBaseUri;
@@ -74,7 +105,7 @@ builder.Services.AddTransient<UserAccessTokenHandler>();
 builder.Services.AddHttpClient<BootstrapBffService>(client =>
 {
     client.BaseAddress = apiBaseUri;
-    client.Timeout = TimeSpan.FromSeconds(30);
+    client.Timeout = TimeSpan.FromSeconds(65);
 })
     .AddHttpMessageHandler<UserAccessTokenHandler>()
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
@@ -85,7 +116,7 @@ builder.Services.AddHttpClient<BootstrapBffService>(client =>
 builder.Services.AddHttpClient<IControlPlaneApiClient, ControlPlaneApiClient>(client =>
 {
     client.BaseAddress = apiBaseUri;
-    client.Timeout = TimeSpan.FromSeconds(30);
+    client.Timeout = TimeSpan.FromSeconds(65);
 })
     .AddHttpMessageHandler<UserAccessTokenHandler>()
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
