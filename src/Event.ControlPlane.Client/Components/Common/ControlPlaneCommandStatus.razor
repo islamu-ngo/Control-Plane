@@ -1,0 +1,56 @@
+@* ABOUTME: Separates command announcements from terminal-result focus for control-plane pages. *@
+@* ABOUTME: Provides one shared loading, success, and error accessibility contract. *@
+
+<div class="control-plane-command-status">
+    <p class="control-plane-command-status__live cp-sr-only"
+       role="status"
+       aria-live="polite"
+       aria-atomic="true">@(Loading ? LoadingMessage : null)</p>
+
+    @if (HasResult)
+    {
+        <section class="@ResultClass"
+                 aria-labelledby="@_headingId"
+                 tabindex="-1"
+                 @ref="_result">
+            <h2 id="@_headingId">@(Failed ? "Command failed" : "Command completed")</h2>
+            <p dir="auto">@Message</p>
+        </section>
+    }
+</div>
+
+@code {
+    private readonly string _headingId = $"control-plane-command-status-{Guid.NewGuid():N}";
+    private ElementReference _result;
+    private string? _terminalState;
+    private bool _focusPending;
+
+    [Parameter] public bool Loading { get; set; }
+    [Parameter] public bool Failed { get; set; }
+    [Parameter] public string? Message { get; set; }
+    [Parameter] public string LoadingMessage { get; set; } = "Command in progress.";
+
+    private bool HasResult => !Loading && !string.IsNullOrWhiteSpace(Message);
+
+    private string ResultClass => Failed
+        ? "control-plane-command-status__result control-plane-command-status__result--error"
+        : "control-plane-command-status__result control-plane-command-status__result--success";
+
+    protected override void OnParametersSet()
+    {
+        var terminalState = HasResult ? $"{Failed}:{Message}" : null;
+        _focusPending = terminalState is not null && terminalState != _terminalState;
+        _terminalState = terminalState;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focusPending)
+        {
+            return;
+        }
+
+        _focusPending = false;
+        await _result.FocusAsync();
+    }
+}

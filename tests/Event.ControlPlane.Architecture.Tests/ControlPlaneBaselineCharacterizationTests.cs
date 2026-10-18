@@ -98,6 +98,7 @@ public sealed class ControlPlaneBaselineCharacterizationTests
             ["src/Event.ControlPlane.Application/Specifications/QuerySpecifications.cs"] = "query specification interface, ordering value, and immutable implementation",
             ["src/Event.ControlPlane.Application/Webhooks/ControlPlaneWebhookEventCatalog.cs"] = "closed webhook catalog with its exact definition, envelope, and data contracts",
             ["src/Event.ControlPlane.Application/Webhooks/ControlPlaneWebhookPublicationEnqueuer.cs"] = "publication enqueuer and its canonical payload",
+            ["src/Event.ControlPlane.Application/Webhooks/OutboundWebhookPublicationOperations.cs"] = "operator publication query and mutation contracts",
             ["src/Event.ControlPlane.Application/Webhooks/ISvixMessagePublisher.cs"] = "sole Svix port with its protocol request, result, and outcome contracts",
             ["src/Event.ControlPlane.Application/Webhooks/PartnerWebhookPortalFeature.cs"] = "single webhook-portal command slice with its response view",
             ["src/Event.ControlPlane.Application/Webhooks/SvixAmbiguousAcceptanceContract.cs"] = "ambiguous-acceptance action, decision, and mapping contract",
@@ -115,9 +116,9 @@ public sealed class ControlPlaneBaselineCharacterizationTests
             '\n',
             inventory.Select(item => $"{item.Value} {item.Key}")) + "\n";
 
-        await Assert.That(inventory).Count().IsEqualTo(81);
+        await Assert.That(inventory).Count().IsEqualTo(82);
         await Assert.That(HashBytes(Encoding.UTF8.GetBytes(canonicalInventory)))
-            .IsEqualTo("746d3d9bb95db8e10958346b38760300a9c644897b986d6af74164c6be654fa8");
+            .IsEqualTo("19a5106ab237e086759b4822da6712ed360fed844794210f7e14be65388f4051");
         await Assert.That(CompletedStructuralSplitBaselines.Where(inventory.ContainsKey))
             .IsEmpty();
         await Assert.That(inventory.Keys)

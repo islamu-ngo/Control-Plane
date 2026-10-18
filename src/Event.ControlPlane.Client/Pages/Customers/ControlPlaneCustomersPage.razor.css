@@ -23,25 +23,12 @@
     align-items: center;
 }
 
-.control-plane-customers__message,
-.control-plane-customers__operation {
+.control-plane-customers__message {
     margin: 0;
     color: var(--cp-muted);
     font-size: 0.875rem;
     line-height: 1.5;
     letter-spacing: 0;
-}
-
-.control-plane-customers__operation {
-    padding: var(--isl-space-3) var(--isl-space-4);
-    border: 1px solid var(--cp-border);
-    border-radius: var(--isl-radius-lg);
-    background: var(--cp-panel-muted);
-    color: var(--cp-success);
-}
-
-.control-plane-customers__operation--error {
-    color: var(--cp-error);
 }
 
 .control-plane-customers__list {

@@ -16,7 +16,11 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Event.ControlPlane.Blazor.IntegrationTests;
@@ -93,6 +97,10 @@ public sealed class ControlPlaneHostSecurityTests
         await Assert.That(cookies.ExpireTimeSpan).IsEqualTo(TimeSpan.FromHours(8));
         await Assert.That(cookies.SlidingExpiration).IsFalse();
         await Assert.That(cookies.SessionStore).IsNotNull();
+        await Assert.That(cookies.Events.OnSigningIn).IsNotNull();
+        await Assert.That(cookies.Events.OnValidatePrincipal).IsNotNull();
+        await Assert.That(AdminAuthorityTicketValidator.ValidationInterval)
+            .IsEqualTo(TimeSpan.FromMinutes(5));
         await Assert.That(oidc.ResponseType).IsEqualTo("code");
         await Assert.That(oidc.UsePkce).IsTrue();
         await Assert.That(oidc.SaveTokens).IsTrue();
@@ -100,6 +108,28 @@ public sealed class ControlPlaneHostSecurityTests
         await Assert.That(policy.Requirements.OfType<DenyAnonymousAuthorizationRequirement>().Any()).IsTrue();
         await Assert.That(claim.ClaimType).IsEqualTo(ControlPlaneAuthenticationDefaults.InstanceAdminClaim);
         await Assert.That(claim.AllowedValues).IsEquivalentTo(["true"]);
+    }
+
+    [Test]
+    public async Task CanonicalOverview_SeparatesRootNavigationFromProtectedAuthority()
+    {
+        await using var authorizedFactory = new ControlPlaneApplicationFactory(
+            authenticated: true,
+            instanceAdmin: true);
+        using var authorized = authorizedFactory.CreateHttpsClient();
+        using HttpResponseMessage root = await authorized.GetAsync("/");
+        using HttpResponseMessage overview = await authorized.GetAsync("/admin/instance");
+
+        await Assert.That(root.StatusCode).IsEqualTo(HttpStatusCode.Redirect);
+        await Assert.That(root.Headers.Location?.AbsolutePath).IsEqualTo("/admin/instance");
+        await Assert.That(overview.StatusCode).IsEqualTo(HttpStatusCode.OK);
+
+        await using var deniedFactory = new ControlPlaneApplicationFactory(authenticated: true);
+        using var denied = deniedFactory.CreateHttpsClient();
+        using HttpResponseMessage forbidden = await denied.GetAsync("/admin/instance");
+
+        await Assert.That(forbidden.StatusCode).IsEqualTo(HttpStatusCode.Redirect);
+        await Assert.That(forbidden.Headers.Location?.AbsolutePath).IsEqualTo("/forbidden");
     }
 
     [Test]
@@ -238,6 +268,92 @@ public sealed class ControlPlaneHostSecurityTests
         await Assert.That(cookies.Cookie.Path).IsEqualTo("/");
         await Assert.That(cookies.Cookie.Domain).IsNull();
         await Assert.That(oidc.RequireHttpsMetadata).IsTrue();
+        var handler = oidc.BackchannelHttpHandler as SocketsHttpHandler;
+        await Assert.That(handler).IsNotNull();
+        await Assert.That(handler!.UseCookies).IsFalse();
+        await Assert.That(handler.AllowAutoRedirect).IsFalse();
+        await Assert.That(handler.AutomaticDecompression).IsEqualTo(DecompressionMethods.None);
+        await Assert.That(handler.MaxResponseHeadersLength).IsEqualTo(16);
+        await Assert.That(handler.ConnectTimeout).IsLessThanOrEqualTo(TimeSpan.FromSeconds(5));
+    }
+
+    [Test]
+    public async Task ProductionOidcTransports_DoNotFollowRedirectsOrLogCanaries()
+    {
+        const string headerCanary = "oidc-authorization-canary-must-not-forward-or-log";
+        const string bodyCanary = "oidc-token-body-canary-must-not-forward-or-log";
+        var targetHits = 0;
+        WebApplicationBuilder targetBuilder = WebApplication.CreateBuilder();
+        targetBuilder.Logging.ClearProviders();
+        targetBuilder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
+        await using WebApplication target = targetBuilder.Build();
+        target.MapMethods("/target", [HttpMethods.Get, HttpMethods.Post], () =>
+        {
+            Interlocked.Increment(ref targetHits);
+            return Results.NoContent();
+        });
+        await target.StartAsync();
+        string targetAddress = GetServerAddress(target);
+
+        WebApplicationBuilder redirectBuilder = WebApplication.CreateBuilder();
+        redirectBuilder.Logging.ClearProviders();
+        redirectBuilder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
+        await using WebApplication redirect = redirectBuilder.Build();
+        redirect.MapGet("/redirect302", () => Results.Redirect($"{targetAddress}/target"));
+        redirect.MapPost("/redirect307", (HttpContext context) =>
+        {
+            context.Response.StatusCode = StatusCodes.Status307TemporaryRedirect;
+            context.Response.Headers.Location = $"{targetAddress}/target";
+            return Task.CompletedTask;
+        });
+        await redirect.StartAsync();
+        string redirectAddress = GetServerAddress(redirect);
+
+        var logs = new CollectingLoggerProvider();
+        await using var factory = new ControlPlaneApplicationFactory(
+            "Production",
+            ControlPlaneApplicationFactory.ConfiguredOidc,
+            configureServices: services => services.AddSingleton<ILoggerProvider>(logs));
+        OpenIdConnectOptions oidc = factory.Services
+            .GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>()
+            .Get(OpenIdConnectDefaults.AuthenticationScheme);
+        using HttpClient discovery = factory.Services.GetRequiredService<IHttpClientFactory>()
+            .CreateClient("ControlPlaneOidcDiscovery");
+        using HttpClient token = factory.Services.GetRequiredService<IHttpClientFactory>()
+            .CreateClient("ControlPlaneOidcTokenBackchannel");
+
+        using var middlewareRequest = new HttpRequestMessage(HttpMethod.Get, $"{redirectAddress}/redirect302");
+        middlewareRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(
+            "Bearer",
+            headerCanary);
+        using HttpResponseMessage middlewareResponse = await oidc.Backchannel.SendAsync(middlewareRequest);
+        using var discoveryRequest = new HttpRequestMessage(HttpMethod.Get, $"{redirectAddress}/redirect302");
+        discoveryRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(
+            "Bearer",
+            headerCanary);
+        using HttpResponseMessage discoveryResponse = await discovery.SendAsync(discoveryRequest);
+        using var tokenRequest = new HttpRequestMessage(HttpMethod.Post, $"{redirectAddress}/redirect307")
+        {
+            Content = new StringContent($"token={bodyCanary}", Encoding.UTF8, "application/x-www-form-urlencoded")
+        };
+        tokenRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(
+            "Bearer",
+            headerCanary);
+        using HttpResponseMessage tokenResponse = await token.SendAsync(tokenRequest);
+
+        await Assert.That(middlewareResponse.StatusCode).IsEqualTo(HttpStatusCode.Found);
+        await Assert.That(discoveryResponse.StatusCode).IsEqualTo(HttpStatusCode.Found);
+        await Assert.That(tokenResponse.StatusCode).IsEqualTo(HttpStatusCode.TemporaryRedirect);
+        await Assert.That(Volatile.Read(ref targetHits)).IsEqualTo(0);
+        await Assert.That(logs.Messages.Any(message => message.Contains(
+            headerCanary,
+            StringComparison.Ordinal))).IsFalse();
+        await Assert.That(logs.Messages.Any(message => message.Contains(
+            bodyCanary,
+            StringComparison.Ordinal))).IsFalse();
+
+        await redirect.StopAsync();
+        await target.StopAsync();
     }
 
     private static AuthenticationTicket TicketWithTokens(
@@ -259,6 +375,38 @@ public sealed class ControlPlaneHostSecurityTests
             new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "operator")], "oidc")),
             properties,
             CookieAuthenticationDefaults.AuthenticationScheme);
+    }
+
+    private static string GetServerAddress(WebApplication app) => app.Services
+        .GetRequiredService<IServer>()
+        .Features
+        .Get<IServerAddressesFeature>()!
+        .Addresses
+        .Single();
+
+    private sealed class CollectingLoggerProvider : ILoggerProvider
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _messages = new();
+
+        internal IReadOnlyCollection<string> Messages => _messages.ToArray();
+
+        public ILogger CreateLogger(string categoryName) => new CollectingLogger(_messages);
+        public void Dispose()
+        {
+        }
+
+        private sealed class CollectingLogger(
+            System.Collections.Concurrent.ConcurrentQueue<string> messages) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+            public void Log<TState>(
+                LogLevel logLevel,
+                EventId eventId,
+                TState state,
+                Exception? exception,
+                Func<TState, Exception?, string> formatter) => messages.Enqueue(formatter(state, exception));
+        }
     }
 
     [Test]

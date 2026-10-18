@@ -20,14 +20,14 @@ A change to a protected request or mutation relation must update the catalog, ty
 5. Run the policy and boundary gates from the repository root:
 
 ```bash
-bash scripts/check-cerbos-policies.sh
+dotnet test --project tests/Event.ControlPlane.Operations.Tests/Event.ControlPlane.Operations.Tests.csproj --configuration Release --treenode-filter '/*/*/CerbosPolicyTests/*'
 dotnet test --project tests/Event.ControlPlane.Application.UnitTests/Event.ControlPlane.Application.UnitTests.csproj --configuration Release --verbosity quiet
 dotnet test --project tests/Event.ControlPlane.Architecture.Tests/Event.ControlPlane.Architecture.Tests.csproj --configuration Release --verbosity quiet
 dotnet test --project tests/Event.ControlPlane.Infrastructure.IntegrationTests/Event.ControlPlane.Infrastructure.IntegrationTests.csproj --configuration Release --verbosity quiet
 dotnet test --project tests/Event.ControlPlane.PlatformDependencies.IntegrationTests/Event.ControlPlane.PlatformDependencies.IntegrationTests.csproj --configuration Release --verbosity quiet
 ```
 
-`scripts/check-cerbos-policies.sh` uses the release-pinned Cerbos image digest and runs compile plus the policy test suite. Architecture tests reject missing catalog requests, action drift, missing fact contributors, extra policy resources, runtime editors, alternate decision engines, and unfiltered mutation groups. The real provider suite is required before deleting or narrowing parity behavior because it exercises the production client and live bundle.
+`CerbosPolicyTests` uses the release-pinned Cerbos image digest and runs compile plus the policy test suite. Architecture tests reject missing catalog requests, action drift, missing fact contributors, extra policy resources, runtime editors, alternate decision engines, and unfiltered mutation groups. The real provider suite is required before deleting or narrowing parity behavior because it exercises the production client and live bundle.
 
 ## Bundle version change
 

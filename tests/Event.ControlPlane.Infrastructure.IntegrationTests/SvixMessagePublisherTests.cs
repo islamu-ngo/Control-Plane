@@ -1,18 +1,75 @@
 // ABOUTME: Verifies the sole Svix publisher preserves canonical bytes and maps bounded provider outcomes.
 // ABOUTME: Covers protected credentials, idempotent create, reconciliation, timeout ambiguity, and redaction.
 
+using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using Event.ControlPlane.Application.Webhooks;
+using Event.ControlPlane.Infrastructure;
 using Event.ControlPlane.Infrastructure.Webhooks;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Event.ControlPlane.Infrastructure.IntegrationTests;
 
 public sealed class SvixMessagePublisherTests
 {
+    [Test]
+    public async Task NamedClient_DoesNotLogProviderUrl()
+    {
+        const string providerUrl = "https://svix-log-canary.invalid";
+        string root = Path.Combine(Path.GetTempPath(), $"control-plane-svix-log-{Guid.CreateVersion7():N}");
+        var messages = new ConcurrentQueue<string>();
+        var handler = new RecordingHandler(_ => Task.FromResult(Json(HttpStatusCode.OK, "{}")));
+        try
+        {
+            IConfiguration configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["CredentialProtection:KeyDirectory"] = Path.Combine(root, "keys"),
+                    ["CredentialProtection:CredentialDirectory"] = Path.Combine(root, "credentials"),
+                    ["Svix:Endpoint"] = providerUrl,
+                    ["Svix:AuthToken"] = "svix_log_token_123456",
+                    ["Svix:RequestTimeout"] = "00:00:01",
+                    ["Svix:MaximumResponseBytes"] = "4096"
+                })
+                .Build();
+            var services = new ServiceCollection();
+            services.AddLogging(logging =>
+            {
+                logging.ClearProviders();
+                logging.SetMinimumLevel(LogLevel.Trace);
+                logging.AddProvider(new CapturingLoggerProvider(messages));
+            });
+            services.AddControlPlaneSvixPublisher(configuration);
+            services.AddHttpClient(SvixMessagePublisher.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => handler);
+            await using ServiceProvider serviceProvider = services.BuildServiceProvider();
+            using HttpClient client = serviceProvider
+                .GetRequiredService<IHttpClientFactory>()
+                .CreateClient(SvixMessagePublisher.HttpClientName);
+
+            using HttpResponseMessage response = await client.GetAsync("/log-canary");
+
+            await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
+            await Assert.That(handler.Requests).Count().IsEqualTo(1);
+            await Assert.That(messages).DoesNotContain(message =>
+                message.Contains(providerUrl, StringComparison.Ordinal)
+                || message.Contains("log-canary", StringComparison.Ordinal));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
     [Test]
     public async Task Publish_SendsRawCanonicalPayloadWithStableIdentityAndProtectedToken()
     {
@@ -36,6 +93,7 @@ public sealed class SvixMessagePublisherTests
         CapturedRequest sent = handler.Requests.Single();
         await Assert.That(sent.Uri.AbsolutePath).IsEqualTo("/api/v1/app/app_partner/msg");
         await Assert.That(sent.Authorization).IsEqualTo("Bearer svix_test_token_123456");
+        await Assert.That(sent.SuppressesTransportTelemetry).IsTrue();
         await Assert.That(sent.IdempotencyKey).IsEqualTo("event-key");
         await Assert.That(sent.Body).Contains("\"eventType\":\"client_onboarding.accepted\"");
         await Assert.That(sent.Body).Contains($"\"eventId\":\"{request.EventId:D}\"");
@@ -360,7 +418,8 @@ public sealed class SvixMessagePublisherTests
         Uri Uri,
         string? Authorization,
         string? IdempotencyKey,
-        string Body);
+        string Body,
+        bool SuppressesTransportTelemetry);
 
     private sealed class RecordingHandler(
         Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler
@@ -380,9 +439,40 @@ public sealed class SvixMessagePublisherTests
                 request.Headers.TryGetValues("Idempotency-Key", out IEnumerable<string>? values)
                     ? values.Single()
                     : null,
-                body));
+                body,
+                request.Options.TryGetValue(
+                    new HttpRequestOptionsKey<bool>("Event.ControlPlane.SuppressHttpClientTrace"),
+                    out bool suppressesTransportTelemetry)
+                    && suppressesTransportTelemetry));
             return await respond(request).WaitAsync(cancellationToken);
         }
+    }
+
+    private sealed class CapturingLoggerProvider(ConcurrentQueue<string> messages) : ILoggerProvider
+    {
+        public ILogger CreateLogger(string categoryName) =>
+            new CapturingLogger(categoryName, messages);
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed class CapturingLogger(
+        string categoryName,
+        ConcurrentQueue<string> messages) : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter) =>
+            messages.Enqueue($"{categoryName}: {formatter(state, exception)}");
     }
 
     private sealed record TestPublisher(

@@ -1,7 +1,9 @@
 // ABOUTME: Claims durable webhook publications and records Svix publication or reconciliation evidence.
 // ABOUTME: Keeps provider calls outside short database transactions and recovers expired claims safely.
 
+using System.Diagnostics;
 using Event.ControlPlane.Application.Abstractions;
+using Event.ControlPlane.Application.Observability;
 using Event.ControlPlane.Application.Persistence;
 using Event.ControlPlane.Domain.Evidence;
 using Event.ControlPlane.Domain.Webhooks;
@@ -17,7 +19,7 @@ public sealed class OutboundWebhookPublicationProcessor(
     IUuidGenerator uuidGenerator,
     IClock clock)
 {
-    public static readonly TimeSpan ClaimLease = TimeSpan.FromMinutes(1);
+    public static readonly TimeSpan ClaimLease = SvixAmbiguousAcceptanceContract.ClaimLease;
     public static readonly TimeSpan Retention = TimeSpan.FromDays(30);
     private static readonly TimeSpan ReconciliationDelay = TimeSpan.FromSeconds(30);
     private const int MaximumAttempts = 10;
@@ -36,11 +38,30 @@ public sealed class OutboundWebhookPublicationProcessor(
 
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumCount);
         var dueAt = clock.UtcNow;
-        var due = await publications.ListDueAsync(dueAt, maximumCount, cancellationToken);
         var ambiguous = await publications.ListAmbiguousDueAsync(dueAt, maximumCount, cancellationToken);
-        var ids = due.Concat(ambiguous).Select(item => item.Id).Distinct().Take(maximumCount).ToArray();
+        int remainingCapacity = maximumCount - ambiguous.Count;
+        IReadOnlyList<OutboundWebhookPublication> due = remainingCapacity > 0
+            ? await publications.ListDueAsync(dueAt, remainingCapacity, cancellationToken)
+            : [];
+        OutboundWebhookPublication[] candidates = ambiguous.Concat(due)
+            .DistinctBy(item => item.Id)
+            .Take(maximumCount)
+            .ToArray();
+        foreach (OutboundWebhookPublication candidate in candidates)
+        {
+            bool isAmbiguous = candidate.AmbiguousSinceAt is not null;
+            DateTimeOffset dueSince = isAmbiguous
+                ? candidate.NextAttemptAt ?? candidate.AmbiguousSinceAt!.Value
+                : candidate.NextAttemptAt ?? candidate.CreatedAt;
+            ControlPlaneTelemetry.RecordWebhookDueAge(isAmbiguous, dueAt - dueSince);
+            if (candidate.AmbiguousSinceAt is { } ambiguousSince)
+            {
+                ControlPlaneTelemetry.RecordWebhookAmbiguityAge(dueAt - ambiguousSince);
+            }
+        }
+
         var processed = 0;
-        foreach (Guid id in ids)
+        foreach (Guid id in candidates.Select(item => item.Id))
         {
             if (await ProcessOneAsync(id, claimOwner, cancellationToken))
             {
@@ -49,6 +70,60 @@ public sealed class OutboundWebhookPublicationProcessor(
         }
 
         return processed;
+    }
+
+    public async Task<int> PurgeTerminalPayloadsAsync(
+        int maximumCount,
+        CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumCount);
+        DateTimeOffset now = clock.UtcNow;
+        IReadOnlyList<OutboundWebhookPublication> due =
+            await publications.ListPayloadRetentionDueAsync(
+                now.Subtract(Retention),
+                maximumCount,
+                cancellationToken);
+        var purged = 0;
+        foreach (OutboundWebhookPublication candidate in due)
+        {
+            using var activity = ControlPlaneTelemetry.StartWebhookActivity(
+                "webhook.purge",
+                candidate.CorrelationId,
+                candidate.EventId,
+                candidate.EventType,
+                candidate.TraceParent);
+            bool changed = false;
+            try
+            {
+                changed = await unitOfWork.ExecuteInTransactionAsync(
+                    async token =>
+                    {
+                        var current = await publications.GetByIdAsync(candidate.Id, token);
+                        if (current is null || !current.TryMarkPayloadPurged(now, Retention))
+                        {
+                            return false;
+                        }
+
+                        publications.ClearCanonicalPayload(current);
+                        await AppendPayloadPurgeAuditAsync(current, token);
+                        return true;
+                    },
+                    cancellationToken);
+                if (changed)
+                {
+                    purged++;
+                }
+            }
+            catch (UnitOfWorkConcurrencyException)
+            {
+                activity?.SetStatus(ActivityStatusCode.Error);
+            }
+
+            activity?.SetTag("outcome", changed ? "purged" : "unchanged");
+            ControlPlaneTelemetry.RecordWebhookPurge(changed);
+        }
+
+        return purged;
     }
 
     private async Task<bool> ProcessOneAsync(
@@ -67,6 +142,13 @@ public sealed class OutboundWebhookPublicationProcessor(
         {
             return false;
         }
+
+        using var processingActivity = ControlPlaneTelemetry.StartWebhookActivity(
+            "webhook.process",
+            publication.CorrelationId,
+            publication.EventId,
+            publication.EventType,
+            publication.TraceParent);
 
         var application = await applications.GetByPartnerAccountIdAsync(
             publication.PartnerAccountId,
@@ -134,7 +216,22 @@ public sealed class OutboundWebhookPublicationProcessor(
             DateTimeOffset reconcileUntil = publication.ReconcileUntil
                 ?? throw new InvalidOperationException(
                     "A marked webhook publication is missing its reconciliation deadline.");
-            SvixReconciliationResult reconciliation = await publisher.ReconcileAsync(
+            if (clock.UtcNow >= reconcileUntil)
+            {
+                await CompleteAsync(
+                    publication,
+                    claimOwner,
+                    attempt.ClaimedAt,
+                    OutboundWebhookPublicationStatus.DeadLettered,
+                    applicationReference,
+                    null,
+                    "svix_reconciliation_expired",
+                    cancellationToken);
+                return true;
+            }
+
+            SvixReconciliationResult reconciliation = await ReconcileAsync(
+                publication,
                 new(applicationReference, publication.EventId),
                 cancellationToken);
             var decision = SvixAmbiguousAcceptanceContract.Decide(
@@ -172,18 +269,18 @@ public sealed class OutboundWebhookPublicationProcessor(
 
             if (decision.Action == SvixAmbiguousReconciliationAction.RetryLookup)
             {
-                await ScheduleRetryAsync(
+                await MarkAmbiguousAsync(
                     publication,
                     claimOwner,
                     attempt.ClaimedAt,
+                    applicationReference,
                     reconciliation.FailureCode ?? "svix_reconciliation_unavailable",
-                    ReconciliationDelay,
                     cancellationToken);
                 return true;
             }
         }
 
-        SvixPublishResult result = await publisher.PublishAsync(request, cancellationToken);
+        SvixPublishResult result = await PublishAsync(publication, request, cancellationToken);
         await ApplyPublishResultAsync(
             publication,
             applicationReference,
@@ -263,7 +360,7 @@ public sealed class OutboundWebhookPublicationProcessor(
         }
 
         var publicationId = publication.Id;
-        await unitOfWork.ExecuteInTransactionAsync(
+        OutboundWebhookPublicationStatus status = await unitOfWork.ExecuteInTransactionAsync(
             async token =>
             {
                 var current = await publications.GetByIdAsync(publicationId, token)
@@ -275,8 +372,10 @@ public sealed class OutboundWebhookPublicationProcessor(
                     clock.UtcNow,
                     clock.UtcNow.Add(delay));
                 await AppendAuditAsync(current, AuditOutcome.Failed, token);
+                return current.Status;
             },
             cancellationToken);
+        RecordTransition(publication, OutboundWebhookPublicationStatus.Claimed, status);
     }
 
     private async Task MarkAmbiguousAsync(
@@ -288,23 +387,42 @@ public sealed class OutboundWebhookPublicationProcessor(
         CancellationToken cancellationToken)
     {
         var publicationId = publication.Id;
-        await unitOfWork.ExecuteInTransactionAsync(
+        OutboundWebhookPublicationStatus status = await unitOfWork.ExecuteInTransactionAsync(
             async token =>
             {
                 var current = await publications.GetByIdAsync(publicationId, token)
                     ?? throw new InvalidOperationException("Claimed webhook publication was not found.");
                 EnsureClaimGeneration(current, claimOwner, claimedAt);
                 var now = clock.UtcNow;
-                current.MarkAmbiguous(
-                    claimOwner,
-                    applicationReference,
-                    failureCode,
-                    now,
-                    now.Add(ReconciliationDelay),
-                    current.ReconcileUntil ?? SvixAmbiguousAcceptanceContract.GetReconcileUntil(now));
+                DateTimeOffset reconcileUntil = current.ReconcileUntil
+                    ?? SvixAmbiguousAcceptanceContract.GetReconcileUntil(now);
+                if (now >= reconcileUntil)
+                {
+                    current.MarkDeadLettered(
+                        claimOwner,
+                        "svix_reconciliation_expired",
+                        now);
+                }
+                else
+                {
+                    DateTimeOffset nextReconcileAt = now.Add(ReconciliationDelay);
+                    current.MarkAmbiguous(
+                        claimOwner,
+                        applicationReference,
+                        failureCode,
+                        now,
+                        nextReconcileAt < reconcileUntil ? nextReconcileAt : reconcileUntil,
+                        reconcileUntil);
+                }
                 await AppendAuditAsync(current, AuditOutcome.Failed, token);
+                return current.Status;
             },
             cancellationToken);
+        RecordTransition(publication, OutboundWebhookPublicationStatus.Claimed, status);
+        if (status == OutboundWebhookPublicationStatus.DeadLettered)
+        {
+            RecordTerminal(publication, status);
+        }
     }
 
     private async Task CompleteAsync(
@@ -318,7 +436,7 @@ public sealed class OutboundWebhookPublicationProcessor(
         CancellationToken cancellationToken)
     {
         var publicationId = publication.Id;
-        await unitOfWork.ExecuteInTransactionAsync(
+        OutboundWebhookPublicationStatus completedStatus = await unitOfWork.ExecuteInTransactionAsync(
             async token =>
             {
                 var current = await publications.GetByIdAsync(publicationId, token)
@@ -330,7 +448,7 @@ public sealed class OutboundWebhookPublicationProcessor(
                 {
                     current.MarkPublished(claimOwner, applicationReference, messageReference, clock.UtcNow);
                     await AppendAuditAsync(current, AuditOutcome.Succeeded, token);
-                    return;
+                    return current.Status;
                 }
 
                 current.MarkDeadLettered(
@@ -338,8 +456,11 @@ public sealed class OutboundWebhookPublicationProcessor(
                     failureCode ?? "svix_publication_failed",
                     clock.UtcNow);
                 await AppendAuditAsync(current, AuditOutcome.Failed, token);
+                return current.Status;
             },
             cancellationToken);
+        RecordTransition(publication, OutboundWebhookPublicationStatus.Claimed, completedStatus);
+        RecordTerminal(publication, completedStatus);
     }
 
     private static void EnsureClaimGeneration(
@@ -355,11 +476,17 @@ public sealed class OutboundWebhookPublicationProcessor(
         }
     }
 
-    private Task AppendAuditAsync(
+    private async Task AppendAuditAsync(
         OutboundWebhookPublication publication,
         AuditOutcome outcome,
-        CancellationToken cancellationToken) => auditWriter.AppendAsync(
-        AuditEntry.Create(
+        CancellationToken cancellationToken)
+    {
+        using var activity = ControlPlaneTelemetry.StartWebhookActivity(
+            "webhook.audit",
+            publication.CorrelationId,
+            publication.EventId,
+            publication.EventType);
+        await auditWriter.AppendAsync(AuditEntry.Create(
             uuidGenerator.New(),
             AuditActorKind.Service,
             "webhook-publication-worker",
@@ -367,7 +494,7 @@ public sealed class OutboundWebhookPublicationProcessor(
             "outbound-webhook-publication",
             publication.Id.ToString("D"),
             outcome,
-            publication.IdempotencyKey,
+            publication.CorrelationId,
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["eventId"] = publication.EventId.ToString("D"),
@@ -376,7 +503,134 @@ public sealed class OutboundWebhookPublicationProcessor(
                 ["attemptCount"] = publication.AttemptCount.ToString()
             },
             clock.UtcNow),
-        cancellationToken);
+            cancellationToken);
+    }
+
+    private async Task AppendPayloadPurgeAuditAsync(
+        OutboundWebhookPublication publication,
+        CancellationToken cancellationToken)
+    {
+        var metadata = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["eventId"] = publication.EventId.ToString("D"),
+            ["eventType"] = publication.EventType,
+            ["status"] = publication.Status.ToString(),
+            ["payloadHash"] = publication.PayloadHash,
+            ["payloadLength"] = publication.PayloadLength.ToString()
+        };
+        if (publication.CustomerAccountId is { } customerAccountId)
+        {
+            metadata["customerAccountId"] = customerAccountId.ToString("D");
+        }
+
+        using var activity = ControlPlaneTelemetry.StartWebhookActivity(
+            "webhook.audit",
+            publication.CorrelationId,
+            publication.EventId,
+            publication.EventType);
+        await auditWriter.AppendAsync(AuditEntry.Create(
+            uuidGenerator.New(),
+            AuditActorKind.Service,
+            "webhook-publication-worker",
+            "outbound-webhook.payload-purged",
+            "outbound-webhook-publication",
+            publication.Id.ToString("D"),
+            AuditOutcome.Succeeded,
+            publication.CorrelationId,
+            metadata,
+            clock.UtcNow), cancellationToken);
+    }
+
+    private async Task<SvixPublishResult> PublishAsync(
+        OutboundWebhookPublication publication,
+        SvixPublishRequest request,
+        CancellationToken cancellationToken)
+    {
+        var startedAt = Stopwatch.GetTimestamp();
+        using var activity = ControlPlaneTelemetry.StartWebhookActivity(
+            "webhook.svix.publish",
+            publication.CorrelationId,
+            publication.EventId,
+            publication.EventType);
+        try
+        {
+            SvixPublishResult result = await publisher.PublishAsync(request, cancellationToken);
+            activity?.SetTag("outcome", result.Outcome.ToString().ToLowerInvariant());
+            activity?.SetStatus(result.Outcome == SvixPublishOutcome.Created
+                ? ActivityStatusCode.Ok
+                : ActivityStatusCode.Error);
+            ControlPlaneTelemetry.RecordWebhookPublish(
+                result.Outcome,
+                Stopwatch.GetElapsedTime(startedAt));
+            return result;
+        }
+        catch
+        {
+            activity?.SetTag("outcome", "failed");
+            activity?.SetStatus(ActivityStatusCode.Error);
+            ControlPlaneTelemetry.RecordWebhookPublishFailure(Stopwatch.GetElapsedTime(startedAt));
+            throw;
+        }
+    }
+
+    private async Task<SvixReconciliationResult> ReconcileAsync(
+        OutboundWebhookPublication publication,
+        SvixReconcileRequest request,
+        CancellationToken cancellationToken)
+    {
+        var startedAt = Stopwatch.GetTimestamp();
+        using var activity = ControlPlaneTelemetry.StartWebhookActivity(
+            "webhook.svix.reconcile",
+            publication.CorrelationId,
+            publication.EventId,
+            publication.EventType);
+        try
+        {
+            SvixReconciliationResult result = await publisher.ReconcileAsync(request, cancellationToken);
+            activity?.SetTag("outcome", result.Outcome.ToString().ToLowerInvariant());
+            activity?.SetStatus(result.Outcome is SvixReconciliationOutcome.Found
+                or SvixReconciliationOutcome.NotFound
+                    ? ActivityStatusCode.Ok
+                    : ActivityStatusCode.Error);
+            ControlPlaneTelemetry.RecordWebhookReconcile(
+                result.Outcome,
+                Stopwatch.GetElapsedTime(startedAt));
+            return result;
+        }
+        catch
+        {
+            activity?.SetTag("outcome", "failed");
+            activity?.SetStatus(ActivityStatusCode.Error);
+            ControlPlaneTelemetry.RecordWebhookReconcileFailure(Stopwatch.GetElapsedTime(startedAt));
+            throw;
+        }
+    }
+
+    private void RecordTransition(
+        OutboundWebhookPublication publication,
+        OutboundWebhookPublicationStatus from,
+        OutboundWebhookPublicationStatus to)
+    {
+        using var activity = ControlPlaneTelemetry.StartWebhookActivity(
+            "webhook.transition",
+            publication.CorrelationId,
+            publication.EventId,
+            publication.EventType);
+        activity?.SetTag("from", from.ToString().ToLowerInvariant());
+        activity?.SetTag("to", to.ToString().ToLowerInvariant());
+        ControlPlaneTelemetry.RecordWebhookTransition(from, to);
+        if (to == OutboundWebhookPublicationStatus.DeadLettered)
+        {
+            ControlPlaneTelemetry.RecordWebhookDeadLetter();
+        }
+    }
+
+    private void RecordTerminal(
+        OutboundWebhookPublication publication,
+        OutboundWebhookPublicationStatus status) =>
+        ControlPlaneTelemetry.RecordWebhookTerminalLatency(
+            status,
+            clock.UtcNow - publication.CreatedAt);
 
     private static TimeSpan RetryDelay(int attemptCount) => TimeSpan.FromSeconds(
         Math.Min(

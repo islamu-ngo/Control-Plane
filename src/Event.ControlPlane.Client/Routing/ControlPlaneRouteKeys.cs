@@ -10,5 +10,6 @@ public static class ControlPlaneRouteKeys
     public const string CustomerDetail = "customer-detail";
     public const string Connections = "connections";
     public const string Deployments = "deployments";
+    public const string Webhooks = "webhooks";
     public const string Overview = "overview";
 }

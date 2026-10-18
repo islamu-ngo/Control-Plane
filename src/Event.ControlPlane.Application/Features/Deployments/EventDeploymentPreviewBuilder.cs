@@ -126,6 +126,8 @@ public sealed class EventDeploymentPreviewBuilder
             warnings.Add("event_email_disabled");
         }
 
+        AddErasureDurabilityCompatibility(specification, compatibility, warnings);
+
         steps.Add(new(
             "domain",
             specification.Domains.PublicBaseUri.Host,
@@ -262,6 +264,33 @@ public sealed class EventDeploymentPreviewBuilder
                     DeploymentCompatibilityState.Compatible,
                     "isolated_project_on_shared_server"));
                 break;
+        }
+    }
+
+    private static void AddErasureDurabilityCompatibility(
+        EventDeploymentSpecification specification,
+        ICollection<DeploymentCompatibility> compatibility,
+        ISet<string> warnings)
+    {
+        switch (specification.LocationPrivacyErasureDurabilityMode)
+        {
+            case LocationPrivacyErasureDurabilityMode.ApplicationDatabase:
+                compatibility.Add(new(
+                    "location-privacy-erasure-durability",
+                    DeploymentCompatibilityState.Warning,
+                    "application_database_has_no_independent_restore_replay"));
+                warnings.Add("pre_erasure_application_backup_can_restore_erased_location_pii");
+                break;
+            case LocationPrivacyErasureDurabilityMode.RetainedAuthority:
+                compatibility.Add(new(
+                    "location-privacy-erasure-durability",
+                    DeploymentCompatibilityState.Warning,
+                    "retained_authority_requires_independent_restore_set_and_pretraffic_replay"));
+                warnings.Add("retain_authority_evidence_after_durability_downgrade");
+                break;
+            default:
+                throw new InvalidOperationException(
+                    "The location-privacy erasure durability mode is unsupported.");
         }
     }
 
@@ -476,6 +505,11 @@ public sealed class EventDeploymentPreviewBuilder
         if (specification.Secrets.Redis is not null)
         {
             purposes.Add("redis");
+        }
+
+        if (specification.Secrets.LocationPrivacyAuthority is not null)
+        {
+            purposes.Add("locationPrivacyAuthority");
         }
 
         return purposes.Order(StringComparer.Ordinal).ToArray();

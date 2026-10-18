@@ -1,6 +1,7 @@
 // ABOUTME: Builds the closed Event Compose graph and transient Coolify environment from typed intent.
 // ABOUTME: Resolves secret references server-side and never embeds plaintext values in persisted Compose or audit data.
 
+using System.Data.Common;
 using System.Globalization;
 using System.Text;
 using Event.ControlPlane.Application.Common;
@@ -35,6 +36,22 @@ internal sealed class EventStackManifestBuilder(
         if (!database.IsSuccess)
         {
             return Failed(database.Error!);
+        }
+
+        IReadOnlyDictionary<string, string>? authority = null;
+        if (specification.LocationPrivacyErasureDurabilityMode
+            == LocationPrivacyErasureDurabilityMode.RetainedAuthority)
+        {
+            var authorityResult = await ResolveAsync(
+                specification.Secrets.LocationPrivacyAuthority!,
+                ["username", "password", "database"],
+                cancellationToken);
+            if (!authorityResult.IsSuccess)
+            {
+                return Failed(AuthoritySecretError());
+            }
+
+            authority = authorityResult.Value!;
         }
 
         var setup = await ResolveAsync(
@@ -79,6 +96,21 @@ internal sealed class EventStackManifestBuilder(
             Plain("SETUP_SECRET_REQUIRED", "true"),
             Plain("DEPLOYMENT_MODE", specification.EventDeploymentMode.ToString())
         };
+        if (authority is not null)
+        {
+            CommandResult<string> connectionString = AuthorityConnectionString(authority);
+            if (!connectionString.IsSuccess)
+            {
+                return Failed(connectionString.Error!);
+            }
+
+            environment.Add(Secret("LOCATION_PRIVACY_AUTHORITY_USERNAME", authority["username"]));
+            environment.Add(Secret("LOCATION_PRIVACY_AUTHORITY_PASSWORD", authority["password"]));
+            environment.Add(Secret("LOCATION_PRIVACY_AUTHORITY_DATABASE", authority["database"]));
+            environment.Add(Secret(
+                "LOCATION_PRIVACY_AUTHORITY_CONNECTION_STRING",
+                connectionString.Value!));
+        }
 
         var optionalResult = await AddOptionalEnvironmentAsync(
             specification,
@@ -195,7 +227,7 @@ internal sealed class EventStackManifestBuilder(
         EventStackOptions settings)
     {
         var version = specification.EventVersion;
-        var builder = new StringBuilder(8_192);
+        var builder = new StringBuilder(10_240);
         builder.Append("name: ").AppendLine(resourcePrefix);
         builder.AppendLine("services:");
         builder.AppendLine("  postgres:");
@@ -206,7 +238,7 @@ internal sealed class EventStackManifestBuilder(
         builder.AppendLine("      POSTGRES_PASSWORD: ${POSTGRESQL_PASSWORD}");
         builder.AppendLine("      POSTGRES_DB: ${POSTGRESQL_DATABASE}");
         builder.AppendLine("    volumes:");
-        builder.AppendLine("      - postgres-data:/var/lib/postgresql/data");
+        builder.AppendLine("      - postgres-data:/var/lib/postgresql");
         builder.AppendLine("    healthcheck:");
         builder.AppendLine("      test: [\"CMD-SHELL\", \"pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB\"]");
         builder.AppendLine("      interval: 5s");
@@ -217,6 +249,30 @@ internal sealed class EventStackManifestBuilder(
         builder.AppendLine("        limits:");
         builder.Append("          cpus: \"").Append(Cpu(allocation.DatabaseCpuMillicores)).AppendLine("\"");
         builder.Append("          memory: ").Append(allocation.DatabaseMemoryMiB).AppendLine("M");
+        if (specification.LocationPrivacyErasureDurabilityMode
+            == LocationPrivacyErasureDurabilityMode.RetainedAuthority)
+        {
+            builder.AppendLine("  location-privacy-authority-postgres:");
+            builder.AppendLine("    image: postgres:18-alpine");
+            builder.AppendLine("    restart: unless-stopped");
+            builder.AppendLine("    environment:");
+            builder.AppendLine("      POSTGRES_USER: ${LOCATION_PRIVACY_AUTHORITY_USERNAME}");
+            builder.AppendLine("      POSTGRES_PASSWORD: ${LOCATION_PRIVACY_AUTHORITY_PASSWORD}");
+            builder.AppendLine("      POSTGRES_DB: ${LOCATION_PRIVACY_AUTHORITY_DATABASE}");
+            builder.AppendLine("    volumes:");
+            builder.AppendLine("      - location-privacy-authority-postgres-data:/var/lib/postgresql");
+            builder.AppendLine("    healthcheck:");
+            builder.AppendLine("      test: [\"CMD-SHELL\", \"pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB\"]");
+            builder.AppendLine("      interval: 5s");
+            builder.AppendLine("      timeout: 5s");
+            builder.AppendLine("      retries: 10");
+            builder.AppendLine("    deploy:");
+            builder.AppendLine("      resources:");
+            builder.AppendLine("        limits:");
+            builder.Append("          cpus: \"").Append(Cpu(allocation.DatabaseCpuMillicores)).AppendLine("\"");
+            builder.Append("          memory: ").Append(allocation.DatabaseMemoryMiB).AppendLine("M");
+        }
+
         builder.AppendLine("  redis:");
         builder.AppendLine("    image: redis:7-alpine");
         builder.AppendLine("    restart: unless-stopped");
@@ -238,13 +294,22 @@ internal sealed class EventStackManifestBuilder(
         builder.Append("    image: ").Append(settings.MigrationImageRepository).Append(':').AppendLine(version);
         builder.AppendLine("    restart: \"no\"");
         AppendDatabaseEnvironment(builder);
+        AppendErasureDurabilityEnvironment(builder, specification);
         builder.AppendLine("    depends_on:");
         builder.AppendLine("      postgres:");
         builder.AppendLine("        condition: service_healthy");
+        if (specification.LocationPrivacyErasureDurabilityMode
+            == LocationPrivacyErasureDurabilityMode.RetainedAuthority)
+        {
+            builder.AppendLine("      location-privacy-authority-postgres:");
+            builder.AppendLine("        condition: service_healthy");
+        }
+
         builder.AppendLine("  event-api:");
         builder.Append("    image: ").Append(settings.ApiImageRepository).Append(':').AppendLine(version);
         builder.AppendLine("    restart: unless-stopped");
         AppendDatabaseEnvironment(builder);
+        AppendErasureDurabilityEnvironment(builder, specification);
         builder.AppendLine("      ASPNETCORE_URLS: http://+:8080");
         builder.AppendLine("      ASPNETCORE_ENVIRONMENT: Production");
         builder.AppendLine("      ConnectionStrings__cache: ${REDIS_CONNECTION_STRING}");
@@ -308,6 +373,12 @@ internal sealed class EventStackManifestBuilder(
         builder.Append("          memory: ").Append(allocation.UiMemoryMiB).AppendLine("M");
         builder.AppendLine("volumes:");
         builder.AppendLine("  postgres-data:");
+        if (specification.LocationPrivacyErasureDurabilityMode
+            == LocationPrivacyErasureDurabilityMode.RetainedAuthority)
+        {
+            builder.AppendLine("  location-privacy-authority-postgres-data:");
+        }
+
         builder.AppendLine("  redis-data:");
         builder.AppendLine("  data-protection:");
         if (specification.Storage.Mode == EventStorageMode.LocalPersistent)
@@ -326,6 +397,19 @@ internal sealed class EventStackManifestBuilder(
         builder.AppendLine("      POSTGRESQL_DATABASE: ${POSTGRESQL_DATABASE}");
         builder.AppendLine("      POSTGRESQL_USERNAME: ${POSTGRESQL_USERNAME}");
         builder.AppendLine("      POSTGRESQL_PASSWORD: ${POSTGRESQL_PASSWORD}");
+    }
+
+    private static void AppendErasureDurabilityEnvironment(
+        StringBuilder builder,
+        EventDeploymentSpecification specification)
+    {
+        builder.Append("      LocationPrivacy__ErasureDurability__Mode: ")
+            .AppendLine(specification.LocationPrivacyErasureDurabilityMode.ToString());
+        if (specification.LocationPrivacyErasureDurabilityMode
+            == LocationPrivacyErasureDurabilityMode.RetainedAuthority)
+        {
+            builder.AppendLine("      ConnectionStrings__LocationPrivacyAuthority: ${LOCATION_PRIVACY_AUTHORITY_CONNECTION_STRING}");
+        }
     }
 
     private static void AppendOptionalApiEnvironment(
@@ -386,6 +470,33 @@ internal sealed class EventStackManifestBuilder(
 
     private static CoolifyServiceEnvironmentVariable Secret(string key, string value) =>
         new(key, value, true);
+
+    private static CommandResult<string> AuthorityConnectionString(
+        IReadOnlyDictionary<string, string> authority)
+    {
+        try
+        {
+            var builder = new DbConnectionStringBuilder
+            {
+                ["Host"] = "location-privacy-authority-postgres",
+                ["Port"] = 5432,
+                ["Database"] = authority["database"],
+                ["Username"] = authority["username"],
+                ["Password"] = authority["password"]
+            };
+            return CommandResult<string>.Succeeded(builder.ConnectionString);
+        }
+        catch (ArgumentException)
+        {
+            return CommandResult<string>.Failed(AuthoritySecretError());
+        }
+    }
+
+    private static ApplicationError AuthoritySecretError() =>
+        new(
+            "location_privacy_authority_secret_invalid",
+            ApplicationErrorCategory.Dependency,
+            "The retained authority database credential is unavailable.");
 
     private static CommandResult<EventStackManifest> Failed(ApplicationError error) =>
         CommandResult<EventStackManifest>.Failed(error);

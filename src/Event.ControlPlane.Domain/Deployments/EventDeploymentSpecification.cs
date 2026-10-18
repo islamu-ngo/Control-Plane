@@ -2,6 +2,7 @@
 // ABOUTME: Accepts only typed Event choices and opaque secret references, never arbitrary provider resources or values.
 
 using Event.ControlPlane.Domain.Common;
+using System.Text.Json.Serialization;
 
 namespace Event.ControlPlane.Domain.Deployments;
 
@@ -40,6 +41,12 @@ public enum EventBackupProfile
 {
     Standard7Days,
     Extended30Days
+}
+
+public enum LocationPrivacyErasureDurabilityMode
+{
+    ApplicationDatabase,
+    RetainedAuthority
 }
 
 public sealed record EventDomainSettings
@@ -207,7 +214,8 @@ public sealed record EventSecretReferences
         string? keycloakDatabase,
         string? objectStorage,
         string? smtp,
-        string? redis)
+        string? redis,
+        string? locationPrivacyAuthority)
     {
         DatabaseCredentials = SpecificationGuard.SecretReference(
             databaseCredentials,
@@ -223,6 +231,9 @@ public sealed record EventSecretReferences
         ObjectStorage = SpecificationGuard.OptionalSecretReference(objectStorage, nameof(objectStorage));
         Smtp = SpecificationGuard.OptionalSecretReference(smtp, nameof(smtp));
         Redis = SpecificationGuard.OptionalSecretReference(redis, nameof(redis));
+        LocationPrivacyAuthority = SpecificationGuard.OptionalSecretReference(
+            locationPrivacyAuthority,
+            nameof(locationPrivacyAuthority));
     }
 
     public string DatabaseCredentials { get; }
@@ -233,6 +244,8 @@ public sealed record EventSecretReferences
     public string? ObjectStorage { get; }
     public string? Smtp { get; }
     public string? Redis { get; }
+    [JsonIgnore]
+    public string? LocationPrivacyAuthority { get; }
 
     public static EventSecretReferences Create(
         string databaseCredentials,
@@ -242,7 +255,8 @@ public sealed record EventSecretReferences
         string? keycloakDatabase,
         string? objectStorage,
         string? smtp,
-        string? redis) =>
+        string? redis,
+        string? locationPrivacyAuthority = null) =>
         new(
             databaseCredentials,
             setupToken,
@@ -251,12 +265,13 @@ public sealed record EventSecretReferences
             keycloakDatabase,
             objectStorage,
             smtp,
-            redis);
+            redis,
+            locationPrivacyAuthority);
 }
 
 public sealed record EventDeploymentSpecification
 {
-    public const int CurrentSchemaVersion = 2;
+    public const int CurrentSchemaVersion = 3;
 
     private EventDeploymentSpecification()
     {
@@ -267,9 +282,12 @@ public sealed record EventDeploymentSpecification
         Storage = null!;
         Email = null!;
         Secrets = null!;
+        LocationPrivacyErasureDurabilityMode =
+            LocationPrivacyErasureDurabilityMode.ApplicationDatabase;
     }
 
     private EventDeploymentSpecification(
+        int schemaVersion,
         EventDeploymentMode eventDeploymentMode,
         InfrastructurePlacement infrastructurePlacement,
         EventReleaseChannel releaseChannel,
@@ -282,20 +300,27 @@ public sealed record EventDeploymentSpecification
         EventStorageSettings storage,
         EventEmailSettings email,
         EventBackupProfile backupProfile,
-        EventSecretReferences secrets)
+        EventSecretReferences secrets,
+        LocationPrivacyErasureDurabilityMode locationPrivacyErasureDurabilityMode)
     {
+        if (schemaVersion is < 2 or > CurrentSchemaVersion)
+        {
+            throw new ArgumentOutOfRangeException(nameof(schemaVersion));
+        }
+
         if (!Enum.IsDefined(eventDeploymentMode)
             || !Enum.IsDefined(infrastructurePlacement)
             || !Enum.IsDefined(releaseChannel)
             || !Enum.IsDefined(resourceProfile)
-            || !Enum.IsDefined(backupProfile))
+            || !Enum.IsDefined(backupProfile)
+            || !Enum.IsDefined(locationPrivacyErasureDurabilityMode))
         {
             throw new ArgumentOutOfRangeException(
                 nameof(eventDeploymentMode),
                 "Every specification choice must be defined.");
         }
 
-        SchemaVersion = CurrentSchemaVersion;
+        SchemaVersion = schemaVersion;
         EventDeploymentMode = eventDeploymentMode;
         InfrastructurePlacement = infrastructurePlacement;
         ReleaseChannel = releaseChannel;
@@ -311,12 +336,24 @@ public sealed record EventDeploymentSpecification
         Email = email ?? throw new ArgumentNullException(nameof(email));
         BackupProfile = backupProfile;
         Secrets = secrets ?? throw new ArgumentNullException(nameof(secrets));
+        LocationPrivacyErasureDurabilityMode = locationPrivacyErasureDurabilityMode;
+
+        if (schemaVersion == 2
+            && (locationPrivacyErasureDurabilityMode
+                    != LocationPrivacyErasureDurabilityMode.ApplicationDatabase
+                || Secrets.LocationPrivacyAuthority is not null))
+        {
+            throw new ArgumentException(
+                "Schema version 2 supports only application-database erasure durability.",
+                nameof(schemaVersion));
+        }
 
         ValidateInfrastructurePlacement();
         EventDeploymentSettingsCompatibility.ValidateSecrets(
             Identity.Mode,
             Storage.Mode,
             Email.Mode,
+            LocationPrivacyErasureDurabilityMode,
             Secrets);
     }
 
@@ -334,6 +371,7 @@ public sealed record EventDeploymentSpecification
     public EventEmailSettings Email { get; }
     public EventBackupProfile BackupProfile { get; }
     public EventSecretReferences Secrets { get; }
+    public LocationPrivacyErasureDurabilityMode LocationPrivacyErasureDurabilityMode { get; }
 
     public static EventDeploymentSpecification Create(
         EventDeploymentMode eventDeploymentMode,
@@ -348,8 +386,11 @@ public sealed record EventDeploymentSpecification
         EventStorageSettings storage,
         EventEmailSettings email,
         EventBackupProfile backupProfile,
-        EventSecretReferences secrets) =>
+        EventSecretReferences secrets,
+        LocationPrivacyErasureDurabilityMode locationPrivacyErasureDurabilityMode =
+            LocationPrivacyErasureDurabilityMode.ApplicationDatabase) =>
         new(
+            CurrentSchemaVersion,
             eventDeploymentMode,
             infrastructurePlacement,
             releaseChannel,
@@ -362,7 +403,42 @@ public sealed record EventDeploymentSpecification
             storage,
             email,
             backupProfile,
-            secrets);
+            secrets,
+            locationPrivacyErasureDurabilityMode);
+
+    public static EventDeploymentSpecification RestorePersisted(
+        int schemaVersion,
+        EventDeploymentMode eventDeploymentMode,
+        InfrastructurePlacement infrastructurePlacement,
+        EventReleaseChannel releaseChannel,
+        string eventVersion,
+        EventDomainSettings domains,
+        string targetServerUuid,
+        string? existingProjectUuid,
+        EventResourceProfile resourceProfile,
+        EventIdentitySettings identity,
+        EventStorageSettings storage,
+        EventEmailSettings email,
+        EventBackupProfile backupProfile,
+        EventSecretReferences secrets,
+        LocationPrivacyErasureDurabilityMode locationPrivacyErasureDurabilityMode =
+            LocationPrivacyErasureDurabilityMode.ApplicationDatabase) =>
+        new(
+            schemaVersion,
+            eventDeploymentMode,
+            infrastructurePlacement,
+            releaseChannel,
+            eventVersion,
+            domains,
+            targetServerUuid,
+            existingProjectUuid,
+            resourceProfile,
+            identity,
+            storage,
+            email,
+            backupProfile,
+            secrets,
+            locationPrivacyErasureDurabilityMode);
 
     private void ValidateInfrastructurePlacement()
     {
@@ -391,6 +467,7 @@ internal static class EventDeploymentSettingsCompatibility
         EventKeycloakMode keycloakMode,
         EventStorageMode storageMode,
         EventEmailMode emailMode,
+        LocationPrivacyErasureDurabilityMode locationPrivacyErasureDurabilityMode,
         EventSecretReferences secrets)
     {
         RequireConditionalPair(
@@ -406,6 +483,11 @@ internal static class EventDeploymentSettingsCompatibility
             emailMode == EventEmailMode.ExternalSmtp,
             secrets.Smtp,
             "External SMTP requires an SMTP secret reference.");
+        RequireConditional(
+            locationPrivacyErasureDurabilityMode
+                == LocationPrivacyErasureDurabilityMode.RetainedAuthority,
+            secrets.LocationPrivacyAuthority,
+            "Retained-authority erasure durability requires exactly one authority secret reference.");
     }
 
     private static void RequireConditional(bool required, string? value, string message)
@@ -518,6 +600,8 @@ internal static class SpecificationGuard
         var normalized = DomainGuard.Required(value, 500, parameterName);
         if (!Uri.TryCreate(normalized, UriKind.Absolute, out var reference)
             || !string.Equals(reference.Scheme, "secret", StringComparison.Ordinal)
+            || string.IsNullOrWhiteSpace(reference.Host)
+            || string.IsNullOrWhiteSpace(reference.AbsolutePath.Trim('/'))
             || !string.IsNullOrEmpty(reference.UserInfo)
             || !string.IsNullOrEmpty(reference.Query)
             || !string.IsNullOrEmpty(reference.Fragment))

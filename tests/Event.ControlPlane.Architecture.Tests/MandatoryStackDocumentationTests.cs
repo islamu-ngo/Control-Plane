@@ -19,8 +19,7 @@ public sealed class MandatoryStackDocumentationTests
             "one provider per capability", "public Event applications remain independent",
             "control-plane-topologies.json", "mandatory-dependencies.json",
             "mandatory-failure-matrix.json", "control-plane-recovery-set.json",
-            "check-mandatory-dependency-versions.sh", "check-mandatory-failure-matrix.sh",
-            "run-control-plane-recovery-drill.sh", "SECRET_ROTATION.md",
+            "TESTING.md", "dotnet test", "no automated full restore drill", "SECRET_ROTATION.md",
             "PRODUCTION_OPERATIONS.md", "authorization_service_unavailable",
             "expectedPolicyBundleVersion", "loadedPolicyBundleVersion"
         })

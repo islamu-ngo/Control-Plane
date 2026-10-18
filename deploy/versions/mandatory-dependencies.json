@@ -52,6 +52,18 @@
       "serverImage": "svix/svix-server@sha256:cd3a1c68b65c4ed32552eaaedea6cf323122428db73c43438a832b314e8e0ac8",
       "protocolEvidenceCommit": "6955c1c4c9e1b0cf268dede91efe3b24a71fb934"
     },
+    "observability": {
+      "owner": "observability maintainers",
+      "cadence": "monthly security and patch review",
+      "compatibilityGate": "real Prometheus scrape and query plus OTLP trace export",
+      "rollbackBoundary": "restore the prior Prometheus and OpenTelemetry Collector release with the application telemetry contract",
+      "prometheusVersion": "3.12.0",
+      "prometheusImage": "prom/prometheus:v3.12.0@sha256:69f5241418838263316593f7274a304b095c40bcf22e57272865da91bd60a8ac",
+      "prometheusLinuxAmd64Digest": "sha256:dd4bced05dfaddf23a7ec50f87334993a4149f7fcfbf58456d1c8bafce91cd13",
+      "otelCollectorVersion": "0.153.0",
+      "otelCollectorImage": "otel/opentelemetry-collector:0.153.0@sha256:6ed874ea083d67a3085acfc75343f2ad11d9abe6006d7ea4a16e2dba9af14e49",
+      "otelCollectorLinuxAmd64Digest": "sha256:74edb825a429b415262e7eb7a99ed77685c9b2b7238ef69fb42a3625df75458f"
+    },
     "openapi": {
       "owner": "API maintainers",
       "cadence": "with every public contract change",

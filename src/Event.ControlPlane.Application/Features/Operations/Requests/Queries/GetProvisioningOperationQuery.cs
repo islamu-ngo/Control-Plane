@@ -22,4 +22,3 @@ using MediatR;
 namespace Event.ControlPlane.Application.Features.Operations;
 public sealed record GetProvisioningOperationQuery(Guid OperationId)
     : IRequest<CommandResult<ProvisioningOperationView>>, IAuthorizedRequest;
-

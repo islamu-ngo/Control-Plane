@@ -15,6 +15,8 @@ namespace Event.ControlPlane.Infrastructure.Webhooks;
 internal sealed class SvixMessagePublisher : ISvixMessagePublisher
 {
     internal const string HttpClientName = "svix";
+    internal const string SuppressHttpClientTraceOptionName =
+        "Event.ControlPlane.SuppressHttpClientTrace";
     private const int MaximumReferenceLength = 200;
     private const int MaximumPortalUrlLength = 2_048;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
@@ -400,8 +402,13 @@ internal sealed class SvixMessagePublisher : ISvixMessagePublisher
 
     private static void AddAuthorization(
         HttpRequestMessage request,
-        ReadOnlyMemory<char> authToken) =>
+        ReadOnlyMemory<char> authToken)
+    {
+        request.Options.Set(
+            new HttpRequestOptionsKey<bool>(SuppressHttpClientTraceOptionName),
+            true);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", new string(authToken.Span));
+    }
 
     private static void Validate(SvixPublishRequest request)
     {

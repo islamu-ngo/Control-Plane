@@ -1,6 +1,7 @@
 // ABOUTME: Owns one isolated AppHost-managed Keycloak and PostgreSQL test environment.
 // ABOUTME: Drives confidential authorization-code/PKCE and administrative scope changes over real HTTP.
 
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -10,6 +11,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Aspire.Hosting;
+using Aspire.Hosting.ApplicationModel;
 using Aspire.Hosting.Testing;
 using Microsoft.AspNetCore.WebUtilities;
 
@@ -20,56 +22,103 @@ internal sealed partial class RealKeycloakFixture : IAsyncDisposable
     private const string MainRealm = "ISLAMU-Control-Plane-Admin";
     private const string AdminPassword = "local-development-only";
     private const string SvixJwtSecret = "local-development-svix-jwt-secret-20260715";
+    private static readonly TimeSpan DefaultStopTransitionTimeout = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan ResourceCommandTimeout = TimeSpan.FromSeconds(30);
     private readonly DistributedApplication _application;
+    private readonly LoopbackApiRelay? _apiRelay;
     private readonly HttpClient _providerClient;
+    private static IReadOnlyList<string> ContainerStopStates { get; } =
+        [KnownResourceStates.Exited, KnownResourceStates.Finished, "Terminated"];
 
     private RealKeycloakFixture(
         DistributedApplication application,
         Uri providerBaseUri,
         Uri cerbosEndpoint,
         Uri svixBaseUri,
-        string databaseConnectionString)
+        Uri svixReceiverBaseUri,
+        string databaseConnectionString,
+        Uri? apiBaseUri,
+        Uri? blazorBaseUri,
+        LoopbackApiRelay? apiRelay)
     {
         _application = application;
         ProviderBaseUri = providerBaseUri;
         CerbosEndpoint = cerbosEndpoint;
         SvixBaseUri = svixBaseUri;
+        SvixReceiverBaseUri = svixReceiverBaseUri;
         DatabaseConnectionString = databaseConnectionString;
+        ApiBaseUri = apiBaseUri;
+        BlazorBaseUri = blazorBaseUri;
+        _apiRelay = apiRelay;
         _providerClient = new HttpClient { BaseAddress = providerBaseUri };
     }
 
     internal Uri ProviderBaseUri { get; }
     internal Uri CerbosEndpoint { get; }
     internal Uri SvixBaseUri { get; }
+    internal Uri SvixReceiverBaseUri { get; }
+    internal Uri SvixReceiverWebhookUri { get; } = new("http://svix-receiver:8080/webhooks");
     internal string SvixAuthToken => CreateSvixToken();
     internal string DatabaseConnectionString { get; }
+    internal Uri? ApiBaseUri { get; }
+    internal Uri BffApiBaseUri => RequiredApiRelay().ListenUri;
+    internal Uri? BlazorBaseUri { get; }
     internal string Authority => new Uri(ProviderBaseUri, $"realms/{MainRealm}").AbsoluteUri.TrimEnd('/');
 
-    internal static async Task<RealKeycloakFixture> StartAsync()
+    internal static Task<RealKeycloakFixture> StartAsync() =>
+        StartAsync(fullSecurityGraph: false, stateRoot: null);
+
+    internal static Task<RealKeycloakFixture> StartSecurityContractAsync(string stateRoot) =>
+        StartAsync(fullSecurityGraph: true, stateRoot);
+
+    private static async Task<RealKeycloakFixture> StartAsync(
+        bool fullSecurityGraph,
+        string? stateRoot)
     {
+        LoopbackApiRelay? apiRelay = fullSecurityGraph ? LoopbackApiRelay.Start() : null;
+        bool relayTransferred = false;
+        try
+        {
+        string[] arguments = fullSecurityGraph
+            ?
+            [
+                "SecurityContractFullGraph=true",
+                $"SecurityContractStateRoot={stateRoot}",
+                $"SecurityContractApiProxyUrl={apiRelay!.ListenUri.AbsoluteUri}"
+            ]
+            : ["PlatformDependenciesOnly=true"];
         var builder = await DistributedApplicationTestingBuilder
-            .CreateAsync<Projects.Event_ControlPlane_AppHost>(["PlatformDependenciesOnly=true"]);
+            .CreateAsync<Projects.Event_ControlPlane_AppHost>(arguments);
         var resources = builder.Resources.Select(resource => resource.Name).ToArray();
         if (!resources.Contains("keycloak", StringComparer.Ordinal)
             || !resources.Contains("postgres", StringComparer.Ordinal)
             || !resources.Contains("svix", StringComparer.Ordinal)
-            || resources.Contains("control-plane-migrationservice", StringComparer.Ordinal)
-            || resources.Contains("control-plane-api", StringComparer.Ordinal)
-            || resources.Contains("control-plane-blazor", StringComparer.Ordinal))
+            || !resources.Contains("svix-receiver", StringComparer.Ordinal)
+            || fullSecurityGraph != resources.Contains(
+                "control-plane-migrationservice",
+                StringComparer.Ordinal)
+            || fullSecurityGraph != resources.Contains("control-plane-api", StringComparer.Ordinal)
+            || fullSecurityGraph != resources.Contains("control-plane-blazor", StringComparer.Ordinal))
         {
-            throw new InvalidOperationException("The platform dependency test graph is not isolated.");
+            throw new InvalidOperationException("The requested security test graph is not isolated.");
         }
 
         var application = await builder.BuildAsync();
         try
         {
             await application.StartAsync();
-            await application.ResourceNotifications.WaitForResourceHealthyAsync("keycloak")
-                .WaitAsync(TimeSpan.FromMinutes(2));
-            await application.ResourceNotifications.WaitForResourceHealthyAsync("cerbos-authorization")
-                .WaitAsync(TimeSpan.FromMinutes(2));
-            await application.ResourceNotifications.WaitForResourceHealthyAsync("svix")
-                .WaitAsync(TimeSpan.FromMinutes(2));
+            await WaitForHealthyAsync(application, "keycloak");
+            await WaitForHealthyAsync(application, "cerbos-authorization");
+            await WaitForHealthyAsync(application, "svix");
+            await WaitForHealthyAsync(application, "svix-receiver");
+            if (fullSecurityGraph)
+            {
+                await WaitForHealthyAsync(
+                    application,
+                    "control-plane-api",
+                    TimeSpan.FromMinutes(4));
+            }
+
             var providerClient = application.CreateHttpClient("keycloak", "http");
             var providerBaseUri = providerClient.BaseAddress
                 ?? throw new InvalidOperationException("Keycloak did not expose an HTTP endpoint.");
@@ -82,14 +131,71 @@ internal sealed partial class RealKeycloakFixture : IAsyncDisposable
             var svixBaseUri = svixClient.BaseAddress
                 ?? throw new InvalidOperationException("Svix did not expose an HTTP endpoint.");
             svixClient.Dispose();
+            var svixReceiverClient = application.CreateHttpClient("svix-receiver", "http");
+            var svixReceiverBaseUri = svixReceiverClient.BaseAddress
+                ?? throw new InvalidOperationException("The Svix receiver did not expose an HTTP endpoint.");
+            svixReceiverClient.Dispose();
             var connection = await application.GetConnectionStringAsync("ControlPlaneDb")
                 ?? throw new InvalidOperationException("PostgreSQL did not expose a connection string.");
-            return new RealKeycloakFixture(application, providerBaseUri, cerbosEndpoint, svixBaseUri, connection);
+            Uri? apiBaseUri = null;
+            Uri? blazorBaseUri = null;
+            if (fullSecurityGraph)
+            {
+                using var apiClient = application.CreateHttpClient("control-plane-api", "http");
+                apiBaseUri = apiClient.BaseAddress
+                    ?? throw new InvalidOperationException("The API did not expose an HTTP endpoint.");
+                apiRelay!.SetUpstream(apiBaseUri);
+                apiRelay.Resume();
+                await WaitForHealthyAsync(
+                    application,
+                    "control-plane-blazor",
+                    TimeSpan.FromMinutes(2));
+                using var blazorClient = application.CreateHttpClient("control-plane-blazor", "http");
+                blazorBaseUri = blazorClient.BaseAddress
+                    ?? throw new InvalidOperationException("Blazor did not expose an HTTP endpoint.");
+            }
+
+            var fixture = new RealKeycloakFixture(
+                application,
+                providerBaseUri,
+                cerbosEndpoint,
+                svixBaseUri,
+                svixReceiverBaseUri,
+                connection,
+                apiBaseUri,
+                blazorBaseUri,
+                apiRelay);
+            relayTransferred = true;
+            return fixture;
         }
         catch
         {
             await application.DisposeAsync();
             throw;
+        }
+        }
+        finally
+        {
+            if (!relayTransferred && apiRelay is not null)
+            {
+                await apiRelay.DisposeAsync();
+            }
+        }
+    }
+
+    private static async Task WaitForHealthyAsync(
+        DistributedApplication application,
+        string resourceName,
+        TimeSpan? timeout = null)
+    {
+        try
+        {
+            await application.ResourceNotifications.WaitForResourceHealthyAsync(resourceName)
+                .WaitAsync(timeout ?? TimeSpan.FromMinutes(2));
+        }
+        catch (TimeoutException exception)
+        {
+            throw new TimeoutException($"Resource health timed out: {resourceName}.", exception);
         }
     }
 
@@ -309,39 +415,294 @@ internal sealed partial class RealKeycloakFixture : IAsyncDisposable
         });
     }
 
-    internal async Task StopKeycloakAsync()
+    internal Task<ResourceTransitionEvidence> StopKeycloakAsync() =>
+        StopResourceAsync("keycloak", ContainerStopStates);
+
+    internal Task<ResourceTransitionEvidence> StartKeycloakAsync() =>
+        StartResourceAsync("keycloak");
+
+    internal Task<ResourceTransitionEvidence> StopCerbosAsync() =>
+        StopResourceAsync("cerbos-authorization", ContainerStopStates);
+
+    internal Task<ResourceTransitionEvidence> StartCerbosAsync() =>
+        StartResourceAsync("cerbos-authorization");
+
+    internal Task<ResourceTransitionEvidence> StopSvixAsync() =>
+        StopResourceAsync("svix", ContainerStopStates);
+
+    internal Task<ResourceTransitionEvidence> StartSvixAsync() =>
+        StartResourceAsync("svix");
+
+    internal void BlockApi()
     {
-        _ = await _application.ResourceCommands.ExecuteCommandAsync("keycloak", "stop");
+        RequiredApiRelay().Block();
+        Console.WriteLine("SAFE_TASK11 Stage=BlockSent");
     }
 
-    internal async Task StopCerbosAsync()
+    internal void ResumeApi()
     {
-        _ = await _application.ResourceCommands.ExecuteCommandAsync("cerbos-authorization", "stop");
+        RequiredApiRelay().Resume();
+        Console.WriteLine("SAFE_TASK11 Stage=ResumeSent");
     }
 
-    internal async Task StartCerbosAsync()
+    private LoopbackApiRelay RequiredApiRelay() =>
+        _apiRelay ?? throw new InvalidOperationException(
+            "The API relay is available only for the full security contract graph.");
+
+    private async Task<ResourceTransitionEvidence> StopResourceAsync(
+        string resourceName,
+        IReadOnlyList<string> terminalStates)
     {
-        _ = await _application.ResourceCommands.ExecuteCommandAsync("cerbos-authorization", "start");
-        await _application.ResourceNotifications.WaitForResourceHealthyAsync("cerbos-authorization")
-            .WaitAsync(TimeSpan.FromMinutes(2));
+        ResourceCommandTarget target = RequireCommand(
+            resourceName,
+            KnownResourceCommands.StopCommand);
+        Stopwatch commandElapsed = Stopwatch.StartNew();
+        ExecuteCommandResult result = await ExecuteCommandAsync(
+            resourceName,
+            target,
+            KnownResourceCommands.StopCommand);
+        commandElapsed.Stop();
+        if (!result.Success)
+        {
+            throw CommandFailure(resourceName, target, result);
+        }
+
+        if (TryGetCurrentState(resourceName, out ResourceEvent? current)
+            && IsExpectedTerminalState(
+                target.ResourceEvent.ResourceId,
+                current!.ResourceId,
+                current.Snapshot.State?.Text,
+                terminalStates))
+        {
+            return ResourceTransitionEvidence.From(
+                current,
+                result,
+                FingerprintCommandMessage(result.Message),
+                commandElapsed.ElapsedMilliseconds);
+        }
+
+        try
+        {
+            ResourceEvent stopped = await _application.ResourceNotifications.WaitForResourceAsync(
+                    resourceName,
+                    resourceEvent => IsExpectedTerminalState(
+                        target.ResourceEvent.ResourceId,
+                        resourceEvent.ResourceId,
+                        resourceEvent.Snapshot.State?.Text,
+                        terminalStates))
+                .WaitAsync(DefaultStopTransitionTimeout);
+            return ResourceTransitionEvidence.From(
+                stopped,
+                result,
+                FingerprintCommandMessage(result.Message),
+                commandElapsed.ElapsedMilliseconds);
+        }
+        catch (Exception exception) when (exception is TimeoutException or OperationCanceledException)
+        {
+            throw TransitionFailure(
+                resourceName,
+                target.ResourceEvent.ResourceId,
+                KnownResourceCommands.StopCommand,
+                result,
+                commandElapsed.ElapsedMilliseconds,
+                exception);
+        }
     }
 
-    internal async Task StopSvixAsync()
+    private async Task<ResourceTransitionEvidence> StartResourceAsync(
+        string resourceName,
+        TimeSpan? timeout = null)
     {
-        _ = await _application.ResourceCommands.ExecuteCommandAsync("svix", "stop");
+        ResourceCommandTarget target = RequireCommand(
+            resourceName,
+            KnownResourceCommands.StartCommand);
+        Stopwatch commandElapsed = Stopwatch.StartNew();
+        ExecuteCommandResult result = await ExecuteCommandAsync(
+            resourceName,
+            target,
+            KnownResourceCommands.StartCommand);
+        commandElapsed.Stop();
+        if (!result.Success)
+        {
+            throw CommandFailure(resourceName, target, result);
+        }
+
+        try
+        {
+            await WaitForHealthyAsync(
+                _application,
+                resourceName,
+                timeout ?? TimeSpan.FromMinutes(2));
+            return CurrentTransition(resourceName) with
+            {
+                CommandSuccess = result.Success,
+                CommandCanceled = result.Canceled,
+                CommandMessage = FingerprintCommandMessage(result.Message),
+                CommandElapsedMilliseconds = commandElapsed.ElapsedMilliseconds
+            };
+        }
+        catch (Exception exception) when (exception is TimeoutException or OperationCanceledException)
+        {
+            throw TransitionFailure(
+                resourceName,
+                target.ResourceEvent.ResourceId,
+                KnownResourceCommands.StartCommand,
+                result,
+                commandElapsed.ElapsedMilliseconds,
+                exception);
+        }
     }
 
-    internal async Task StartSvixAsync()
+    private async Task<ExecuteCommandResult> ExecuteCommandAsync(
+        string resourceName,
+        ResourceCommandTarget target,
+        string commandName)
     {
-        _ = await _application.ResourceCommands.ExecuteCommandAsync("svix", "start");
-        await _application.ResourceNotifications.WaitForResourceHealthyAsync("svix")
-            .WaitAsync(TimeSpan.FromMinutes(2));
+        using var deadline = new CancellationTokenSource(ResourceCommandTimeout);
+        try
+        {
+            return await _application.ResourceCommands.ExecuteCommandAsync(
+                target.ResourceEvent.ResourceId,
+                commandName,
+                deadline.Token);
+        }
+        catch (OperationCanceledException exception) when (deadline.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                $"Resource command timed out. Resource={resourceName}; Command={commandName}; "
+                + $"TimeoutMilliseconds={ResourceCommandTimeout.TotalMilliseconds}.",
+                exception);
+        }
+    }
+
+    private ResourceCommandTarget RequireCommand(string resourceName, string commandName)
+    {
+        if (!_application.ResourceNotifications.TryGetCurrentState(
+                resourceName,
+                out ResourceEvent? resourceEvent)
+            || resourceEvent is null)
+        {
+            throw new InvalidOperationException(
+                $"Resource command unavailable. Resource={resourceName}; Command={commandName}; "
+                + "State=unknown; Availability=not-found.");
+        }
+
+        ResourceCommandSnapshot? command = resourceEvent.Snapshot.Commands
+            .SingleOrDefault(candidate => string.Equals(
+                candidate.Name,
+                commandName,
+                StringComparison.Ordinal));
+        if (command is null)
+        {
+            throw new InvalidOperationException(
+                $"Resource command unavailable. Resource={resourceName}; Command={commandName}; "
+                + $"State={resourceEvent.Snapshot.State?.Text ?? "unknown"}; "
+                + "UiState=not-found.");
+        }
+
+        return new(resourceEvent, command);
+    }
+
+    private InvalidOperationException CommandFailure(
+        string resourceName,
+        ResourceCommandTarget target,
+        ExecuteCommandResult result)
+    {
+        ResourceTransitionEvidence current = CurrentTransition(resourceName);
+        ResourceCommandMessageEvidence message = FingerprintCommandMessage(result.Message);
+#pragma warning disable CS0618
+        ResourceCommandMessageEvidence error = FingerprintCommandMessage(result.ErrorMessage);
+#pragma warning restore CS0618
+        return new InvalidOperationException(
+            $"Resource command failed. Resource={resourceName}; Command={target.Command.Name}; "
+            + $"UiState={target.Command.State}; State={current.State}; ExitCode={current.ExitCode}; "
+            + $"Success={result.Success}; Canceled={result.Canceled}; "
+            + $"Message={message}; Error={error}.");
+    }
+
+    private InvalidOperationException TransitionFailure(
+        string resourceName,
+        string resourceId,
+        string commandName,
+        ExecuteCommandResult result,
+        long commandElapsedMilliseconds,
+        Exception exception)
+    {
+        ResourceTransitionEvidence current = CurrentTransition(resourceName);
+        ResourceCommandMessageEvidence message = FingerprintCommandMessage(result.Message);
+        return new InvalidOperationException(
+            $"Resource transition timed out. Resource={resourceName}; Command={commandName}; "
+            + $"ExpectedResourceId={resourceId}; ResourceId={current.ResourceId}; "
+            + $"State={current.State}; ExitCode={current.ExitCode}; ProcessIdPresent={current.ProcessIdPresent}; "
+            + $"CommandSuccess={result.Success}; CommandCanceled={result.Canceled}; "
+            + $"CommandMessage={message}; CommandElapsedMilliseconds={commandElapsedMilliseconds}; "
+            + $"FailureType={exception.GetType().Name}.");
+    }
+
+    private ResourceTransitionEvidence CurrentTransition(string resourceName)
+    {
+        return _application.ResourceNotifications.TryGetCurrentState(
+                resourceName,
+                out ResourceEvent? resourceEvent)
+            && resourceEvent is not null
+                ? ResourceTransitionEvidence.From(resourceEvent)
+                : new("unknown", null);
+    }
+
+    private bool TryGetCurrentState(string resourceName, out ResourceEvent? resourceEvent) =>
+        _application.ResourceNotifications.TryGetCurrentState(resourceName, out resourceEvent)
+        && resourceEvent is not null;
+
+    internal static bool IsExpectedTerminalState(
+        string expectedResourceId,
+        string actualResourceId,
+        string? actualState,
+        IReadOnlyList<string> terminalStates) =>
+        string.Equals(actualResourceId, expectedResourceId, StringComparison.Ordinal)
+        && terminalStates.Contains(
+            actualState ?? string.Empty,
+            StringComparer.Ordinal);
+
+    internal static ResourceCommandMessageEvidence FingerprintCommandMessage(string? message)
+    {
+        string value = message ?? string.Empty;
+        string normalized = value.ToLowerInvariant();
+        string classification = string.IsNullOrEmpty(value)
+            ? "none"
+            : normalized.Contains("timeout", StringComparison.Ordinal)
+                || normalized.Contains("timed out", StringComparison.Ordinal)
+                    ? "timeout"
+                    : normalized.Contains("unavailable", StringComparison.Ordinal)
+                        || normalized.Contains("not available", StringComparison.Ordinal)
+                        || normalized.Contains("disabled", StringComparison.Ordinal)
+                            ? "unavailable"
+                            : normalized.Contains("not found", StringComparison.Ordinal)
+                                || normalized.Contains("could not find", StringComparison.Ordinal)
+                                || normalized.Contains("does not exist", StringComparison.Ordinal)
+                                    ? "not-found"
+                                    : normalized.Contains("dcp", StringComparison.Ordinal)
+                                        || normalized.Contains("failed", StringComparison.Ordinal)
+                                        || normalized.Contains("failure", StringComparison.Ordinal)
+                                            ? "dcp-failure"
+                                            : "unclassified";
+        string sha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+        return new(classification, value.Length, sha256);
     }
 
     public async ValueTask DisposeAsync()
     {
         _providerClient.Dispose();
-        await _application.DisposeAsync();
+        try
+        {
+            await _application.DisposeAsync();
+        }
+        finally
+        {
+            if (_apiRelay is not null)
+            {
+                await _apiRelay.DisposeAsync();
+            }
+        }
     }
 
     private async Task<string> GetAdminTokenAsync()
@@ -419,3 +780,55 @@ internal sealed partial class RealKeycloakFixture : IAsyncDisposable
         public void Dispose() => action().GetAwaiter().GetResult();
     }
 }
+
+internal readonly record struct ResourceTransitionEvidence(
+    string State,
+    int? ExitCode,
+    bool? CommandSuccess = null,
+    bool? CommandCanceled = null,
+    ResourceCommandMessageEvidence? CommandMessage = null,
+    long? CommandElapsedMilliseconds = null,
+    string ResourceId = "unknown",
+    bool ProcessIdPresent = false)
+{
+    internal static ResourceTransitionEvidence From(ResourceEvent resourceEvent) =>
+        new(
+            resourceEvent.Snapshot.State?.Text ?? "unknown",
+            resourceEvent.Snapshot.ExitCode,
+            ResourceId: resourceEvent.ResourceId,
+            ProcessIdPresent: resourceEvent.Snapshot.Properties.Any(IsProcessIdPresent));
+
+    internal static ResourceTransitionEvidence From(
+        ResourceEvent resourceEvent,
+        ExecuteCommandResult result,
+        ResourceCommandMessageEvidence commandMessage,
+        long commandElapsedMilliseconds) =>
+        new(
+            resourceEvent.Snapshot.State?.Text ?? "unknown",
+            resourceEvent.Snapshot.ExitCode,
+            result.Success,
+            result.Canceled,
+            commandMessage,
+            commandElapsedMilliseconds,
+            resourceEvent.ResourceId,
+            resourceEvent.Snapshot.Properties.Any(IsProcessIdPresent));
+
+    private static bool IsProcessIdPresent(ResourcePropertySnapshot property) =>
+        property.Name.EndsWith(".pid", StringComparison.OrdinalIgnoreCase)
+        && property.Value switch
+        {
+            int value => value > 0,
+            long value => value > 0,
+            string value => long.TryParse(value, out long parsed) && parsed > 0,
+            _ => false
+        };
+}
+
+internal readonly record struct ResourceCommandTarget(
+    ResourceEvent ResourceEvent,
+    ResourceCommandSnapshot Command);
+
+internal readonly record struct ResourceCommandMessageEvidence(
+    string Classification,
+    int Length,
+    string Sha256);

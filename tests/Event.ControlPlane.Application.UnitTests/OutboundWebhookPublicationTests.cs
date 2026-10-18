@@ -203,7 +203,104 @@ public sealed class OutboundWebhookPublicationTests
         }
 
         await Assert.That(publicNames.Where(name => name.StartsWith("Payload", StringComparison.Ordinal)))
-            .IsEquivalentTo(new[] { "PayloadHash", "PayloadLength" });
+            .IsEquivalentTo(new[] { "PayloadHash", "PayloadLength", "PayloadPurgedAt" });
+    }
+
+    [Test]
+    public async Task DeadLetterOperatorActions_PreserveIdentityAndFenceRetryFromResolve()
+    {
+        var publication = CreatePublication();
+        publication.TryClaim("worker", Now, TimeSpan.FromMinutes(1));
+        publication.BeginAttempt("worker", Now);
+        publication.MarkPublishAcceptancePending("worker", "app_opaque", Now, Now.AddHours(12));
+        publication.MarkDeadLettered("worker", "svix_attempts_exhausted", Now.AddMinutes(1));
+
+        publication.RequestOperatorRetry(Now.AddMinutes(2), Now.AddHours(12).AddMinutes(2));
+
+        await Assert.That(publication.Status).IsEqualTo(OutboundWebhookPublicationStatus.Ambiguous);
+        await Assert.That(publication.NextAttemptAt).IsEqualTo(Now.AddMinutes(2));
+        await Assert.That(publication.EventId).IsEqualTo(Id(1));
+        await Assert.That(publication.IdempotencyKey).IsEqualTo("onboarding-event:019b1234");
+        await Assert.That(publication.PayloadHash).IsEqualTo(new string('a', 64));
+        await Assert.That(publication.PayloadLength).IsEqualTo(512);
+        await Assert.That(publication.DeadLetteredAt).IsEqualTo(Now.AddMinutes(1));
+        await Assert.That(publication.FailureCode).IsEqualTo("svix_attempts_exhausted");
+        await Assert.That(() => publication.Resolve(
+                Id(9),
+                "Handled outside the provider.",
+                Now.AddMinutes(3)))
+            .Throws<InvalidOperationException>();
+    }
+
+    [Test]
+    public async Task Resolve_RecordsBoundedOperatorAndReasonExactlyOnce()
+    {
+        var publication = CreatePublication();
+        publication.TryClaim("worker", Now, TimeSpan.FromMinutes(1));
+        publication.BeginAttempt("worker", Now);
+        publication.MarkDeadLettered("worker", "svix_application_missing", Now.AddMinutes(1));
+
+        publication.Resolve(Id(9), "No endpoint is required for this event.", Now.AddMinutes(2));
+
+        await Assert.That(publication.ResolvedByOperatorAccountId).IsEqualTo(Id(9));
+        await Assert.That(publication.ResolutionReason)
+            .IsEqualTo("No endpoint is required for this event.");
+        await Assert.That(publication.ResolvedAt).IsEqualTo(Now.AddMinutes(2));
+        await Assert.That(() => publication.Resolve(Id(8), "Changed", Now.AddMinutes(3)))
+            .Throws<InvalidOperationException>();
+        await Assert.That(() => publication.RequestOperatorRetry(
+                Now.AddMinutes(3),
+                Now.AddHours(12).AddMinutes(3)))
+            .Throws<InvalidOperationException>();
+    }
+
+    [Test]
+    public async Task PayloadRetention_UsesInclusiveThirtyDayBoundaryAndKeepsFingerprint()
+    {
+        var publication = CreatePublication();
+        publication.TryClaim("worker", Now, TimeSpan.FromMinutes(1));
+        publication.BeginAttempt("worker", Now);
+        publication.MarkPublished("worker", "app_opaque", "msg_opaque", Now.AddMinutes(1));
+
+        await Assert.That(publication.TryMarkPayloadPurged(
+            Now.AddDays(30).AddMinutes(1).AddTicks(-1),
+            TimeSpan.FromDays(30))).IsFalse();
+        await Assert.That(publication.TryMarkPayloadPurged(
+            Now.AddDays(30).AddMinutes(1),
+            TimeSpan.FromDays(30))).IsTrue();
+        await Assert.That(publication.PayloadPurgedAt)
+            .IsEqualTo(Now.AddDays(30).AddMinutes(1));
+        await Assert.That(publication.PayloadHash).IsEqualTo(new string('a', 64));
+        await Assert.That(publication.PayloadLength).IsEqualTo(512);
+        await Assert.That(publication.ProviderMessageReference).IsEqualTo("msg_opaque");
+        await Assert.That(publication.TryMarkPayloadPurged(
+            Now.AddDays(31),
+            TimeSpan.FromDays(30))).IsFalse();
+    }
+
+    [Test]
+    public async Task PayloadRetention_NeverPurgesUnresolvedDeadLetterOrEligibleWork()
+    {
+        foreach (var publication in PublicationsInNonPurgeableStates())
+        {
+            await Assert.That(publication.TryMarkPayloadPurged(
+                Now.AddDays(90),
+                TimeSpan.FromDays(30))).IsFalse();
+            await Assert.That(publication.PayloadPurgedAt).IsNull();
+        }
+
+        var resolved = CreatePublication();
+        resolved.TryClaim("worker", Now, TimeSpan.FromMinutes(1));
+        resolved.BeginAttempt("worker", Now);
+        resolved.MarkDeadLettered("worker", "svix_rejected", Now.AddMinutes(1));
+        resolved.Resolve(Id(9), "Reviewed and closed.", Now.AddMinutes(2));
+
+        await Assert.That(resolved.TryMarkPayloadPurged(
+            Now.AddDays(30).AddMinutes(1),
+            TimeSpan.FromDays(30))).IsFalse();
+        await Assert.That(resolved.TryMarkPayloadPurged(
+            Now.AddDays(30).AddMinutes(2),
+            TimeSpan.FromDays(30))).IsTrue();
     }
 
     [Test]
@@ -229,7 +326,23 @@ public sealed class OutboundWebhookPublicationTests
         }
     }
 
-    private static OutboundWebhookPublication CreatePublication() =>
+    [Test]
+    public async Task CorrelationAndTraceParent_AreBoundedAtTheDomainBoundary()
+    {
+        const string traceParent = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01";
+        OutboundWebhookPublication publication = CreatePublication("business-correlation", traceParent);
+
+        await Assert.That(publication.CorrelationId).IsEqualTo("business-correlation");
+        await Assert.That(publication.TraceParent).IsEqualTo(traceParent);
+        await Assert.That(() => CreatePublication(string.Empty, null)).Throws<ArgumentException>();
+        await Assert.That(() => CreatePublication(new string('x', 201), null)).Throws<ArgumentException>();
+        await Assert.That(() => CreatePublication("correlation", "not-a-trace-parent"))
+            .Throws<ArgumentException>();
+    }
+
+    private static OutboundWebhookPublication CreatePublication(
+        string correlationId = "correlation-publication",
+        string? traceParent = null) =>
         OutboundWebhookPublication.Create(
             Id(1),
             Id(2),
@@ -241,7 +354,35 @@ public sealed class OutboundWebhookPublicationTests
             1,
             new string('a', 64),
             512,
+            correlationId,
+            traceParent,
             Now);
+
+    private static IReadOnlyList<OutboundWebhookPublication> PublicationsInNonPurgeableStates()
+    {
+        var pending = CreatePublication();
+        var claimed = CreatePublication();
+        claimed.TryClaim("worker", Now, TimeSpan.FromMinutes(1));
+        var retry = CreatePublication();
+        retry.TryClaim("worker", Now, TimeSpan.FromMinutes(1));
+        retry.BeginAttempt("worker", Now);
+        retry.MarkRetryableFailure("worker", "svix_unavailable", Now, Now.AddMinutes(1));
+        var ambiguous = CreatePublication();
+        ambiguous.TryClaim("worker", Now, TimeSpan.FromMinutes(1));
+        ambiguous.BeginAttempt("worker", Now);
+        ambiguous.MarkAmbiguous(
+            "worker",
+            "app_opaque",
+            "svix_ambiguous",
+            Now,
+            Now.AddMinutes(1),
+            Now.AddHours(12));
+        var deadLettered = CreatePublication();
+        deadLettered.TryClaim("worker", Now, TimeSpan.FromMinutes(1));
+        deadLettered.BeginAttempt("worker", Now);
+        deadLettered.MarkDeadLettered("worker", "svix_rejected", Now.AddMinutes(1));
+        return [pending, claimed, retry, ambiguous, deadLettered];
+    }
 
     private static Guid Id(byte value)
     {

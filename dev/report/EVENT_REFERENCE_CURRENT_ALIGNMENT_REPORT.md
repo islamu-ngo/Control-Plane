@@ -3,13 +3,13 @@
 
 # Event Reference Current Alignment Report
 
-> Status: Current-state research complete; implementation work not started by this report.
+> Status: Current-state research complete; implementation active. Of 29 todos, 17 are confirmed, 0 are ready-for-reverify, 2 are in progress, 9 are not started, and 1 is blocked at its remaining runtime acceptance.
 >
-> Target: `/home/amir/ISLAMU/Github/Event-Control-Plane`, branch `main`, baseline `bc6508a5c5948f242d8dbbc35fd04c4249cb3d14`.
+> Target: `/home/amir/ISLAMU/Github/Event-Control-Plane`, branch `main`, current recorded HEAD `707d0bdc2d25264d1b7b83b61f902282870f57d8` plus this report's active private working tree.
 >
-> Reference: `/home/amir/ISLAMU/Github/Event`, branch `develop`, baseline `aefa7797054c58a1233267835417aea46830b050` plus the pre-existing working-tree changes listed by `git status` on 2026-07-18.
+> Reference: `/home/amir/ISLAMU/Github/Event`, branch `develop`, current recorded HEAD `8f62253c2589aea8512802e3d722c7a37f4c0aac` plus the user-owned working tree observed on 2026-07-20, including the active optional retained erasure-authority implementation.
 >
-> Report date: 2026-07-18, Europe/Brussels.
+> Report date: 2026-07-20, Europe/Brussels.
 >
 > Supersedes as a current implementation guide: `dev/report/EVENT_REFERENCE_ALIGNMENT_REPORT.md`. The earlier report remains a useful 2026-07-14 historical decision record.
 
@@ -77,6 +77,12 @@ The private API is now controller-first MVC. Keep it that way. The previous repo
 
 Executed behavior outranks comments, plans, and string-search architecture tests. A green solution build does not prove an isolated Docker build, a Blazor circuit event, provider acceptance ambiguity, or a real restore.
 
+### 3.6 Optional retained erasure authority is managed deployment intent
+
+Event's approved location-erasure durability contract has exactly two modes: `ApplicationDatabase` is the one-database default and keeps erasure transactional, while `RetainedAuthority` is an explicit higher-assurance deployment that adds an independently retained PostgreSQL authority so pre-erasure application backups can be corrected before traffic. Secret presence must never activate retained mode, retained failures must never fall back, and a second database in the same restore set must not be advertised as protection.
+
+Control Plane now represents this as typed deployment intent and opaque secret references. Retained mode receives a separate PostgreSQL service and volume, and the canonical mode/connection settings flow only to Event migration and API services—never Event UI, public responses, health details, logs, audit, or retained evidence. The private schema, migration, generated contracts, manifest graphs, UI, and recovery documentation are confirmed by the Todo 29 evidence. The public Event implementation is still active under `dev/active/optional-retained-erasure-authority/`; Control Plane must not claim released cross-repository compatibility before the public final audit ships.
+
 ## 4. Evidence Method and Limitations
 
 ### 4.1 Evidence order
@@ -143,9 +149,55 @@ The maturity gap has moved. It is now concentrated in five areas:
 | UI lifecycle behavior | Good breadth; customer-detail race and coverage gaps | Implement P1 |
 | Design and accessibility | Strong identity and basics; measurable responsive/contrast gaps | Implement P1/P2 |
 | Operations and recovery | Good topology/config artifacts; drills are mostly documentary | Implement P1 |
+| Managed Event erasure durability | Private typed intent, persistence, generated contracts, parsed manifests, UI, and restore semantics implement the approved two-mode design; public runtime release remains in progress | Retain and enforce |
 | Dependencies and generated contracts | Strong lockfile/central-package practice | Retain and enforce |
 | Test breadth | Large and useful; two architecture tests currently fail | Repair P0/P1 |
 | CI and repository governance | Below both the implementation and intended quality bar | Implement P1 |
+
+### 5.3 Live implementation progress (2026-07-20 Europe/Brussels)
+
+This is a live execution overlay, not a change to the decisions or acceptance criteria in this report. **Confirmed** requires both a checked todo in `.omo/plans/event-reference-current-alignment-implementation.md` and a confirmed `task-completed` record for this plan in `.omo/start-work/ledger.jsonl`. **Ready-for-reverify** means implementation evidence exists but fresh independent confirmation is absent or a prior final verdict was not confirmed. **In progress** means implementation, diagnosis, or evidence closure remains active. **Not started** means the plan remains unchecked and the current-plan ledger has no accepted task evidence. **Blocked** means the remaining acceptance cannot be executed safely under the current conditions.
+
+| Todo | Live status | Exact current evidence | Residual blocker or next proof |
+|---|---|---|---|
+| 1. Architecture gates and local provider ports | **Blocked** | `.omo/evidence/event-reference-current-alignment/task-1/verification.md`; `.omo/evidence/event-reference-current-alignment/task-1/apphost-concurrency/runtime-recovery.md` | Source, build, architecture, manifest, and private dynamic-binding evidence are green. The dual-AppHost runtime remains unconfirmed because every usable unchanged public profile attaches a pre-existing public volume; do not run it again until a safe isolated public profile exists or the user explicitly authorizes that attachment. |
+| 2. Exact reproducible release inputs/images | **Confirmed** | `.omo/evidence/event-reference-current-alignment/task-2/release-images/docker-runtime-verification.md`; `.omo/start-work/ledger.jsonl` | None for Todo 2; later aggregate release/restore gates remain separate todos. |
+| 3. Production configuration and process health | **Confirmed** | `.omo/evidence/event-reference-current-alignment/task-3/config-health/README.md`; `.omo/evidence/event-reference-current-alignment/task-3/config-health/apphost-runtime.md`; `.omo/evidence/event-reference-current-alignment/task-3/config-health/apphost-runtime-migration-failure.md`; `.omo/start-work/ledger.jsonl` | None for Todo 3; worker and independent private-only runs passed initial/replayed migrations, dependency health transitions, explicit API `WaitForCompletion`, live local-token expiry contrast, source suites/builds, and exact cleanup. The historical exit `1` remains honestly unattributed because its exception was not retained. |
+| 4. Provenance/reference observation boundary | **Confirmed** | `.omo/start-work/artifacts/task-4/boundary/evidence.md`; `.omo/start-work/ledger.jsonl` | None for Todo 4. |
+| 5. Interactive Server bearer continuity | **Confirmed** | `.omo/evidence/event-reference-current-alignment/task-5/adversarial-verify.json`; `.omo/start-work/ledger.jsonl` | None for Todo 5. |
+| 6. Retry-safe transaction contract | **Confirmed** | `.omo/evidence/task-6/uow/postgres-runtime/README.md`; `.omo/start-work/ledger.jsonl` | None for Todo 6. |
+| 7. Durable credential-file reconciliation | **Confirmed** | `.omo/evidence/event-reference-current-alignment/task-7/credential-crash-matrix/README.md`; `scripts/qa/todo7-credential-crash-recovery.sh`; `tests/Event.ControlPlane.CredentialCrashHarness/Event.ControlPlane.CredentialCrashHarness.csproj`; `.omo/start-work/ledger.jsonl` | None for Todo 7. |
+| 8. Registration/cache/request-universe/actor-kind closure | **Confirmed** | `.omo/evidence/event-reference-current-alignment/task-8/http-auth/README.md`; `.omo/start-work/ledger.jsonl` | None for Todo 8. |
+| 9. Svix acceptance fence and transport truth | **Confirmed** | `.omo/evidence/event-reference-current-alignment/task-9/svix-acceptance/README.md`; `.omo/start-work/ledger.jsonl` | None for Todo 9. |
+| 10. Fair Svix reconciliation and lease semantics | **Confirmed** | `.omo/evidence/event-reference-current-alignment/task-10/svix-fairness/README.md`; `.omo/start-work/ledger.jsonl` | None for Todo 10. |
+| 11. BFF readiness and authority refresh | **In progress** | `.omo/evidence/event-reference-current-alignment/task-11/bff-readiness-authority/README.md`; `.omo/evidence/event-reference-current-alignment/task-11/bff-readiness-authority/VERIFIER.md`; `.omo/start-work/ledger.jsonl` | All seven earlier verifier findings were implemented; current local gates and the focused exact-process API stop/restart lane pass. The final full Aspire/Keycloak re-verification was interrupted and is no longer authorized because the user prohibited further Aspire/container-heavy local runs, so Todo 11 remains unconfirmed without mislabeling the partial provider result. |
+| 12. Strict JSON and RFC 7807/OpenAPI contract | **Confirmed** | `.omo/evidence/event-reference-current-alignment/task-12/http-contract/README.md`; `.omo/start-work/ledger.jsonl` | None for Todo 12; final regeneration remains Todo 21. |
+| 13. Actor-partitioned limits and workload timeouts | **Confirmed** | `.omo/evidence/event-reference-current-alignment/task-13/workload-policies/README.md`; `.omo/start-work/ledger.jsonl` | None for Todo 13. |
+| 14. Server/client HAL contracts and relation ledger | **Confirmed** | `.omo/evidence/event-reference-current-alignment/task-14/hal-ledger/verification.md`; `src/Event.ControlPlane.Client/Contracts/ControlPlanePageHalTargets.cs`; `tests/Event.ControlPlane.Migration.CharacterizationTests/ControlPlaneHalRelationLedgerTests.cs`; `tests/Event.ControlPlane.Migration.CharacterizationTests/ControlPlaneProductionHalPageMatrixTests.cs`; `.omo/start-work/ledger.jsonl` | None for Todo 14. |
+| 15. Customer-detail stale-work lifecycle | **Confirmed** | `.omo/evidence/event-reference-current-alignment/task-15/customer-lifecycle/visual/README.md`; `.omo/start-work/ledger.jsonl` | None for Todo 15; the final mobile action squeeze and CSS-isolation loss were corrected before independent functional and visual confirmation. |
+| 16. Deployment-operation resume | **Confirmed** | `.omo/evidence/event-reference-current-alignment/task-16/deployment-resume/README.md`; `.omo/start-work/ledger.jsonl` | None for Todo 16. |
+| 17. Svix dead-letter operations and retention | **Confirmed** | `.omo/evidence/event-reference-current-alignment/task-17/webhook-operations/README.md`; `tests/Event.ControlPlane.Persistence.IntegrationTests/OutboundWebhookPublicationOperationsPostgreSqlTests.cs`; `.omo/start-work/ledger.jsonl` | None for Todo 17; worker and independent verifier both passed the full non-provider matrix, real PostgreSQL 3/3, Cerbos 241/241, deterministic contracts, source audit, redaction checks, and exact provider cleanup. |
+| 18. Svix telemetry and business correlation | **In progress** | `.omo/plans/event-reference-current-alignment-implementation.md`; `.omo/start-work/ledger.jsonl` | Implementation is active after Todo 17 confirmation. A new corrective migration will preserve the confirmed Todo 17 artifact while adding bounded correlation/trace context; listener tests, real trace evidence, provider-backed migration proof, and independent verification remain required. |
+| 29. Optional retained erasure-authority deployment | **Confirmed** | `.omo/evidence/event-reference-current-alignment/task-29/retained-erasure-authority/VERIFIER.md`; `.omo/evidence/event-reference-current-alignment/task-29/retained-erasure-authority/visual/README.md`; `.omo/evidence/event-reference-current-alignment/task-29/retained-erasure-authority/upstream-observation.md`; `.omo/start-work/ledger.jsonl` | None for the private Todo 29 contract. The default and retained graphs, opaque-secret boundary, schema-v2 compatibility, schema-v3 migration, deterministic generated contracts, UI behavior, and independent restore semantics are confirmed without Aspire or containers. Public OREA-000 through OREA-130 are observed confirmed and OREA-140 remains current, so released cross-repository compatibility is intentionally not claimed. |
+| 19. Complete endpoint posture inventory | **Not started** | `.omo/plans/event-reference-current-alignment-implementation.md`; `.omo/start-work/ledger.jsonl` | Todo 29's managed Event deployment prerequisite is confirmed; Todo 19 still waits for the remaining route-stabilization dependencies through Todo 18, and no accepted Todo 19 evidence exists. |
+| 20. Operation-specific idempotency | **Not started** | `.omo/plans/event-reference-current-alignment-implementation.md`; `.omo/start-work/ledger.jsonl` | Depends on Todos 6, 7, and 19; no accepted Todo 20 evidence exists. |
+| 21. Final contracts, clients, locks, and repeated builds | **Not started** | `.omo/plans/event-reference-current-alignment-implementation.md`; `.omo/start-work/ledger.jsonl` | Todo 29's generated deployment contracts are confirmed; final regeneration still waits for stabilized routes/contracts through Todo 20, and no accepted Todo 21 evidence exists. |
+| 22. Populated migrations, concurrent migrators, and leases | **Not started** | `.omo/plans/event-reference-current-alignment-implementation.md`; `.omo/start-work/ledger.jsonl` | Waits for the corrective migrations and provider work; no accepted Todo 22 evidence exists. |
+| 23. Responsive, contrast, token, and command-status behavior | **Confirmed** | `.omo/evidence/event-reference-current-alignment/task-23/design-a11y/README.md`; `.omo/evidence/event-reference-current-alignment/task-23/design-a11y/visual/`; `.omo/start-work/ledger.jsonl` | None for Todo 23; independent functional verification passed Migration 68/68, Architecture 187/187, Blazor 73/73 and zero-warning product builds, while two fresh visual reviewers passed all 21 final route/viewport captures. |
+| 24. Semantic recovery-set validation | **Not started** | `.omo/plans/event-reference-current-alignment-implementation.md`; `.omo/start-work/ledger.jsonl` | Todo 29 confirms that the managed authority database is excluded from the Control Plane's own recovery set; aggregate validation still depends on Todos 2, 17, and 22. |
+| 25. Isolated restore-and-operate evidence | **Not started** | `.omo/plans/event-reference-current-alignment-implementation.md`; `.omo/start-work/ledger.jsonl` | Todo 29's topology prerequisite is confirmed; the remaining runtime, migration, telemetry, and recovery prerequisites have no accepted Todo 25 evidence yet. |
+| 26. Mandatory CI and repository rules | **Not started** | `.omo/plans/event-reference-current-alignment-implementation.md`; `.omo/start-work/ledger.jsonl` | Waits for the named checks and runtime proofs to exist; no accepted Todo 26 evidence exists. |
+| 27. Governance/operations/provenance reconciliation | **Not started** | `.omo/plans/event-reference-current-alignment-implementation.md`; `.omo/start-work/ledger.jsonl` | Waits for implementation decisions through Todo 26; no accepted Todo 27 evidence exists. |
+| 28. Authenticated seven-route browser lane | **Not started** | `.omo/plans/event-reference-current-alignment-implementation.md`; `.omo/start-work/ledger.jsonl` | Final-wave prerequisites remain open; no accepted Todo 28 evidence exists. |
+
+#### QA incidents and local-history containment
+
+Two runtime-QA incidents remain part of the live evidence and are not converted into successful acceptance:
+
+1. A diagnostic command emitted runtime environment and short-lived dashboard material into transient tool output. No value, credential, process identifier, or sensitive local path is reproduced or retained in this report; task runtime resources were stopped and retained evidence was scanned. Receipt: `.omo/evidence/event-reference-current-alignment/task-1/apphost-concurrency/secret-hygiene-incident.md`.
+2. An invalid public AppHost profile selection fell back to a default profile and attached pre-existing public named volumes before the run was stopped. No volume was deleted, reset, restored, renamed, or repaired; persistent impact remains unknown, so the dual-runtime acceptance is blocked. Receipt: `.omo/evidence/event-reference-current-alignment/task-1/apphost-concurrency/runtime-recovery.md`.
+
+Implementation also created 15 local commits despite the plan's explicit `Commit: N` boundary. They are preserved on `main` from baseline `bc6508a` through current `707d0bd`; no reset, amend, rebase, or history rewrite was used to conceal the mutation. The executable local `.git/hooks/pre-commit` now exits nonzero and blocks further commits while this plan remains active. Nothing in this live status authorizes staging, committing, pushing, or rewriting those commits.
 
 ## 6. What Changed Since the Earlier Report
 

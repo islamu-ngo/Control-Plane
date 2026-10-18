@@ -200,6 +200,37 @@
     </fieldset>
 
     <fieldset class="control-plane-deployment-specification__group">
+        <legend>Location privacy erasure durability</legend>
+        <div class="control-plane-deployment-specification__grid">
+            <MudSelect T="ControlPlaneLocationPrivacyErasureDurabilityMode"
+                       Value="@_locationPrivacyErasureDurabilityMode"
+                       ValueChanged="SetErasureDurabilityMode"
+                       Label="Erasure durability"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Required="true">
+                <MudSelectItem T="ControlPlaneLocationPrivacyErasureDurabilityMode"
+                               Value="@ControlPlaneLocationPrivacyErasureDurabilityMode.ApplicationDatabase">
+                    Application database
+                </MudSelectItem>
+                <MudSelectItem T="ControlPlaneLocationPrivacyErasureDurabilityMode"
+                               Value="@ControlPlaneLocationPrivacyErasureDurabilityMode.RetainedAuthority">
+                    Retained authority
+                </MudSelectItem>
+            </MudSelect>
+            @if (_locationPrivacyErasureDurabilityMode ==
+                ControlPlaneLocationPrivacyErasureDurabilityMode.ApplicationDatabase)
+            {
+                <p>Transactional erasure without pre-erasure-backup replay protection.</p>
+            }
+            else
+            {
+                <p>An independent retained authority is replayed before traffic.</p>
+            }
+        </div>
+    </fieldset>
+
+    <fieldset class="control-plane-deployment-specification__group">
         <legend>Secret references</legend>
         <div class="control-plane-deployment-specification__grid">
             <MudTextField @bind-Value="_databaseCredentials"
@@ -274,6 +305,19 @@
                           InputType="InputType.Password"
                           MaxLength="500"
                           autocomplete="off" />
+            @if (_locationPrivacyErasureDurabilityMode ==
+                ControlPlaneLocationPrivacyErasureDurabilityMode.RetainedAuthority)
+            {
+                <MudTextField @bind-Value="_locationPrivacyAuthority"
+                              Label="Authority secret reference"
+                              HelperText="Opaque secret:// reference for the independently retained authority."
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Required="true"
+                              InputType="InputType.Password"
+                              MaxLength="500"
+                              autocomplete="off" />
+            }
         </div>
     </fieldset>
 
@@ -303,7 +347,7 @@
 @code {
     private MudForm _form = null!;
     private ControlPlaneDeploymentSpecification? _loadedSpecification;
-    private int _schemaVersion = 2;
+    private int _schemaVersion = 3;
     private ControlPlaneEventDeploymentMode _eventDeploymentMode = ControlPlaneEventDeploymentMode.SingleTenant;
     private ControlPlaneInfrastructurePlacement _infrastructurePlacement =
         ControlPlaneInfrastructurePlacement.DedicatedServer;
@@ -324,6 +368,8 @@
     private string? _smtpHost;
     private int? _smtpPort = 587;
     private ControlPlaneBackupProfile _backupProfile = ControlPlaneBackupProfile.Standard7Days;
+    private ControlPlaneLocationPrivacyErasureDurabilityMode _locationPrivacyErasureDurabilityMode =
+        ControlPlaneLocationPrivacyErasureDurabilityMode.ApplicationDatabase;
     private string? _databaseCredentials;
     private string? _setupToken;
     private string? _keycloakClientSecret;
@@ -332,6 +378,7 @@
     private string? _objectStorage;
     private string? _smtp;
     private string? _redis;
+    private string? _locationPrivacyAuthority;
     private string? _validationMessage;
 
     [Parameter] public ControlPlaneDeploymentSpecification? Specification { get; set; }
@@ -348,7 +395,7 @@
         }
 
         _loadedSpecification = Specification;
-        _schemaVersion = Specification.SchemaVersion;
+        _schemaVersion = Math.Max(3, Specification.SchemaVersion);
         _eventDeploymentMode = Specification.EventDeploymentMode;
         _infrastructurePlacement = Specification.InfrastructurePlacement;
         _releaseChannel = Specification.ReleaseChannel;
@@ -368,6 +415,7 @@
         _smtpHost = Specification.SmtpHost;
         _smtpPort = Specification.SmtpPort ?? 587;
         _backupProfile = Specification.BackupProfile;
+        _locationPrivacyErasureDurabilityMode = Specification.LocationPrivacyErasureDurabilityMode;
         _databaseCredentials = Specification.Secrets.DatabaseCredentials;
         _setupToken = Specification.Secrets.SetupToken;
         _keycloakClientSecret = Specification.Secrets.KeycloakClientSecret;
@@ -376,6 +424,7 @@
         _objectStorage = Specification.Secrets.ObjectStorage;
         _smtp = Specification.Secrets.Smtp;
         _redis = Specification.Secrets.Redis;
+        _locationPrivacyAuthority = Specification.Secrets.LocationPrivacyAuthority;
         _validationMessage = null;
     }
 
@@ -413,14 +462,18 @@
             || !ConditionalSecret(_keycloakMode == ControlPlaneKeycloakMode.Managed, _keycloakDatabase)
             || !ConditionalSecret(_storageMode == ControlPlaneStorageMode.S3Compatible, _objectStorage)
             || !ConditionalSecret(_emailMode == ControlPlaneEmailMode.ExternalSmtp, _smtp)
-            || !OptionalSecret(_redis))
+            || !OptionalSecret(_redis)
+            || !ConditionalSecret(
+                _locationPrivacyErasureDurabilityMode ==
+                    ControlPlaneLocationPrivacyErasureDurabilityMode.RetainedAuthority,
+                _locationPrivacyAuthority))
         {
             _validationMessage = "Endpoints must use HTTPS and secret references must use the secret:// scheme.";
             return false;
         }
 
         specification = new ControlPlaneDeploymentSpecification(
-            2,
+            _schemaVersion,
             _eventDeploymentMode,
             _infrastructurePlacement,
             _releaseChannel,
@@ -452,8 +505,25 @@
                 _keycloakMode == ControlPlaneKeycloakMode.Managed ? Required(_keycloakDatabase) : null,
                 _storageMode == ControlPlaneStorageMode.S3Compatible ? Required(_objectStorage) : null,
                 _emailMode == ControlPlaneEmailMode.ExternalSmtp ? Required(_smtp) : null,
-                Optional(_redis)));
+                Optional(_redis),
+                _locationPrivacyErasureDurabilityMode ==
+                    ControlPlaneLocationPrivacyErasureDurabilityMode.RetainedAuthority
+                    ? Required(_locationPrivacyAuthority)
+                    : null),
+            _locationPrivacyErasureDurabilityMode);
         return true;
+    }
+
+    private void SetErasureDurabilityMode(
+        ControlPlaneLocationPrivacyErasureDurabilityMode mode)
+    {
+        _locationPrivacyErasureDurabilityMode = mode;
+        if (mode == ControlPlaneLocationPrivacyErasureDurabilityMode.ApplicationDatabase)
+        {
+            _locationPrivacyAuthority = null;
+        }
+
+        _validationMessage = null;
     }
 
     private static bool TryConditionalHttpsEndpoint(bool required, string? value, out Uri? uri)

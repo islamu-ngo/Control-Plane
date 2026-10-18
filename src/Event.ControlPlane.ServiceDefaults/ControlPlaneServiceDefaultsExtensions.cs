@@ -18,6 +18,8 @@ namespace Event.ControlPlane.ServiceDefaults;
 
 public static class ControlPlaneServiceDefaultsExtensions
 {
+    private const string SuppressHttpClientTraceOptionName =
+        "Event.ControlPlane.SuppressHttpClientTrace";
     public const string ActivitySourceName = "Event.ControlPlane";
     public const string MeterName = "Event.ControlPlane";
     public const int ManagementPort = 9090;
@@ -38,7 +40,12 @@ public static class ControlPlaneServiceDefaultsExtensions
                 .AddSource(ActivitySourceName)
                 .AddAspNetCoreInstrumentation(options =>
                     options.Filter = context => !IsOperationalEndpoint(context.Request.Path))
-                .AddHttpClientInstrumentation()
+                .AddHttpClientInstrumentation(options =>
+                    options.FilterHttpRequestMessage = request =>
+                        !request.Options.TryGetValue(
+                            new HttpRequestOptionsKey<bool>(SuppressHttpClientTraceOptionName),
+                            out bool suppress)
+                        || !suppress)
                 .AddNpgsql());
         if (!string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]))
         {
@@ -50,7 +57,16 @@ public static class ControlPlaneServiceDefaultsExtensions
         if (includeOidcReadiness)
         {
             builder.Services.AddHttpClient(OidcDiscoveryHealthCheck.HttpClientName, client =>
-                client.Timeout = OidcDiscoveryHealthCheck.Timeout);
+                client.Timeout = OidcDiscoveryHealthCheck.Timeout)
+                .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+                {
+                    UseCookies = false,
+                    AllowAutoRedirect = false,
+                    AutomaticDecompression = System.Net.DecompressionMethods.None,
+                    MaxResponseHeadersLength = 16,
+                    ConnectTimeout = TimeSpan.FromSeconds(5)
+                })
+                .RemoveAllLoggers();
             healthChecks.AddCheck<OidcDiscoveryHealthCheck>(
                 "oidc-discovery",
                 failureStatus: HealthStatus.Unhealthy,

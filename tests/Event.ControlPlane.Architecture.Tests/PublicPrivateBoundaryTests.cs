@@ -1,7 +1,7 @@
 // ABOUTME: Verifies immutable import provenance separately from mutable reference observations.
 // ABOUTME: Exercises every supported project, package, and path escape across the repository boundary.
 
-using System.Diagnostics;
+using Event.ControlPlane.Boundary;
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -66,17 +66,12 @@ public sealed class PublicPrivateBoundaryTests
         await Assert.That(Convert.ToHexStringLower(SHA256.HashData(status)))
             .IsEqualTo(reference.GetProperty("literalStatusSha256").GetString());
 
-        string checker = await File.ReadAllTextAsync(Path.Combine(root, "scripts/check-public-private-boundary.sh"));
-        await Assert.That(checker).Contains("--verify-current-reference");
-        await Assert.That(checker).Contains("--scan-private");
-        await Assert.That(checker).Contains("--scan-public");
+        BoundaryVerifier.VerifyPrivate(root);
     }
 
     [Test]
     public async Task DependencyScanner_RejectsEverySupportedEscapeAndAllowsLocalReferences()
     {
-        string root = FindRepositoryRoot();
-        string scanner = Path.Combine(root, "scripts/check-public-private-boundary.sh");
         string fixtureRoot = Path.Combine(Path.GetTempPath(), $"control-plane-boundary-{Guid.NewGuid():N}");
         Directory.CreateDirectory(fixtureRoot);
 
@@ -91,6 +86,8 @@ public sealed class PublicPrivateBoundaryTests
                 ["download.targets"] = "<Project><PackageDownload Include=\"ISLAMU.Event.Contracts\" Version=\"[1.0.0]\" /></Project>",
                 ["hint.props"] = "<Project><HintPath>..\\Event\\artifacts\\Event.dll</HintPath></Project>",
                 ["import.targets"] = "<Project><Import Project=\"/home/amir/ISLAMU/Github/Event/build/Event.targets\" /></Project>",
+                ["build.proj"] = "<Project><ProjectReference Update='../../Event/Event.csproj' /></Project>",
+                ["restore.props"] = "<Project><RestoreAdditionalProjectSources>../Event/packages</RestoreAdditionalProjectSources></Project>",
                 ["solution.slnx"] = "<Solution><Project Path=\"..\\Event\\src\\Explore.API\\Explore.API.csproj\" /></Solution>",
                 ["NuGet.config"] = "<configuration><packageSources><add key=\"event\" value=\"../Event/packages\" /></packageSources></configuration>",
                 ["packages.lock.json"] = "{\"version\":2,\"dependencies\":{\"net10.0\":{\"Event.Contracts\":{\"type\":\"Direct\",\"requested\":\"[1.0.0, )\",\"resolved\":\"1.0.0\"}}}}"
@@ -104,18 +101,21 @@ public sealed class PublicPrivateBoundaryTests
                 ["download.targets"] = "<Project><PackageDownload Include=\"ISLAMU.Event.ControlPlane.Client\" Version=\"[1.0.0]\" /></Project>",
                 ["hint.props"] = "<Project><HintPath>..\\Event-Control-Plane\\artifacts\\ControlPlane.dll</HintPath></Project>",
                 ["import.targets"] = "<Project><Import Project=\"/home/amir/ISLAMU/Github/Event-Control-Plane/build/private.targets\" /></Project>",
+                ["build.proj"] = "<Project><PackageReference Update='Event.ControlPlane.Contracts' /></Project>",
+                ["restore.props"] = "<Project><RestoreFallbackFolders>../Event-Control-Plane/packages</RestoreFallbackFolders></Project>",
                 ["solution.slnx"] = "<Solution><Project Path=\"..\\Event-Control-Plane\\src\\Event.ControlPlane.API\\Event.ControlPlane.API.csproj\" /></Solution>",
                 ["nuget.config"] = "<configuration><packageSources><add key=\"private\" value=\"../Event-Control-Plane/packages\" /></packageSources></configuration>",
                 ["packages.lock.json"] = "{\"version\":2,\"dependencies\":{\"net10.0\":{\"Event.ControlPlane.Contracts\":{\"type\":\"Direct\",\"requested\":\"[1.0.0, )\",\"resolved\":\"1.0.0\"}}}}"
             };
 
-            await AssertEscapesFail(scanner, fixtureRoot, "--scan-private", privateEscapes);
-            await AssertEscapesFail(scanner, fixtureRoot, "--scan-public", publicEscapes);
+            await AssertEscapesFail(fixtureRoot, isPublic: false, privateEscapes);
+            await AssertEscapesFail(fixtureRoot, isPublic: true, publicEscapes);
 
             var validPrivateMetadata = new Dictionary<string, string>
             {
                 ["repository.props"] = "<Project><RepositoryUrl>https://github.com/islamu-ngo/Event/</RepositoryUrl></Project>",
                 ["comment.targets"] = "<Project><!-- <PackageReference Include='Event.Contracts' /> --></Project>",
+                ["packages.lock.json"] = "{\"version\":2,\"dependencies\":{\"net10.0\":{\"event.controlplane.application\":{\"type\":\"Project\",\"dependencies\":{\"Event.ControlPlane.Domain\":\"[1.0.0, )\"}}}}}",
                 ["valid.csproj"] = "<Project><ProjectReference Include=\"../src/Event.ControlPlane.Domain/Event.ControlPlane.Domain.csproj\" /><PackageReference Include=\"Microsoft.Extensions.Hosting\" /></Project>"
             };
             var validPublicMetadata = new Dictionary<string, string>
@@ -124,8 +124,8 @@ public sealed class PublicPrivateBoundaryTests
                 ["comment.targets"] = "<Project><!-- <PackageReference Include='Event.ControlPlane.Contracts' /> --></Project>",
                 ["valid.csproj"] = "<Project><ProjectReference Include=\"../Explore.Domain/Explore.Domain.csproj\" /><PackageReference Include=\"MediatR\" /></Project>"
             };
-            await AssertFixturesPass(scanner, fixtureRoot, "--scan-private", validPrivateMetadata);
-            await AssertFixturesPass(scanner, fixtureRoot, "--scan-public", validPublicMetadata);
+            await AssertFixturesPass(fixtureRoot, isPublic: false, validPrivateMetadata);
+            await AssertFixturesPass(fixtureRoot, isPublic: true, validPublicMetadata);
         }
         finally
         {
@@ -134,9 +134,8 @@ public sealed class PublicPrivateBoundaryTests
     }
 
     private static async Task AssertEscapesFail(
-        string scanner,
         string fixtureRoot,
-        string mode,
+        bool isPublic,
         IReadOnlyDictionary<string, string> fixtures)
     {
         foreach ((string name, string contents) in fixtures)
@@ -147,19 +146,18 @@ public sealed class PublicPrivateBoundaryTests
             }
 
             await File.WriteAllTextAsync(Path.Combine(fixtureRoot, name), contents);
-            ScannerResult result = await RunScanner(scanner, mode, fixtureRoot);
+            ScannerResult result = RunScanner(isPublic, fixtureRoot);
             if (result.ExitCode == 0)
             {
-                throw new InvalidOperationException($"Boundary scanner accepted prohibited fixture {mode} {name}.");
+                throw new InvalidOperationException($"Boundary scanner accepted prohibited fixture public={isPublic} {name}.");
             }
             await Assert.That(result.Output).Contains("repository boundary");
         }
     }
 
     private static async Task AssertFixturesPass(
-        string scanner,
         string fixtureRoot,
-        string mode,
+        bool isPublic,
         IReadOnlyDictionary<string, string> fixtures)
     {
         foreach ((string name, string contents) in fixtures)
@@ -170,30 +168,26 @@ public sealed class PublicPrivateBoundaryTests
             }
 
             await File.WriteAllTextAsync(Path.Combine(fixtureRoot, name), contents);
-            ScannerResult result = await RunScanner(scanner, mode, fixtureRoot);
+            ScannerResult result = RunScanner(isPublic, fixtureRoot);
             if (result.ExitCode != 0)
             {
                 throw new InvalidOperationException(
-                    $"Boundary scanner rejected valid fixture {mode} {name}: {result.Output}");
+                    $"Boundary scanner rejected valid fixture public={isPublic} {name}: {result.Output}");
             }
         }
     }
 
-    private static async Task<ScannerResult> RunScanner(string scanner, string mode, string fixtureRoot)
+    private static ScannerResult RunScanner(bool isPublic, string fixtureRoot)
     {
-        var startInfo = new ProcessStartInfo("/bin/bash")
+        try
         {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false
-        };
-        startInfo.ArgumentList.Add(scanner);
-        startInfo.ArgumentList.Add(mode);
-        startInfo.ArgumentList.Add(fixtureRoot);
-        using var process = Process.Start(startInfo)!;
-        string output = await process.StandardOutput.ReadToEndAsync() + await process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
-        return new ScannerResult(process.ExitCode, output);
+            DependencyScanner.Scan(fixtureRoot, isPublic);
+            return new ScannerResult(0, string.Empty);
+        }
+        catch (Exception exception)
+        {
+            return new ScannerResult(1, exception.Message);
+        }
     }
 
     private static string FindRepositoryRoot()

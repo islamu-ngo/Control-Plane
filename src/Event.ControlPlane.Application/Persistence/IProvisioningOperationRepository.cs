@@ -26,6 +26,10 @@ public interface IProvisioningOperationRepository
         Guid deploymentId,
         long approvedRevision,
         CancellationToken cancellationToken);
+    Task<ProvisioningOperation?> GetLatestDirectByDeploymentAsync(
+        Guid deploymentId,
+        CancellationToken cancellationToken) =>
+        Task.FromResult<ProvisioningOperation?>(null);
     Task<ProvisioningOperation?> GetActiveByManagedInstanceAsync(
         Guid managedEventInstanceId,
         CancellationToken cancellationToken);

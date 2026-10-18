@@ -144,6 +144,10 @@ public interface IControlPlaneDeploymentService
         Guid deploymentId,
         CancellationToken cancellationToken = default);
 
+    Task<ControlPlaneResult<ControlPlaneProvisioningOperation>> GetLatestOperationAsync(
+        Guid deploymentId,
+        CancellationToken cancellationToken = default);
+
     Task<ControlPlaneResult<ControlPlaneDeploymentRevision>> ApproveAsync(
         Guid deploymentId,
         long revision,
@@ -195,5 +199,26 @@ public interface IControlPlaneManagedInstanceService
     Task<ControlPlaneResult<ControlPlaneProvisioningOperation>> RedeployAsync(
         Guid managedEventInstanceId,
         string idempotencyKey,
+        CancellationToken cancellationToken = default);
+}
+
+public interface IControlPlaneWebhookPublicationService
+{
+    Task<ControlPlaneResult<ControlPlanePage<ControlPlaneWebhookPublication>>> ListAsync(
+        int pageNumber = 1,
+        int pageSize = 50,
+        CancellationToken cancellationToken = default);
+
+    Task<ControlPlaneResult<ControlPlaneWebhookPublication>> GetAsync(
+        Guid publicationId,
+        CancellationToken cancellationToken = default);
+
+    Task<ControlPlaneResult<ControlPlaneWebhookPublication>> RetryAsync(
+        Guid publicationId,
+        CancellationToken cancellationToken = default);
+
+    Task<ControlPlaneResult<ControlPlaneWebhookPublication>> ResolveAsync(
+        Guid publicationId,
+        string reason,
         CancellationToken cancellationToken = default);
 }

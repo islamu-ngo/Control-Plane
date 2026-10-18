@@ -35,6 +35,49 @@ public sealed class LastOwnerRecoveryPostgreSqlTests
 
         await Assert.That(methods).Contains("TryAcquireRuntimeLeaseAsync");
         await Assert.That(methods).Contains("TryAcquireRecoveryLeaseAsync");
+        await Assert.That(typeof(ControlPlaneOperationLease).GetMethod(
+                "ReleaseAsync",
+                [typeof(CancellationToken)]))
+            .IsNotNull();
+    }
+
+    [Test]
+    [Timeout(15_000)]
+    public async Task RealPostgreSql_PreCanceledRuntimeReleaseDropsTheSessionLock(
+        CancellationToken testCancellationToken)
+    {
+        var connectionString = Environment.GetEnvironmentVariable(
+            "CONTROL_PLANE_POSTGRES_TEST_CONNECTION");
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            Skip.Test("Set CONTROL_PLANE_POSTGRES_TEST_CONNECTION to run real PostgreSQL recovery tests.");
+            return;
+        }
+
+        var operationLock = new ControlPlaneExclusiveOperationLock(connectionString);
+        ControlPlaneOperationLease runtime = await operationLock.TryAcquireRuntimeLeaseAsync(
+                testCancellationToken)
+            ?? throw new InvalidOperationException("The runtime lease was not acquired.");
+        try
+        {
+            using var cancellation = new CancellationTokenSource();
+            cancellation.Cancel();
+            try
+            {
+                await runtime.ReleaseAsync(cancellation.Token);
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+            {
+            }
+
+            await using ControlPlaneOperationLease? recovery =
+                await operationLock.TryAcquireRecoveryLeaseAsync(testCancellationToken);
+            await Assert.That(recovery).IsNotNull();
+        }
+        finally
+        {
+            await runtime.DisposeAsync();
+        }
     }
 
     [Test]
@@ -218,13 +261,16 @@ public sealed class LastOwnerRecoveryPostgreSqlTests
                 is_closed boolean NOT NULL,
                 closed_by_operator_account_id uuid NULL REFERENCES operator_accounts(id),
                 closed_at timestamptz NULL,
+                deployment_secret_credential_reference varchar(500) NOT NULL,
                 revision bigint NOT NULL,
                 created_at timestamptz NOT NULL,
-                updated_at timestamptz NOT NULL
+                updated_at timestamptz NOT NULL,
+                CONSTRAINT ck_control_plane_initialization_deployment_secret_reference
+                    CHECK (deployment_secret_credential_reference ~ '^deployment-bootstrap:[0-9a-f]{{32}}$')
             );
             CREATE TABLE audit_entries (
                 id uuid PRIMARY KEY,
-                partner_account_id uuid NOT NULL REFERENCES partner_accounts(id),
+                partner_account_id uuid NULL REFERENCES partner_accounts(id),
                 customer_account_id uuid NULL,
                 deployment_id uuid NULL,
                 actor_kind varchar(30) NOT NULL,

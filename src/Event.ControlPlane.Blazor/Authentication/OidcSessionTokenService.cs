@@ -60,7 +60,24 @@ public sealed class OidcSessionTokenService
             sessionKey,
             expectedSubject: null,
             correlationId,
+            requireProviderValidation: false,
             cancellationToken);
+    }
+
+    internal Task<string?> GetProviderValidatedAccessTokenAsync(
+        AuthenticationTicket ticket,
+        string correlationId,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ticket);
+        return ProtectedTicketStore.TryGetSessionKey(ticket, out var sessionKey)
+            ? GetStoredAccessTokenAsync(
+                sessionKey,
+                expectedSubject: null,
+                correlationId,
+                requireProviderValidation: true,
+                cancellationToken)
+            : Task.FromResult<string?>(null);
     }
 
     internal Task<string?> GetAccessTokenAsync(
@@ -71,6 +88,7 @@ public sealed class OidcSessionTokenService
                 session.SessionKey,
                 session.Subject,
                 session.CircuitId,
+                requireProviderValidation: false,
                 cancellationToken)
             : Task.FromResult<string?>(null);
 
@@ -78,6 +96,7 @@ public sealed class OidcSessionTokenService
         string sessionKey,
         string? expectedSubject,
         string correlationId,
+        bool requireProviderValidation,
         CancellationToken cancellationToken)
     {
         try
@@ -103,6 +122,16 @@ public sealed class OidcSessionTokenService
                 return null;
             }
 
+            ProviderMetadata? metadata = null;
+            if (requireProviderValidation)
+            {
+                metadata = await GetProviderMetadataAsync(correlationId, cancellationToken);
+                if (metadata is null)
+                {
+                    return null;
+                }
+            }
+
             if (TryGetUsableAccessToken(current.Properties, RefreshSkew, out var accessToken))
             {
                 return accessToken;
@@ -116,7 +145,7 @@ public sealed class OidcSessionTokenService
                 return null;
             }
 
-            var metadata = await GetProviderMetadataAsync(correlationId, cancellationToken);
+            metadata ??= await GetProviderMetadataAsync(correlationId, cancellationToken);
             if (metadata?.TokenEndpoint is null)
             {
                 return null;
@@ -302,7 +331,9 @@ public sealed class OidcSessionTokenService
         {
             using var timeout = CreateBackchannelTimeout(cancellationToken);
             using var response = await SendAsync(request, timeout.Token);
-            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > MaximumJsonBytes)
+            if (!response.IsSuccessStatusCode
+                || !HasOAuthJsonContentType(response)
+                || response.Content.Headers.ContentLength > MaximumJsonBytes)
             {
                 LogFailure(correlationId);
                 return null;
@@ -487,6 +518,11 @@ public sealed class OidcSessionTokenService
             tokens.Add(new AuthenticationToken { Name = name, Value = value });
         }
     }
+
+    internal static bool TryGetUsableAccessToken(
+        AuthenticationProperties properties,
+        out string token) =>
+        TryGetUsableAccessToken(properties, RefreshSkew, out token);
 
     private static bool TryGetUsableAccessToken(
         AuthenticationProperties properties,

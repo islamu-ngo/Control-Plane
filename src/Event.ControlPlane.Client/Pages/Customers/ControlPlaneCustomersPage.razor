@@ -69,16 +69,9 @@
         </ControlPlanePanel>
     }
 
-    @if (!string.IsNullOrWhiteSpace(_operationMessage))
-    {
-        <p class="@OperationMessageClass"
-           role="@(_operationFailed ? "alert" : "status")"
-           aria-live="@(_operationFailed ? "assertive" : "polite")"
-           tabindex="-1"
-           @ref="_operationStatus">
-            @_operationMessage
-        </p>
-    }
+    <ControlPlaneCommandStatus Loading="@_creating"
+                               Failed="@_operationFailed"
+                               Message="@_operationMessage" />
 
     @if (_loading)
     {
@@ -173,8 +166,6 @@
     private bool _creating;
     private bool _showCreate;
     private bool _operationFailed;
-    private bool _focusOperationStatus;
-    private ElementReference _operationStatus;
 
     private ControlPlanePage<ControlPlaneCustomer> Customers => _result!.Value!;
 
@@ -204,20 +195,7 @@
         ? "1 customer"
         : $"{Customers.TotalCount:N0} customers";
 
-    private string OperationMessageClass => _operationFailed
-        ? "control-plane-customers__operation control-plane-customers__operation--error"
-        : "control-plane-customers__operation";
-
     protected override Task OnInitializedAsync() => LoadAsync();
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (_focusOperationStatus)
-        {
-            _focusOperationStatus = false;
-            await _operationStatus.FocusAsync();
-        }
-    }
 
     private async Task LoadAsync()
     {
@@ -285,7 +263,6 @@
         {
             _operationFailed = true;
             _operationMessage = ControlPlaneUiText.Problem(result, "Customer creation failed.");
-            _focusOperationStatus = true;
             return;
         }
 
@@ -294,7 +271,6 @@
         _pageNumber = 1;
         ClearCreateForm();
         await LoadAsync();
-        _focusOperationStatus = true;
     }
 
     private async Task PreviousPageAsync()

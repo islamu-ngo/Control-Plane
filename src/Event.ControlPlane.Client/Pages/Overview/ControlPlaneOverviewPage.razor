@@ -334,14 +334,9 @@
         }
     }
 
-    @if (!string.IsNullOrWhiteSpace(_operationMessage))
-    {
-        <p class="instance-dashboard__operation"
-           role="@(_operationFailed ? "alert" : "status")"
-           aria-live="@(_operationFailed ? "assertive" : "polite")"
-           tabindex="-1"
-           @ref="_operationStatus">@_operationMessage</p>
-    }
+    <ControlPlaneCommandStatus Loading="@_actionPending"
+                               Failed="@_operationFailed"
+                               Message="@_operationMessage" />
 </div>
 
 @code {
@@ -359,8 +354,6 @@
     private bool _loading = true;
     private bool _actionPending;
     private bool _operationFailed;
-    private bool _focusOperationStatus;
-    private ElementReference _operationStatus;
 
     private ControlPlaneProviderResourceBinding? ServerBinding =>
         _instance?.Value?.ProviderBindings.FirstOrDefault(binding =>
@@ -441,15 +434,6 @@
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (_focusOperationStatus)
-        {
-            _focusOperationStatus = false;
-            await _operationStatus.FocusAsync();
-        }
-    }
-
     private async Task LoadAsync()
     {
         var generation = ++_instanceGeneration;
@@ -499,7 +483,6 @@
         _redeployIdempotencyKey = null;
         _operationMessage = null;
         _operationFailed = false;
-        _focusOperationStatus = false;
         _actionPending = false;
     }
 
@@ -640,7 +623,6 @@
                 }
             }
 
-            _focusOperationStatus = true;
         }
         finally
         {
@@ -696,7 +678,6 @@
                 }
             }
 
-            _focusOperationStatus = true;
         }
         finally
         {
@@ -767,7 +748,6 @@
                 }
             }
 
-            _focusOperationStatus = true;
         }
         finally
         {
@@ -838,7 +818,6 @@
                 }
             }
 
-            _focusOperationStatus = true;
         }
         finally
         {

@@ -28,11 +28,12 @@ Private implementation work does not authorize relicensing, public source mutati
 Run from the private repository:
 
 ```bash
-scripts/check-public-private-boundary.sh
-scripts/check-public-private-boundary.sh --verify-current-reference
+dotnet run --project tools/Event.ControlPlane.Boundary --configuration Release -- --root .
+dotnet run --project tools/Event.ControlPlane.Boundary --configuration Release -- --root . --public-root ../Event
+dotnet run --project tools/Event.ControlPlane.Boundary --configuration Release -- --root . --public-root ../Event --verify-current-reference
 dotnet build --configuration Release --verbosity quiet
 ```
 
-The default checker uses `xmllint` for dependency-bearing XML nodes and `jq` for lock files. It validates the immutable receipt, current generated-output observation, project/package/download/restore dependency boundary, and literal before/after Event state without mistaking comments or repository metadata for dependencies and without requiring today's Event tree to match a past observation. The opt-in command additionally requires exact remote, branch, HEAD, and literal status equality with the dated observation and fails on drift.
+The C# checker uses native XML/JSON parsing and SHA-256, with no `jq`, `xmllint`, or shell dependency. By default it validates only private immutable receipts, current generated-output observations, and project/package/download/restore dependency boundaries. Comments and repository metadata are not dependencies; malformed documents fail closed. An explicit `--public-root` additionally checks the contracted sibling, its CLA notice, dependency boundary, and literal before/after HEAD and status. `--verify-current-reference` requires that explicit sibling selection and additionally compares its exact remote, branch, HEAD, and literal status with the dated observation. Normal tests use disposable sibling fixtures, never the real public worktree.
 
-Run the public repository's canonical build separately from its own root. A dirty public worktree is recorded as evidence and is never reset, overwritten, or normalized by private Control Plane work. If an external writer changes Event during a check, the checker reports the before/after HEAD and status hashes and asks for a fresh run; it does not repair either state.
+Run the public repository's canonical build separately from its own root. A dirty public worktree is recorded as evidence and is never reset, overwritten, or normalized by private Control Plane work. If an external writer changes Event during a check, the checker fails and requires a fresh run; it does not repair either state.

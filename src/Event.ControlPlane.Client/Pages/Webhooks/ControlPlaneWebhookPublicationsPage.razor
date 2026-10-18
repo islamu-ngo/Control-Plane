@@ -1,0 +1,321 @@
+@* ABOUTME: Gives human administrators a secret-free outbound webhook evidence and recovery surface. *@
+@* ABOUTME: Dispatches retry and resolution only from exact server HAL links on the selected snapshot. *@
+
+@page "/admin/instance/webhooks"
+@implements IDisposable
+@inject IControlPlaneWebhookPublicationService PublicationsService
+@inject IDialogService Dialogs
+
+<PageTitle>Webhooks | Event Control Plane</PageTitle>
+
+<div class="control-plane-webhooks">
+    <ControlPlanePageHeader Title="Webhooks"
+                            Eyebrow="Delivery operations"
+                            Description="Inspect durable publication evidence and recover unresolved dead letters.">
+        <ActionsContent>
+            <ControlPlaneActionButton Variant="Variant.Outlined"
+                                      StartIcon="@Icons.Material.Filled.Refresh"
+                                      Disabled="@IsBusy"
+                                      OnClick="ReloadAsync">
+                Refresh
+            </ControlPlaneActionButton>
+        </ActionsContent>
+    </ControlPlanePageHeader>
+
+    <ControlPlaneCommandStatus Loading="@_commandBusy"
+                               Failed="@_commandFailed"
+                               Message="@_commandMessage" />
+
+    @if (_loading)
+    {
+        <ControlPlanePanel Title="Webhook publications" aria-live="polite">
+            <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+        </ControlPlanePanel>
+    }
+    else if (_publications?.IsSuccess != true || _publications.Value is null)
+    {
+        <ControlPlanePanel Title="Webhooks unavailable">
+            <p class="control-plane-webhooks__message" role="alert">@ListProblem</p>
+        </ControlPlanePanel>
+    }
+    else
+    {
+        <div class="control-plane-webhooks__workspace">
+            <ControlPlanePanel Title="Publication inventory" Description="@CountLabel">
+                @if (Page.Items.Count == 0)
+                {
+                    <p class="control-plane-webhooks__message">No publication evidence is available.</p>
+                }
+                else
+                {
+                    <ul class="control-plane-webhooks__list">
+                        @foreach (var publication in Page.Items)
+                        {
+                            <li class="control-plane-webhooks__item">
+                                <button type="button"
+                                        class="control-plane-webhooks__select"
+                                        aria-current="@(publication.Id == Selected?.Id ? "true" : null)"
+                                        disabled="@IsBusy"
+                                        @onclick="() => SelectAsync(publication.Id)">
+                                    <span class="control-plane-webhooks__event" dir="auto">@publication.EventType</span>
+                                    <span class="control-plane-webhooks__status">@StatusLabel(publication)</span>
+                                    <span class="control-plane-webhooks__time">@publication.CreatedAt.ToLocalTime().ToString("g")</span>
+                                </button>
+                            </li>
+                        }
+                    </ul>
+
+                    @if (Page.TotalPages > 1)
+                    {
+                        <div class="control-plane-webhooks__pagination" aria-label="Publication pages">
+                            <ControlPlaneActionButton Variant="Variant.Outlined"
+                                                      Disabled="@(IsBusy || Page.PageNumber <= 1)"
+                                                      OnClick="PreviousPageAsync">
+                                Previous
+                            </ControlPlaneActionButton>
+                            <span>Page @Page.PageNumber of @Page.TotalPages</span>
+                            <ControlPlaneActionButton Variant="Variant.Outlined"
+                                                      Disabled="@(IsBusy || Page.PageNumber >= Page.TotalPages)"
+                                                      OnClick="NextPageAsync">
+                                Next
+                            </ControlPlaneActionButton>
+                        </div>
+                    }
+                }
+            </ControlPlanePanel>
+
+            @if (_selectionLoading)
+            {
+                <ControlPlanePanel Title="Publication details" aria-live="polite">
+                    <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+                </ControlPlanePanel>
+            }
+            else if (_selection is { IsSuccess: false })
+            {
+                <ControlPlanePanel Title="Publication unavailable">
+                    <p class="control-plane-webhooks__message" role="alert">@SelectionProblem</p>
+                </ControlPlanePanel>
+            }
+            else if (Selected is { } selected)
+            {
+                <ControlPlanePanel Title="Publication details" Description="@selected.Id.ToString("D")">
+                    <dl class="control-plane-webhooks__facts">
+                        <div><dt>Status</dt><dd>@StatusLabel(selected)</dd></div>
+                        <div><dt>Event type</dt><dd dir="auto">@selected.EventType</dd></div>
+                        <div><dt>Owner</dt><dd>@selected.OwnerType / @selected.OwnerId</dd></div>
+                        <div><dt>Customer</dt><dd>@Display(selected.CustomerAccountId)</dd></div>
+                        <div><dt>Attempts</dt><dd>@selected.AttemptCount</dd></div>
+                        <div><dt>Payload size</dt><dd>@selected.PayloadLength bytes</dd></div>
+                        <div><dt>Payload fingerprint</dt><dd class="control-plane-webhooks__hash">@selected.PayloadHash</dd></div>
+                        <div><dt>Failure code</dt><dd>@Display(selected.FailureCode)</dd></div>
+                        <div><dt>Last attempt</dt><dd>@Display(selected.LastAttemptAt)</dd></div>
+                        <div><dt>Resolved</dt><dd>@Display(selected.ResolvedAt)</dd></div>
+                        <div><dt>Payload purged</dt><dd>@Display(selected.PayloadPurgedAt)</dd></div>
+                    </dl>
+
+                    @if (CanRetry(selected) || CanResolve(selected))
+                    {
+                        <div class="control-plane-webhooks__actions">
+                            @if (CanRetry(selected))
+                            {
+                                <ControlPlaneActionButton Color="Color.Warning"
+                                                          Variant="Variant.Outlined"
+                                                          Disabled="@IsBusy"
+                                                          StartIcon="@Icons.Material.Filled.Replay"
+                                                          OnClick="RetryAsync">
+                                    Retry delivery
+                                </ControlPlaneActionButton>
+                            }
+                            @if (CanResolve(selected))
+                            {
+                                <MudTextField T="string"
+                                              @bind-Value="_resolutionReason"
+                                              Label="Resolution reason"
+                                              Variant="Variant.Outlined"
+                                              Margin="Margin.Dense"
+                                              Required="true"
+                                              MaxLength="500"
+                                              Disabled="@IsBusy" />
+                                <ControlPlaneActionButton Disabled="@(IsBusy || !ValidResolutionReason)"
+                                                          StartIcon="@Icons.Material.Filled.TaskAlt"
+                                                          OnClick="ResolveAsync">
+                                    Resolve dead letter
+                                </ControlPlaneActionButton>
+                            }
+                        </div>
+                    }
+                </ControlPlanePanel>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private const int PageSize = 25;
+    private ControlPlaneResult<ControlPlanePage<ControlPlaneWebhookPublication>>? _publications;
+    private ControlPlaneResult<ControlPlaneWebhookPublication>? _selection;
+    private int _pageNumber = 1;
+    private long _loadGeneration;
+    private long _selectionGeneration;
+    private long _commandGeneration;
+    private bool _loading;
+    private bool _selectionLoading;
+    private bool _commandBusy;
+    private bool _commandFailed;
+    private bool _disposed;
+    private string _resolutionReason = string.Empty;
+    private string? _commandMessage;
+
+    private ControlPlanePage<ControlPlaneWebhookPublication> Page => _publications!.Value!;
+    private ControlPlaneWebhookPublication? Selected => _selection?.IsSuccess == true ? _selection.Value : null;
+    private bool IsBusy => _loading || _selectionLoading || _commandBusy;
+    private bool ValidResolutionReason => _resolutionReason.Trim().Length is > 0 and <= 500;
+    private string ListProblem => ControlPlaneUiText.Problem(_publications, "Webhook publications could not be loaded.");
+    private string SelectionProblem => ControlPlaneUiText.Problem(_selection, "The publication could not be loaded.");
+    private string CountLabel => Page.TotalCount == 1 ? "1 publication" : $"{Page.TotalCount:N0} publications";
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var generation = ++_loadGeneration;
+        _loading = true;
+        var result = await PublicationsService.ListAsync(_pageNumber, PageSize);
+        if (!_disposed && generation == _loadGeneration)
+        {
+            _publications = result;
+            _loading = false;
+        }
+    }
+
+    private Task ReloadAsync()
+    {
+        _selection = null;
+        _resolutionReason = string.Empty;
+        ++_selectionGeneration;
+        return LoadAsync();
+    }
+
+    private async Task SelectAsync(Guid publicationId)
+    {
+        var generation = ++_selectionGeneration;
+        _selectionLoading = true;
+        _selection = null;
+        _resolutionReason = string.Empty;
+        var result = await PublicationsService.GetAsync(publicationId);
+        if (!_disposed && generation == _selectionGeneration)
+        {
+            _selection = result;
+            _selectionLoading = false;
+        }
+    }
+
+    private async Task RetryAsync()
+    {
+        if (Selected is not { } selected
+            || !CanRetry(selected)
+            || !await ControlPlaneConfirmation.ShowAsync(
+                Dialogs,
+                "Retry webhook delivery",
+                "Lookup provider acceptance first, then retry the identical retained event only if no acceptance exists.",
+                $"RETRY {selected.Id:D}",
+                "Retry delivery",
+                Color.Warning))
+        {
+            return;
+        }
+
+        await MutateAsync(selected, ControlPlaneLinkRelations.Retry, () => PublicationsService.RetryAsync(selected.Id),
+            "Webhook retry entered provider reconciliation.");
+    }
+
+    private async Task ResolveAsync()
+    {
+        if (Selected is not { } selected || !CanResolve(selected) || !ValidResolutionReason)
+        {
+            return;
+        }
+
+        await MutateAsync(
+            selected,
+            ControlPlaneLinkRelations.Resolve,
+            () => PublicationsService.ResolveAsync(selected.Id, _resolutionReason.Trim()),
+            "Dead-letter publication resolved.");
+    }
+
+    private async Task MutateAsync(
+        ControlPlaneWebhookPublication snapshot,
+        string relation,
+        Func<Task<ControlPlaneResult<ControlPlaneWebhookPublication>>> dispatch,
+        string successMessage)
+    {
+        if (_commandBusy || !ReferenceEquals(snapshot, Selected)
+            || ControlPlanePageHalTargets.WebhookPublication(snapshot.Id, relation) is not { } target
+            || !ControlPlaneHal.HasLink(snapshot, target))
+        {
+            return;
+        }
+
+        var generation = ++_commandGeneration;
+        _commandBusy = true;
+        _commandMessage = null;
+        var result = await ControlPlaneHal.DispatchAsync(snapshot, target, busy: false, dispatch);
+        if (_disposed || generation != _commandGeneration || !ReferenceEquals(snapshot, Selected) || result is null)
+        {
+            return;
+        }
+
+        _commandFailed = !result.IsSuccess;
+        _commandMessage = result.IsSuccess
+            ? successMessage
+            : ControlPlaneUiText.Problem(result, "The webhook command failed.");
+        if (result.IsSuccess)
+        {
+            _selection = result;
+            _resolutionReason = string.Empty;
+            await LoadAsync();
+        }
+        _commandBusy = false;
+    }
+
+    private async Task PreviousPageAsync()
+    {
+        if (!IsBusy && _pageNumber > 1)
+        {
+            _pageNumber--;
+            await ReloadAsync();
+        }
+    }
+
+    private async Task NextPageAsync()
+    {
+        if (!IsBusy && _pageNumber < Page.TotalPages)
+        {
+            _pageNumber++;
+            await ReloadAsync();
+        }
+    }
+
+    private static bool CanRetry(ControlPlaneWebhookPublication publication) =>
+        ControlPlaneHal.HasLink(publication,
+            ControlPlanePageHalTargets.WebhookPublication(publication.Id, ControlPlaneLinkRelations.Retry)!);
+
+    private static bool CanResolve(ControlPlaneWebhookPublication publication) =>
+        ControlPlaneHal.HasLink(publication,
+            ControlPlanePageHalTargets.WebhookPublication(publication.Id, ControlPlaneLinkRelations.Resolve)!);
+
+    private static string StatusLabel(ControlPlaneWebhookPublication publication) =>
+        publication.ResolvedAt is null ? publication.Status.ToString() : "Resolved";
+
+    private static string Display(Guid? value) => value?.ToString("D") ?? "Not attributed";
+    private static string Display(string? value) => string.IsNullOrWhiteSpace(value) ? "Not recorded" : value;
+    private static string Display(DateTimeOffset? value) => value?.ToLocalTime().ToString("g") ?? "Not recorded";
+
+    public void Dispose()
+    {
+        _disposed = true;
+        ++_loadGeneration;
+        ++_selectionGeneration;
+        ++_commandGeneration;
+    }
+}

@@ -3,7 +3,7 @@
 
 # Operations
 
-Last Updated: 2026-07-13 Europe/Brussels
+Last Updated: 2026-07-20 Europe/Brussels
 
 Production deployment, backup/restore, identity/provider credential recovery, ambiguous-operation reconciliation, migration, upgrade/rollback, telemetry alerting, and the deferred R10 exercise ledger are canonical in [`PRODUCTION_OPERATIONS.md`](PRODUCTION_OPERATIONS.md).
 
@@ -62,6 +62,14 @@ Only API `8080` and Blazor `8080` are public proxy upstreams. Keep API managemen
 
 Set `CONTROL_PLANE_INITIALIZATION_SECRET` to a distinct secret of at least 16 characters before the first deployment. Compose maps it only into the API as `ControlPlaneInitialization__DeploymentSecret`; the API encrypts it into `CredentialProtection:CredentialDirectory` on first use. After an open-state API rotation succeeds, update the deployment secret manager to the replacement before recreating or restoring an empty credential volume. See the first-owner and final-Owner procedures in [`PRODUCTION_OPERATIONS.md`](PRODUCTION_OPERATIONS.md).
 
+## Managed Event erasure durability
+
+Managed Event deployment intent accepts only `ApplicationDatabase` and `RetainedAuthority`; `ApplicationDatabase` is the default and still performs transactional erasure. Secret presence never selects retained mode. There is no automatic fallback, automatic downgrade, or hot switch: changing mode is an explicit deployment change followed by restart and the selected Event release's migration/startup gates.
+
+The default shares the erasure ledger's restore domain with application data, so a pre-erasure application backup can reintroduce location PII. Retained mode is higher assurance only when its separate authority database has an independently retained/restored backup set and replay completes before Event traffic. Before enabling it, follow the compatibility gate in [`VERSION_COMPATIBILITY.md`](VERSION_COMPATIBILITY.md) and the managed Event procedure in [`PRODUCTION_OPERATIONS.md`](PRODUCTION_OPERATIONS.md).
+
+When returning to `ApplicationDatabase`, first reconcile and back up both Event databases, then keep the authority database and its backups. The downgrade loses independent replay protection for future erasures and restores; it never deletes retained facts or selects a fallback automatically.
+
 ## Real identity-provider verification
 
 Run `dotnet test --project tests/Event.ControlPlane.PlatformDependencies.IntegrationTests/Event.ControlPlane.PlatformDependencies.IntegrationTests.csproj --configuration Release --verbosity quiet` to exercise both serialized isolated Aspire graphs. The provider-only graph uses the imported development realm, a real browser-code exchange with S256 PKCE, production OIDC/JWT handlers, real refresh and revocation endpoints, private operator persistence, the exact Cerbos bundle, and real Svix behavior. The normal graph additionally proves the complete migration-before-API dependency chain, dynamic Keycloak/Cerbos/Svix endpoint discovery, API/Blazor liveness, exact-bundle readiness, and Svix outage isolation. Readiness is intentionally `Degraded` when no external Coolify connector is configured; AppHost must never provision a fake Coolify resource. Set `CONTROL_PLANE_COOLIFY_TEST_ENDPOINT`, `CONTROL_PLANE_COOLIFY_TEST_TOKEN`, and `CONTROL_PLANE_COOLIFY_TEST_TEAM` to run the opt-in real external probe through the production encrypted credential path. These tests must not be replaced with test authentication, fabricated provider decisions, or local provider substitutes. Aspire testing owns and removes the provider containers; after interruption, use `aspire ps` to confirm that no test AppHost remains before rerunning.
@@ -76,7 +84,7 @@ When the reconnect dialog appears, do not repeat a command: the provider or API 
 
 ## Contract generation
 
-Run `bash scripts/generate-control-plane-contracts.sh` after private API or checked Coolify schema changes. Run `bash scripts/check-generated-contracts.sh` as the release gate; it fails on a stale OpenAPI/client artifact or any byte difference between two consecutive generations. The checked outputs are the private API schema, Blazor API client, and Infrastructure Coolify client. Never hand-edit a generated client.
+Run `dotnet msbuild build/Contracts.proj` after private API or checked Coolify schema changes. `GeneratedContractTests` is the release gate; it fails on a stale OpenAPI/client artifact or any byte difference between two isolated generations without rewriting checked files. The checked outputs are the private API schema, Blazor API client, and Infrastructure Coolify client. Never hand-edit a generated client. Commands and prerequisites are in [`TESTING.md`](TESTING.md).
 
 ## API readiness and drain
 
@@ -108,7 +116,7 @@ The real-provider gate runs a digest-pinned Svix 1.96.1 server with a dedicated 
 
 ## Mandatory dependency failure matrix
 
-`deploy/operations/mandatory-failure-matrix.json` is the executable outage contract for PostgreSQL, Keycloak, Cerbos, Svix, Coolify, and protected credentials. Run `scripts/check-mandatory-failure-matrix.sh` before release. It combines API failure semantics and worker gates, Infrastructure transport and credential failures, and the serialized real-provider graphs. The real gate proves Keycloak login/refresh failure, stale and unavailable Cerbos denial, Svix lost-response ambiguity and queued recovery, and provider restart without process replacement. Coolify degradation closes operation claims until typed reconciliation evidence exists. No scenario permits a local provider, cached authorization allow, changed event identity, blind provider redispatch, or secret-bearing diagnostic.
+`deploy/operations/mandatory-failure-matrix.json` is the executable outage contract for PostgreSQL, Keycloak, Cerbos, Svix, Coolify, and protected credentials. Run the full `dotnet test` release gate in [`TESTING.md`](TESTING.md) before release. It combines API failure semantics and worker gates, Infrastructure transport and credential failures, and the serialized real-provider graphs. The real gate proves Keycloak login/refresh failure, stale and unavailable Cerbos denial, Svix lost-response ambiguity and queued recovery, and provider restart without process replacement. Coolify degradation closes operation claims until typed reconciliation evidence exists. No scenario permits a local provider, cached authorization allow, changed event identity, blind provider redispatch, or secret-bearing diagnostic.
 
 ## Managed-instance reconciliation and incidents
 

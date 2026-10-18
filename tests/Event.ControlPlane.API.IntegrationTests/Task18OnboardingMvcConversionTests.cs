@@ -203,7 +203,7 @@ public sealed class Task18OnboardingMvcConversionTests
         await Assert.That(Hash("src/Event.ControlPlane.API/Operations/ProvisioningOperationRunner.cs"))
             .IsEqualTo("57177a653e802e0f13e53cd7e8ee8c28ec2ccde4687f0cea7db43dbb4b9a31b8");
         await Assert.That(Hash("src/Event.ControlPlane.API/Webhooks/OutboundWebhookPublicationWorker.cs"))
-            .IsEqualTo("c62d16b21d98c392a1e8d6b3775d68ce4a34e3fda8490dd822d1b375d2a9627b");
+            .IsEqualTo("32e3c1afc9d45370f17a636973151c045eb70094084351b162874d54e3ca1030");
         ParameterInfo supportHeader = typeof(ProvisioningOperationController)
             .GetMethod(nameof(ProvisioningOperationController.Get))!
             .GetParameters()

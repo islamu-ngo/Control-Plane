@@ -3,6 +3,7 @@
 
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Event.ControlPlane.Migration.CharacterizationTests;
 
@@ -55,7 +56,6 @@ public sealed class ControlPlaneImportCharacterizationTests
             "src/Event.ControlPlane.Blazor/Clients/ControlPlaneApiClient.g.cs");
         var project = ReadImportedSource("src/Event.ControlPlane.Blazor/Event.ControlPlane.Blazor.csproj");
         var nswag = ReadImportedSource("src/Event.ControlPlane.Blazor/nswag.json");
-        var contractCheck = ReadImportedSource("scripts/check-generated-contracts.sh");
         using JsonDocument provenance = JsonDocument.Parse(
             ReadImportedSource("deploy/provenance/generated-artifacts-current.json"));
         JsonElement approvedArtifact = provenance.RootElement
@@ -76,9 +76,43 @@ public sealed class ControlPlaneImportCharacterizationTests
         await Assert.That(project).Contains("<AutoGen>true</AutoGen>");
         await Assert.That(project).Contains("<DependentUpon>nswag.json</DependentUpon>");
         await Assert.That(nswag).Contains("\"className\": \"ControlPlaneApiClient\"");
-        await Assert.That(nswag).Contains("\"output\": \"Clients/ControlPlaneApiClient.g.cs\"");
-        await Assert.That(contractCheck).Contains(
+        await Assert.That(nswag).Contains("ClientOutput=Clients/ControlPlaneApiClient.g.cs");
+        await Assert.That(nswag).Contains("\"output\": \"$(ClientOutput)\"");
+    }
+
+    [Test]
+    public async Task GeneratedControlPlaneApiClient_ModelsRetainedAuthorityAsRequestOnly()
+    {
+        var generated = ReadImportedSource(
             "src/Event.ControlPlane.Blazor/Clients/ControlPlaneApiClient.g.cs");
+        Match durabilityMode = Regex.Match(
+            generated,
+            @"public enum LocationPrivacyErasureDurabilityMode(?<body>.*?)^    }",
+            RegexOptions.Multiline | RegexOptions.Singleline | RegexOptions.CultureInvariant);
+        Match secretRequest = Regex.Match(
+            generated,
+            @"public partial class EventSecretReferencesRequest(?<body>.*?)^    }",
+            RegexOptions.Multiline | RegexOptions.Singleline | RegexOptions.CultureInvariant);
+        string[] enumValues = Regex.Matches(
+                durabilityMode.Groups["body"].Value,
+                "EnumMember\\(Value = @\"(?<value>[^\"]+)\"\\)",
+                RegexOptions.CultureInvariant)
+            .Select(match => match.Groups["value"].Value)
+            .ToArray();
+
+        await Assert.That(durabilityMode.Success).IsTrue();
+        await Assert.That(enumValues).IsEquivalentTo(["applicationDatabase", "retainedAuthority"]);
+        await Assert.That(durabilityMode.Groups["body"].Value).Contains("ApplicationDatabase = 0");
+        await Assert.That(durabilityMode.Groups["body"].Value).Contains("RetainedAuthority = 1");
+        await Assert.That(secretRequest.Success).IsTrue();
+        await Assert.That(secretRequest.Groups["body"].Value).Contains(
+            "public string? LocationPrivacyAuthority");
+        await Assert.That(Regex.Matches(
+                generated,
+                "JsonPropertyName\\(\"locationPrivacyAuthority\"\\)",
+                RegexOptions.CultureInvariant))
+            .Count()
+            .IsEqualTo(1);
     }
 
     private static string ReadImportedSource(string relativePath)

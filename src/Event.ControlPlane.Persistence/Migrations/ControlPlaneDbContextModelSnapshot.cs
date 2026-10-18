@@ -377,6 +377,8 @@ namespace Event.ControlPlane.Persistence.Migrations
                     b.ToTable("event_deployments", null, t =>
                         {
                             t.HasCheckConstraint("ck_event_deployments_desired_state_version", "desired_state_version > 0");
+
+                            t.HasCheckConstraint("ck_event_deployments_erasure_durability", "(desired_location_privacy_erasure_durability_mode = 'ApplicationDatabase' AND desired_location_privacy_authority_secret_ref IS NULL) OR (desired_location_privacy_erasure_durability_mode = 'RetainedAuthority' AND desired_location_privacy_authority_secret_ref IS NOT NULL)");
                         });
                 });
 
@@ -3009,7 +3011,6 @@ namespace Event.ControlPlane.Persistence.Migrations
                         .HasColumnName("attempt_count");
 
                     b.Property<byte[]>("CanonicalPayload")
-                        .IsRequired()
                         .HasMaxLength(65536)
                         .HasColumnType("bytea")
                         .HasColumnName("canonical_payload");
@@ -3026,6 +3027,12 @@ namespace Event.ControlPlane.Persistence.Migrations
                     b.Property<DateTimeOffset?>("ClaimedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("claimed_at");
+
+                    b.Property<string>("CorrelationId")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("correlation_id");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -3092,6 +3099,10 @@ namespace Event.ControlPlane.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("payload_length");
 
+                    b.Property<DateTimeOffset?>("PayloadPurgedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("payload_purged_at");
+
                     b.Property<string>("ProviderApplicationReference")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
@@ -3110,6 +3121,19 @@ namespace Event.ControlPlane.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("reconcile_until");
 
+                    b.Property<string>("ResolutionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("resolution_reason");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resolved_at");
+
+                    b.Property<Guid?>("ResolvedByOperatorAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("resolved_by_operator_account_id");
+
                     b.Property<int>("SchemaVersion")
                         .HasColumnType("integer")
                         .HasColumnName("schema_version");
@@ -3119,6 +3143,11 @@ namespace Event.ControlPlane.Persistence.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)")
                         .HasColumnName("status");
+
+                    b.Property<string>("TraceParent")
+                        .HasMaxLength(55)
+                        .HasColumnType("character varying(55)")
+                        .HasColumnName("trace_parent");
 
                     b.Property<uint>("xmin")
                         .IsConcurrencyToken()
@@ -3131,6 +3160,9 @@ namespace Event.ControlPlane.Persistence.Migrations
 
                     b.HasIndex("CustomerAccountId")
                         .HasDatabaseName("ix_outbound_webhook_publications_customer_account_id");
+
+                    b.HasIndex("ResolvedByOperatorAccountId")
+                        .HasDatabaseName("ix_webhook_publications_resolved_operator");
 
                     b.HasIndex("OwnerType", "OwnerId", "IdempotencyKey")
                         .IsUnique()
@@ -3153,9 +3185,15 @@ namespace Event.ControlPlane.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_outbound_webhook_publications_claim", "(status = 'Claimed') = (claim_owner IS NOT NULL AND claimed_at IS NOT NULL AND claim_expires_at IS NOT NULL)");
 
-                            t.HasCheckConstraint("ck_outbound_webhook_publications_payload_integrity", "payload_length > 0 AND payload_length <= 65536 AND payload_hash ~ '^[0-9a-f]{64}$' AND payload_length = octet_length(canonical_payload) AND payload_hash = encode(sha256(canonical_payload), 'hex')");
+                            t.HasCheckConstraint("ck_outbound_webhook_publications_correlation", "correlation_id = btrim(correlation_id) AND length(correlation_id) BETWEEN 1 AND 200");
 
-                            t.HasCheckConstraint("ck_outbound_webhook_publications_terminal", "(status = 'Published') = (published_at IS NOT NULL AND provider_application_reference IS NOT NULL AND provider_message_reference IS NOT NULL) AND (status = 'DeadLettered') = (dead_lettered_at IS NOT NULL AND failure_code IS NOT NULL)");
+                            t.HasCheckConstraint("ck_outbound_webhook_publications_payload_integrity", "payload_length > 0 AND payload_length <= 65536 AND payload_hash ~ '^[0-9a-f]{64}$' AND ((canonical_payload IS NOT NULL AND payload_purged_at IS NULL AND payload_length = octet_length(canonical_payload) AND payload_hash = encode(sha256(canonical_payload), 'hex')) OR (canonical_payload IS NULL AND payload_purged_at IS NOT NULL AND ((status = 'Published' AND published_at IS NOT NULL) OR (status = 'DeadLettered' AND resolved_at IS NOT NULL))))");
+
+                            t.HasCheckConstraint("ck_outbound_webhook_publications_resolution", "(resolved_at IS NULL AND resolved_by_operator_account_id IS NULL AND resolution_reason IS NULL) OR (resolved_at IS NOT NULL AND resolved_by_operator_account_id IS NOT NULL AND resolution_reason IS NOT NULL AND dead_lettered_at IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_outbound_webhook_publications_terminal", "(status <> 'Published' OR (published_at IS NOT NULL AND provider_application_reference IS NOT NULL AND provider_message_reference IS NOT NULL)) AND (status <> 'DeadLettered' OR (dead_lettered_at IS NOT NULL AND failure_code IS NOT NULL))");
+
+                            t.HasCheckConstraint("ck_outbound_webhook_publications_trace_parent", "trace_parent IS NULL OR trace_parent ~ '^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$'");
                         });
                 });
 
@@ -3324,6 +3362,14 @@ namespace Event.ControlPlane.Persistence.Migrations
                                 .HasColumnType("character varying(40)")
                                 .HasColumnName("desired_infrastructure_placement");
 
+                            b1.Property<string>("LocationPrivacyErasureDurabilityMode")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(30)
+                                .HasColumnType("character varying(30)")
+                                .HasDefaultValue("ApplicationDatabase")
+                                .HasColumnName("desired_location_privacy_erasure_durability_mode");
+
                             b1.Property<string>("ReleaseChannel")
                                 .IsRequired()
                                 .HasMaxLength(20)
@@ -3474,6 +3520,11 @@ namespace Event.ControlPlane.Persistence.Migrations
                                         .HasMaxLength(500)
                                         .HasColumnType("character varying(500)")
                                         .HasColumnName("desired_keycloak_database_secret_ref");
+
+                                    b2.Property<string>("LocationPrivacyAuthority")
+                                        .HasMaxLength(500)
+                                        .HasColumnType("character varying(500)")
+                                        .HasColumnName("desired_location_privacy_authority_secret_ref");
 
                                     b2.Property<string>("ObjectStorage")
                                         .HasMaxLength(500)
@@ -4433,6 +4484,12 @@ namespace Event.ControlPlane.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_outbound_webhook_publications_partner_accounts_partner_acco");
+
+                    b.HasOne("Event.ControlPlane.Domain.Accounts.OperatorAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ResolvedByOperatorAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_webhook_publications_resolved_operator");
                 });
 
             modelBuilder.Entity("Event.ControlPlane.Domain.Webhooks.PartnerWebhookApplication", b =>

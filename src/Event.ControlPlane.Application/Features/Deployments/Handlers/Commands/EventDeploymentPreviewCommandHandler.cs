@@ -362,7 +362,9 @@ public sealed class EventDeploymentPreviewCommandHandler(
                     input.Secrets.KeycloakDatabase,
                     input.Secrets.ObjectStorage,
                     input.Secrets.Smtp,
-                    input.Secrets.Redis));
+                    input.Secrets.Redis,
+                    input.Secrets.LocationPrivacyAuthority),
+                input.LocationPrivacyErasureDurabilityMode);
             return CommandResult<EventDeploymentSpecification>.Succeeded(specification);
         }
         catch (ArgumentException)

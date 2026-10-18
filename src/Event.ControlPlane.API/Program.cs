@@ -95,7 +95,6 @@ if (!generatingOpenApi)
 }
 
 var app = builder.Build();
-
 app.UseControlPlaneApiPlatform();
 app.MapControlPlaneHealthEndpoints();
 app.MapControlPlaneTelemetryEndpoints();

@@ -134,6 +134,20 @@ internal sealed class ProvisioningOperationRepository(ControlPlaneDbContext dbCo
                     && entity.ApprovedRevision == approvedRevision,
                 cancellationToken);
 
+    public Task<ProvisioningOperation?> GetLatestDirectByDeploymentAsync(
+        Guid deploymentId,
+        CancellationToken cancellationToken) =>
+        dbContext.ProvisioningOperations
+            .Include(entity => entity.Attempts)
+            .Where(entity => entity.DeploymentId == deploymentId
+                && entity.ManagedEventInstanceId == null
+                && entity.ClientOnboardingOrderId == null
+                && entity.Kind == ProvisioningOperationKind.Provision
+                && entity.IdempotencyRecordId != null)
+            .OrderByDescending(entity => entity.CreatedAt)
+            .ThenByDescending(entity => entity.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+
     public Task<ProvisioningOperation?> GetActiveByManagedInstanceAsync(
         Guid managedEventInstanceId,
         CancellationToken cancellationToken) =>

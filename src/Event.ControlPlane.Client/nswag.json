@@ -1,5 +1,6 @@
 {
   "runtime": "Net100",
+  "defaultVariables": "ClientOutput=../Event.ControlPlane.Infrastructure/Coolify/Generated/CoolifyApiClient.g.cs",
   "documentGenerator": {
     "fromDocument": {
       "json": "../../schemas/openapi-coolify.yaml",
@@ -90,7 +91,7 @@
       "enumNameGeneratorType": null,
       "serviceHost": null,
       "serviceSchemes": null,
-      "output": "../Event.ControlPlane.Infrastructure/Coolify/Generated/CoolifyApiClient.g.cs"
+      "output": "$(ClientOutput)"
     }
   }
 }

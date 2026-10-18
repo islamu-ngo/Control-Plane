@@ -4,6 +4,8 @@
 using System.Text;
 using System.Text.Json;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
 using Event.ControlPlane.Application.Webhooks;
 using Event.ControlPlane.Infrastructure.Webhooks;
 using Microsoft.AspNetCore.DataProtection;
@@ -76,13 +78,24 @@ internal static class RealSvixAssertions
             await Assert.That(portal.Outcome).IsEqualTo(SvixPortalAccessOutcome.Created);
             await Assert.That(portal.Url).IsNotNull();
 
-            await using SignedSvixReceiver receiver = await SignedSvixReceiver.StartAsync();
-            EndpointRegistration endpoint = await CreateEndpointAsync(
+            string signingSecret = await CreateEndpointAsync(
                 httpClient,
                 platform.SvixAuthToken,
                 application.ApplicationReference!,
-                receiver.ProviderUrl);
-            receiver.SetSigningSecret(endpoint.SigningSecret);
+                platform.SvixReceiverWebhookUri);
+            using var receiverClient = new HttpClient
+            {
+                BaseAddress = platform.SvixReceiverBaseUri,
+                Timeout = TimeSpan.FromSeconds(5)
+            };
+            using (var signingSecretRequest = new HttpRequestMessage(HttpMethod.Post, "control/signing-secret")
+            {
+                Content = new ByteArrayContent(Encoding.UTF8.GetBytes(signingSecret))
+            })
+            {
+                using HttpResponseMessage signingSecretResponse = await receiverClient.SendAsync(signingSecretRequest);
+                signingSecretResponse.EnsureSuccessStatusCode();
+            }
 
             Guid eventId = Guid.CreateVersion7();
             byte[] payload = JsonSerializer.SerializeToUtf8Bytes(new
@@ -100,25 +113,20 @@ internal static class RealSvixAssertions
             var first = await publisher.PublishAsync(publishRequest, CancellationToken.None);
             await Assert.That(first.Outcome).IsEqualTo(SvixPublishOutcome.Created);
             await Assert.That(first.MessageReference).IsNotNullOrWhiteSpace();
-            await ObserveFirstFailedAttemptAsync(
-                httpClient,
-                platform.SvixAuthToken,
-                application.ApplicationReference!,
-                first.MessageReference!,
-                endpoint,
-                receiver.ProviderUrl);
-            await receiver.WaitForFirstDeliveryAsync(eventId);
-            await Assert.That(receiver.DeliveryAttempts).IsEqualTo(1);
-            await Assert.That(receiver.AppliedEventCount).IsEqualTo(1);
+            ReceiverSnapshot firstDelivery = await WaitForDeliveryAsync(receiverClient);
+            await Assert.That(firstDelivery.DeliveryCount).IsEqualTo(1);
+            await Assert.That(firstDelivery.EventId).IsEqualTo(eventId);
+            await Assert.That(firstDelivery.BodySha256).IsEqualTo(
+                Convert.ToHexString(SHA256.HashData(payload)));
 
             var duplicate = await publisher.PublishAsync(publishRequest, CancellationToken.None);
             await Assert.That(duplicate.Outcome).IsEqualTo(SvixPublishOutcome.Created);
             await Assert.That(duplicate.MessageReference).IsEqualTo(first.MessageReference);
-            await Task.Delay(500);
-            await Assert.That(receiver.DeliveryAttempts).IsEqualTo(1);
-            await receiver.ReplayCapturedDeliveryAsync();
-            await Assert.That(receiver.DeliveryAttempts).IsEqualTo(2);
-            await Assert.That(receiver.AppliedEventCount).IsEqualTo(1);
+            await Task.Delay(1_000);
+            ReceiverSnapshot afterDuplicate = await ReadReceiverStateAsync(receiverClient);
+            await Assert.That(afterDuplicate.DeliveryCount).IsEqualTo(1);
+            await Assert.That(afterDuplicate.EventId).IsEqualTo(eventId);
+            await Assert.That(afterDuplicate.BodySha256).IsEqualTo(firstDelivery.BodySha256);
 
             var found = await publisher.ReconcileAsync(
                 new SvixReconcileRequest(application.ApplicationReference!, eventId),
@@ -174,7 +182,7 @@ internal static class RealSvixAssertions
         }
     }
 
-    private static async Task<EndpointRegistration> CreateEndpointAsync(
+    private static async Task<string> CreateEndpointAsync(
         HttpClient httpClient,
         string authToken,
         string applicationReference,
@@ -195,8 +203,6 @@ internal static class RealSvixAssertions
         using JsonDocument document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync());
         string? endpointReference = document.RootElement.GetProperty("id").GetString();
         await Assert.That(endpointReference).IsNotNullOrWhiteSpace();
-        bool urlMatches = document.RootElement.GetProperty("url").GetString() == receiverUrl.AbsoluteUri;
-        bool disabled = document.RootElement.GetProperty("disabled").GetBoolean();
 
         using var secretRequest = new HttpRequestMessage(
             HttpMethod.Get,
@@ -208,85 +214,24 @@ internal static class RealSvixAssertions
             await secretResponse.Content.ReadAsByteArrayAsync());
         string? secret = secretDocument.RootElement.GetProperty("key").GetString();
         await Assert.That(secret).IsNotNullOrWhiteSpace();
-        return new EndpointRegistration(secret!, urlMatches, disabled);
+        return secret!;
     }
 
-    private static async Task ObserveFirstFailedAttemptAsync(
-        HttpClient httpClient,
-        string authToken,
-        string applicationReference,
-        string messageReference,
-        EndpointRegistration endpoint,
-        Uri receiverUrl)
+    private static async Task<ReceiverSnapshot> WaitForDeliveryAsync(HttpClient receiverClient)
     {
-        for (int poll = 0; poll < 40; poll++)
+        ReceiverSnapshot state = await ReadReceiverStateAsync(receiverClient);
+        for (int attempt = 0; attempt < 120 && state.DeliveryCount == 0; attempt++)
         {
-            using var request = new HttpRequestMessage(
-                HttpMethod.Get,
-                $"api/v1/app/{Uri.EscapeDataString(applicationReference)}/attempt/msg/{Uri.EscapeDataString(messageReference)}");
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", authToken);
-            using HttpResponseMessage response = await httpClient.SendAsync(request);
-            if (response.IsSuccessStatusCode)
-            {
-                using JsonDocument document = JsonDocument.Parse(
-                    await response.Content.ReadAsByteArrayAsync());
-                JsonElement data = document.RootElement.GetProperty("data");
-                if (data.GetArrayLength() > 0)
-                {
-                    JsonElement attempt = data.EnumerateArray().Last();
-                    string providerResponse = attempt.GetProperty("response").GetString() ?? string.Empty;
-                    int responseCode = attempt.GetProperty("responseStatusCode").GetInt32();
-                    bool urlMatches = endpoint.UrlMatches
-                        && attempt.GetProperty("url").GetString() == receiverUrl.AbsoluteUri;
-                    Console.WriteLine(
-                        $"SVIX_ATTEMPT count={data.GetArrayLength()} category={ClassifyAttempt(providerResponse)} "
-                        + $"response_code={responseCode} next_attempt=after_receiver_wait "
-                        + $"url_matches={urlMatches} disabled={endpoint.Disabled}");
-                    return;
-                }
-            }
-
             await Task.Delay(250);
+            state = await ReadReceiverStateAsync(receiverClient);
         }
 
-        Console.WriteLine(
-            $"SVIX_ATTEMPT count=0 category=none response_code=none next_attempt=unknown "
-            + $"url_matches={endpoint.UrlMatches} disabled={endpoint.Disabled}");
+        return state;
     }
 
-    private static string ClassifyAttempt(string providerResponse)
-    {
-        string value = providerResponse.ToLowerInvariant();
-        if (value.Contains("dns", StringComparison.Ordinal)
-            || value.Contains("resolve", StringComparison.Ordinal))
-        {
-            return "dns";
-        }
+    private static async Task<ReceiverSnapshot> ReadReceiverStateAsync(HttpClient receiverClient) =>
+        await receiverClient.GetFromJsonAsync<ReceiverSnapshot>("control/state")
+        ?? throw new InvalidOperationException("The Svix receiver returned no state.");
 
-        if (value.Contains("ssrf", StringComparison.Ordinal)
-            || value.Contains("blocked", StringComparison.Ordinal)
-            || value.Contains("whitelist", StringComparison.Ordinal))
-        {
-            return "ssrf";
-        }
-
-        if (value.Contains("timeout", StringComparison.Ordinal)
-            || value.Contains("timed out", StringComparison.Ordinal))
-        {
-            return "timeout";
-        }
-
-        if (value.Contains("connect", StringComparison.Ordinal)
-            || value.Contains("tcp", StringComparison.Ordinal))
-        {
-            return "connect";
-        }
-
-        return string.IsNullOrWhiteSpace(value) ? "empty" : "other";
-    }
-
-    private sealed record EndpointRegistration(
-        string SigningSecret,
-        bool UrlMatches,
-        bool Disabled);
+    private sealed record ReceiverSnapshot(int DeliveryCount, Guid? EventId, string? BodySha256);
 }

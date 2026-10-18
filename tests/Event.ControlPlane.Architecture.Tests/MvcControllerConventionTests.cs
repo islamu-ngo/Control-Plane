@@ -30,7 +30,8 @@ public sealed partial class MvcControllerConventionTests
         "src/Event.ControlPlane.API/Operations/ProvisioningOperationController.cs",
         "src/Event.ControlPlane.API/Operators/OperatorAdministrationController.cs",
         "src/Event.ControlPlane.API/Partners/PartnerController.cs",
-        "src/Event.ControlPlane.API/Support/SupportGrantController.cs"
+        "src/Event.ControlPlane.API/Support/SupportGrantController.cs",
+        "src/Event.ControlPlane.API/Webhooks/OutboundWebhookPublicationController.cs"
     ];
 
     [Test]
@@ -284,7 +285,7 @@ public sealed partial class MvcControllerConventionTests
             await File.ReadAllTextAsync(Path.Combine(RepositoryRoot, path))));
         var routes = ControllerRouteEntries(sources);
 
-        await Assert.That(routes).Count().IsEqualTo(80);
+        await Assert.That(routes).Count().IsEqualTo(85);
         await Assert.That(RouteUniquenessViolations(routes)).IsEmpty();
     }
 

@@ -1,8 +1,9 @@
 {
   "runtime": "Net100",
+  "defaultVariables": "ApiSchema=../Event.ControlPlane.API/schemas/openapi.json,ClientOutput=Clients/ControlPlaneApiClient.g.cs",
   "documentGenerator": {
     "fromDocument": {
-      "json": "../Event.ControlPlane.API/schemas/openapi.json",
+      "json": "$(ApiSchema)",
       "url": "",
       "output": null
     }
@@ -91,7 +92,7 @@
       "enumNameGeneratorType": null,
       "serviceHost": null,
       "serviceSchemes": null,
-      "output": "Clients/ControlPlaneApiClient.g.cs"
+      "output": "$(ClientOutput)"
     }
   }
 }

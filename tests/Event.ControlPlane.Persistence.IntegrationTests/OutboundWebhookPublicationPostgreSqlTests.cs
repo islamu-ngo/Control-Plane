@@ -38,8 +38,22 @@ public sealed class OutboundWebhookPublicationPostgreSqlTests
 
         await Assert.That(publication).IsNotNull();
         await Assert.That(application).IsNotNull();
-        await Assert.That(publication!.FindProperty(
-            OutboundWebhookPublicationConfiguration.CanonicalPayloadPropertyName)).IsNotNull();
+        IProperty? canonicalPayload = publication!.FindProperty(
+            OutboundWebhookPublicationConfiguration.CanonicalPayloadPropertyName);
+        await Assert.That(canonicalPayload).IsNotNull();
+        await Assert.That(canonicalPayload!.IsNullable).IsTrue();
+        await Assert.That(publication.FindProperty(nameof(OutboundWebhookPublication.PayloadPurgedAt)))
+            .IsNotNull();
+        await Assert.That(publication.FindProperty(nameof(OutboundWebhookPublication.ResolutionReason))!
+            .GetMaxLength()).IsEqualTo(OutboundWebhookPublication.MaximumResolutionReasonLength);
+        await Assert.That(publication.FindProperty(nameof(OutboundWebhookPublication.CorrelationId))!
+            .GetMaxLength()).IsEqualTo(OutboundWebhookPublication.MaximumCorrelationIdLength);
+        await Assert.That(publication.FindProperty(nameof(OutboundWebhookPublication.CorrelationId))!.IsNullable)
+            .IsFalse();
+        await Assert.That(publication.FindProperty(nameof(OutboundWebhookPublication.TraceParent))!
+            .GetMaxLength()).IsEqualTo(OutboundWebhookPublication.MaximumTraceParentLength);
+        await Assert.That(publication.GetForeignKeys().Select(foreignKey => foreignKey.GetConstraintName()))
+            .Contains("fk_webhook_publications_resolved_operator");
         await Assert.That(publication.GetIndexes().Select(index => index.GetDatabaseName()))
             .Contains("ux_outbound_webhook_publications_owner_idempotency");
         await Assert.That(publication.GetIndexes().Select(index => index.GetDatabaseName()))
@@ -48,6 +62,19 @@ public sealed class OutboundWebhookPublicationPostgreSqlTests
             .Contains("ix_outbound_webhook_publications_reconcile");
         await Assert.That(publication.GetCheckConstraints().Select(check => check.Name))
             .Contains("ck_outbound_webhook_publications_payload_integrity");
+        await Assert.That(publication.GetCheckConstraints().Select(check => check.Name))
+            .Contains("ck_outbound_webhook_publications_resolution");
+        await Assert.That(publication.GetCheckConstraints().Select(check => check.Name))
+            .Contains("ck_outbound_webhook_publications_correlation");
+        await Assert.That(publication.GetCheckConstraints().Select(check => check.Name))
+            .Contains("ck_outbound_webhook_publications_trace_parent");
+        string payloadIntegritySql = publication.GetCheckConstraints()
+            .Single(check => check.Name == "ck_outbound_webhook_publications_payload_integrity")
+            .Sql;
+        await Assert.That(payloadIntegritySql).Contains("canonical_payload IS NULL");
+        await Assert.That(payloadIntegritySql).Contains("payload_purged_at IS NOT NULL");
+        await Assert.That(payloadIntegritySql).Contains("status = 'Published'");
+        await Assert.That(payloadIntegritySql).Contains("status = 'DeadLettered'");
         await Assert.That(application!.GetIndexes().Count(index => index.IsUnique)).IsEqualTo(2);
 
         var repositoryMethods = typeof(IOutboundWebhookPublicationRepository)
@@ -282,6 +309,8 @@ public sealed class OutboundWebhookPublicationPostgreSqlTests
             1,
             Hash(Payload),
             Payload.Length,
+            "correlation-duplicate",
+            null,
             Now.AddSeconds(1));
         await repository.AddAsync(duplicate, Payload, CancellationToken.None);
 
@@ -309,51 +338,91 @@ public sealed class OutboundWebhookPublicationPostgreSqlTests
         IOutboundWebhookPublicationRepository secondRepository =
             new OutboundWebhookPublicationRepository(secondContext);
         var claims = await Task.WhenAll(
-            firstRepository.TryClaimAsync(EventId, "worker-one", Now, TimeSpan.FromMinutes(1), CancellationToken.None),
-            secondRepository.TryClaimAsync(EventId, "worker-two", Now, TimeSpan.FromMinutes(1), CancellationToken.None));
+            firstRepository.TryClaimAsync(
+                EventId,
+                "worker-one",
+                Now,
+                OutboundWebhookPublicationProcessor.ClaimLease,
+                CancellationToken.None),
+            secondRepository.TryClaimAsync(
+                EventId,
+                "worker-two",
+                Now,
+                OutboundWebhookPublicationProcessor.ClaimLease,
+                CancellationToken.None));
         await Assert.That(claims.Count(claim => claim is not null)).IsEqualTo(1);
+
+        await using (var earlyContext = CreateContext(connectionString))
+        {
+            IOutboundWebhookPublicationRepository earlyRepository =
+                new OutboundWebhookPublicationRepository(earlyContext);
+            OutboundWebhookPublication? early = await earlyRepository.TryClaimAsync(
+                EventId,
+                "early-reconciler",
+                Now.Add(OutboundWebhookPublicationProcessor.ClaimLease).AddTicks(-1),
+                OutboundWebhookPublicationProcessor.ClaimLease,
+                CancellationToken.None);
+            await Assert.That(early).IsNull();
+        }
 
         await using var reconcileContext = CreateContext(connectionString);
         IOutboundWebhookPublicationRepository reconcileRepository =
             new OutboundWebhookPublicationRepository(reconcileContext);
+        DateTimeOffset reclaimedAt = Now.Add(OutboundWebhookPublicationProcessor.ClaimLease);
+        DateTimeOffset reconcileUntil =
+            SvixAmbiguousAcceptanceContract.GetReconcileUntil(reclaimedAt);
         var claimed = await reconcileRepository.TryClaimAsync(
             EventId,
             "reconciler",
-            Now.AddMinutes(1),
-            TimeSpan.FromMinutes(1),
+            reclaimedAt,
+            OutboundWebhookPublicationProcessor.ClaimLease,
             CancellationToken.None);
         await Assert.That(claimed).IsNotNull();
-        claimed!.BeginAttempt("reconciler", Now.AddMinutes(1));
+        claimed!.BeginAttempt("reconciler", reclaimedAt);
         claimed.MarkPublishAcceptancePending(
             "reconciler",
             "app_opaque",
-            Now.AddMinutes(1),
-            Now.AddHours(12));
+            reclaimedAt,
+            reconcileUntil);
         await reconcileContext.SaveChangesAsync();
+
+        await using (var expiredMarkedContext = CreateContext(connectionString))
+        {
+            IOutboundWebhookPublicationRepository expiredMarkedRepository =
+                new OutboundWebhookPublicationRepository(expiredMarkedContext);
+            await Assert.That(await expiredMarkedRepository.ListAmbiguousDueAsync(
+                reclaimedAt.Add(OutboundWebhookPublicationProcessor.ClaimLease),
+                1,
+                CancellationToken.None)).Count().IsEqualTo(1);
+            await Assert.That(await expiredMarkedRepository.ListDueAsync(
+                reclaimedAt.Add(OutboundWebhookPublicationProcessor.ClaimLease),
+                1,
+                CancellationToken.None)).IsEmpty();
+        }
 
         await using (var markedContext = CreateContext(connectionString))
         {
             var marked = await markedContext.OutboundWebhookPublications
                 .SingleAsync(publication => publication.Id == EventId);
             await Assert.That(marked.Status).IsEqualTo(OutboundWebhookPublicationStatus.Claimed);
-            await Assert.That(marked.AmbiguousSinceAt).IsEqualTo(Now.AddMinutes(1));
-            await Assert.That(marked.ReconcileUntil).IsEqualTo(Now.AddHours(12));
+            await Assert.That(marked.AmbiguousSinceAt).IsEqualTo(reclaimedAt);
+            await Assert.That(marked.ReconcileUntil).IsEqualTo(reconcileUntil);
             marked.MarkAmbiguous(
                 "reconciler",
                 "app_opaque",
                 "provider-acceptance-ambiguous",
-                Now.AddMinutes(1).AddSeconds(1),
-                Now.AddMinutes(2),
-                Now.AddHours(12));
+                reclaimedAt.AddSeconds(1),
+                reclaimedAt.AddMinutes(1),
+                reconcileUntil);
             await markedContext.SaveChangesAsync();
         }
 
         await Assert.That(await reconcileRepository.ListAmbiguousDueAsync(
-            Now.AddMinutes(2),
+            reclaimedAt.AddMinutes(1),
             10,
             CancellationToken.None)).Count().IsEqualTo(1);
         await Assert.That(await reconcileRepository.ListAmbiguousDueAsync(
-            Now.AddHours(13),
+            reconcileUntil,
             10,
             CancellationToken.None)).Count().IsEqualTo(1);
     }
@@ -378,7 +447,7 @@ public sealed class OutboundWebhookPublicationPostgreSqlTests
             StaleOwnerEventId,
             "stale-owner",
             Now,
-            TimeSpan.FromMinutes(1),
+            OutboundWebhookPublicationProcessor.ClaimLease,
             CancellationToken.None);
         await Assert.That(stale).IsNotNull();
         stale!.BeginAttempt("stale-owner", Now);
@@ -393,19 +462,20 @@ public sealed class OutboundWebhookPublicationPostgreSqlTests
         {
             IOutboundWebhookPublicationRepository currentRepository =
                 new OutboundWebhookPublicationRepository(currentContext);
+            DateTimeOffset reclaimedAt = Now.Add(OutboundWebhookPublicationProcessor.ClaimLease);
             OutboundWebhookPublication? current = await currentRepository.TryClaimAsync(
                 StaleOwnerEventId,
                 "current-owner",
-                Now.AddMinutes(1),
-                TimeSpan.FromMinutes(1),
+                reclaimedAt,
+                OutboundWebhookPublicationProcessor.ClaimLease,
                 CancellationToken.None);
             await Assert.That(current).IsNotNull();
-            current!.BeginAttempt("current-owner", Now.AddMinutes(1));
+            current!.BeginAttempt("current-owner", reclaimedAt);
             current.MarkPublished(
                 "current-owner",
                 "app_opaque",
                 "msg_current",
-                Now.AddMinutes(1));
+                reclaimedAt);
             await currentContext.SaveChangesAsync();
         }
 
@@ -436,6 +506,8 @@ public sealed class OutboundWebhookPublicationPostgreSqlTests
             1,
             Hash(Payload),
             Payload.Length,
+            "correlation-publication",
+            null,
             Now);
 
     private static OutboundWebhookPublication CreateStaleOwnerPublication() =>
@@ -450,6 +522,8 @@ public sealed class OutboundWebhookPublicationPostgreSqlTests
             1,
             Hash(Payload),
             Payload.Length,
+            "correlation-stale-owner",
+            null,
             Now);
 
     private static string Hash(byte[] payload) =>
@@ -498,9 +572,11 @@ public sealed class OutboundWebhookPublicationPostgreSqlTests
                 idempotency_key varchar(200) NOT NULL,
                 event_type varchar(100) NOT NULL,
                 schema_version integer NOT NULL,
-                canonical_payload bytea NOT NULL,
+                canonical_payload bytea NULL,
                 payload_hash varchar(64) NOT NULL,
                 payload_length integer NOT NULL,
+                correlation_id varchar(200) NOT NULL,
+                trace_parent varchar(55) NULL,
                 status varchar(30) NOT NULL,
                 attempt_count integer NOT NULL,
                 claim_owner varchar(200) NULL,
@@ -517,10 +593,24 @@ public sealed class OutboundWebhookPublicationPostgreSqlTests
                 failure_code varchar(100) NULL,
                 published_at timestamptz NULL,
                 dead_lettered_at timestamptz NULL,
+                payload_purged_at timestamptz NULL,
+                resolution_reason varchar(500) NULL,
+                resolved_at timestamptz NULL,
+                resolved_by_operator_account_id uuid NULL,
                 CONSTRAINT ux_outbound_webhook_publications_owner_idempotency UNIQUE (owner_type, owner_id, idempotency_key),
                 CONSTRAINT ck_outbound_webhook_publications_payload_integrity CHECK (
-                    payload_length = octet_length(canonical_payload)
-                    AND payload_hash = encode(sha256(canonical_payload), 'hex'))
+                    payload_length > 0 AND payload_length <= 65536
+                    AND payload_hash ~ '^[0-9a-f]{64}$'
+                    AND canonical_payload IS NOT NULL
+                    AND payload_purged_at IS NULL
+                    AND payload_length = octet_length(canonical_payload)
+                    AND payload_hash = encode(sha256(canonical_payload), 'hex')),
+                CONSTRAINT ck_outbound_webhook_publications_correlation CHECK (
+                    correlation_id = btrim(correlation_id)
+                    AND length(correlation_id) BETWEEN 1 AND 200),
+                CONSTRAINT ck_outbound_webhook_publications_trace_parent CHECK (
+                    trace_parent IS NULL
+                    OR trace_parent ~ '^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$')
             );
             """);
 

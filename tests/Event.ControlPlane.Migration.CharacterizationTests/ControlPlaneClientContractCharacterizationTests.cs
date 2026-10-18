@@ -18,7 +18,8 @@ public sealed class ControlPlaneClientContractCharacterizationTests
         "customers|/admin/instance/customers",
         "customer-detail|/admin/instance/customers/{CustomerId}",
         "connections|/admin/instance/connections",
-        "deployments|/admin/instance/deployments"
+        "deployments|/admin/instance/deployments",
+        "webhooks|/admin/instance/webhooks"
     ];
 
     [Test]
@@ -36,7 +37,7 @@ public sealed class ControlPlaneClientContractCharacterizationTests
         await Assert.That(actualDescriptors).IsEquivalentTo(ExpectedRouteDescriptors);
         await Assert.That(declaredKeys).IsEquivalentTo(ExpectedRouteDescriptors.Select(route => route.Split('|')[0]));
         await Assert.That(catalog.Navigation.Select(route => route.Key)).IsEquivalentTo(
-            ["overview", "fleet", "customers", "connections", "deployments"]);
+            ["overview", "fleet", "customers", "connections", "deployments", "webhooks"]);
         await Assert.That(catalog.TenantNavigation).IsEmpty();
     }
 
@@ -57,7 +58,8 @@ public sealed class ControlPlaneClientContractCharacterizationTests
             "ControlPlaneCustomersPage|/admin/instance/customers",
             "ControlPlaneCustomerDetailPage|/admin/instance/customers/{CustomerId:guid}",
             "ControlPlaneConnectionsPage|/admin/instance/connections",
-            "ControlPlaneDeploymentsPage|/admin/instance/deployments"
+            "ControlPlaneDeploymentsPage|/admin/instance/deployments",
+            "ControlPlaneWebhookPublicationsPage|/admin/instance/webhooks"
         ]);
     }
 

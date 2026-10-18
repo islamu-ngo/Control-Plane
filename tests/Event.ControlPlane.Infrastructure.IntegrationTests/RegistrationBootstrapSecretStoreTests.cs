@@ -10,7 +10,7 @@ namespace Event.ControlPlane.Infrastructure.IntegrationTests;
 public sealed class RegistrationBootstrapSecretStoreTests
 {
     [Test]
-    public async Task DeploymentStore_RestartRemovesOnlyOwnedInitializationTemps()
+    public async Task DeploymentStore_FinalExistsRestartRemovesOnlyOwnedInitializationTemps()
     {
         const string initial = "initial-deployment-secret-after-sigkill";
         var root = Path.Combine(Path.GetTempPath(), $"control-plane-initialization-restart-{Guid.NewGuid():N}");
@@ -38,6 +38,19 @@ public sealed class RegistrationBootstrapSecretStoreTests
         try
         {
             Directory.CreateDirectory(credentials);
+            await using (var provider = BuildProvider(configuration))
+            {
+                var store = provider.GetRequiredService<IDeploymentBootstrapSecretStore>();
+                var observed = await store.UseAsync(
+                    new DeploymentBootstrapCredentialReference(
+                        Event.ControlPlane.Domain.Accounts.ControlPlaneInitialization
+                            .InitialDeploymentSecretCredentialReference),
+                    (secret, _) => Task.FromResult(secret.ToString()),
+                    CancellationToken.None);
+
+                await Assert.That(observed).IsEqualTo(initial);
+            }
+
             await File.WriteAllBytesAsync(stale, [1, 2, 3]);
             await File.WriteAllTextAsync(unrelated, "unrelated");
             await File.WriteAllTextAsync(outside, "outside");
@@ -46,16 +59,16 @@ public sealed class RegistrationBootstrapSecretStoreTests
                 File.CreateSymbolicLink(staleLink, outside);
             }
 
-            await using var provider = BuildProvider(configuration);
-            var store = provider.GetRequiredService<IDeploymentBootstrapSecretStore>();
-            var observed = await store.UseAsync(
+            await using var restartedProvider = BuildProvider(configuration);
+            var restartedStore = restartedProvider.GetRequiredService<IDeploymentBootstrapSecretStore>();
+            var restartedSecret = await restartedStore.UseAsync(
                 new DeploymentBootstrapCredentialReference(
                     Event.ControlPlane.Domain.Accounts.ControlPlaneInitialization
                         .InitialDeploymentSecretCredentialReference),
                 (secret, _) => Task.FromResult(secret.ToString()),
                 CancellationToken.None);
 
-            await Assert.That(observed).IsEqualTo(initial);
+            await Assert.That(restartedSecret).IsEqualTo(initial);
             await Assert.That(Directory.GetFiles(
                 credentials,
                 ".deployment-bootstrap.credential.*.tmp")).IsEmpty();

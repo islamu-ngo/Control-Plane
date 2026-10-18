@@ -14,7 +14,7 @@ using MudBlazor.Services;
 
 namespace Event.ControlPlane.Migration.CharacterizationTests;
 
-public sealed class ControlPlanePageRenderingCharacterizationTests
+public sealed partial class ControlPlanePageRenderingCharacterizationTests
 {
     [Test]
     public async Task ControlPlaneLayout_RendersActualImportedOperatorShell()
@@ -158,6 +158,13 @@ public sealed class ControlPlanePageRenderingCharacterizationTests
         await Assert.That(page.Find("h1").TextContent).IsEqualTo("Fleet");
         await Assert.That(page.Markup).Contains("ISLAMU Managed Hosting");
         await Assert.That(page.Markup).Contains("Fleet operations");
+        var metrics = page.FindAll(".control-plane-fleet__summary > div");
+        await Assert.That(metrics.Count).IsEqualTo(7);
+        var metricElements = page.FindAll(
+            ".control-plane-fleet__summary > div, .control-plane-fleet__summary > div > span, .control-plane-fleet__summary > div > strong");
+        await Assert.That(metricElements.Count).IsEqualTo(21);
+        await Assert.That(metricElements.All(element => element.Attributes.Any(attribute =>
+            attribute.Name.StartsWith("b-", StringComparison.Ordinal)))).IsTrue();
     }
 
     [Test]
@@ -672,6 +679,7 @@ public sealed class ControlPlanePageRenderingCharacterizationTests
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddMudServices();
+        context.Services.AddSingleton(TimeProvider.System);
         return context;
     }
 

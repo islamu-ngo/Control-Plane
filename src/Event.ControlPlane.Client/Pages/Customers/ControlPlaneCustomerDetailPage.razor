@@ -2,6 +2,7 @@
 @* ABOUTME: Gates every customer mutation from API-supplied HAL links and keeps archived history readable. *@
 
 @page "/admin/instance/customers/{CustomerId:guid}"
+@implements IDisposable
 @inject IControlPlaneCustomerService CustomerService
 @inject IDialogService Dialogs
 
@@ -13,24 +14,12 @@
         Customers
     </a>
 
-    @if (_loading)
-    {
-        <ControlPlanePanel Title="Customer operations" aria-live="polite">
-            <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
-        </ControlPlanePanel>
-    }
-    else if (_customer?.IsSuccess != true || _customer.Value is null)
-    {
-        <ControlPlanePanel Title="Customer unavailable">
-            <p class="control-plane-customer-detail__message" role="alert">@ProblemMessage</p>
-        </ControlPlanePanel>
-    }
-    else
-    {
-        <ControlPlanePageHeader Title="@Customer.DisplayName"
-                                Eyebrow="Customer operations"
-                                Description="@Customer.ExternalReference">
-            <ActionsContent>
+    <ControlPlanePageHeader Title="@PageHeading"
+                            Eyebrow="Customer operations"
+                            Description="@HeaderDescription">
+        <ActionsContent>
+            @if (_customer?.IsSuccess == true && _customer.Value is not null)
+            {
                 @if (CanUpdate)
                 {
                     <ControlPlaneActionButton Variant="Variant.Outlined"
@@ -59,16 +48,28 @@
                         Restore
                     </ControlPlaneActionButton>
                 }
-            </ActionsContent>
-        </ControlPlanePageHeader>
+            }
+        </ActionsContent>
+    </ControlPlanePageHeader>
 
-        @if (!string.IsNullOrWhiteSpace(_operationMessage))
-        {
-            <p class="@OperationMessageClass" role="@(_operationFailed ? "alert" : "status")">
-                @_operationMessage
-            </p>
-        }
+    <ControlPlaneCommandStatus Loading="@_mutating"
+                               Failed="@_operationFailed"
+                               Message="@_operationMessage" />
 
+    @if (_loading)
+    {
+        <ControlPlanePanel Title="Customer operations" aria-live="polite">
+            <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+        </ControlPlanePanel>
+    }
+    else if (_customer?.IsSuccess != true || _customer.Value is null)
+    {
+        <ControlPlanePanel Title="Customer unavailable">
+            <p class="control-plane-customer-detail__message" role="alert">@ProblemMessage</p>
+        </ControlPlanePanel>
+    }
+    else
+    {
         <ControlPlanePanel Title="Account">
             <dl class="control-plane-customer-detail__facts">
                 <div><dt>Status</dt><dd>@Customer.Status</dd></div>
@@ -101,11 +102,11 @@
         @if (_summary?.IsSuccess == true && _summary.Value is { } summary)
         {
             <section class="control-plane-customer-detail__metrics" aria-label="Customer operation totals">
-                @Metric("Deployments", summary.DeploymentCount)
-                @Metric("Instances", summary.ManagedInstanceCount)
-                @Metric("Operations", summary.OperationCount)
-                @Metric("Incidents", summary.IncidentCount)
-                @Metric("Support grants", summary.SupportGrantCount)
+                <div><span>Deployments</span><strong>@summary.DeploymentCount.ToString("N0")</strong></div>
+                <div><span>Instances</span><strong>@summary.ManagedInstanceCount.ToString("N0")</strong></div>
+                <div><span>Operations</span><strong>@summary.OperationCount.ToString("N0")</strong></div>
+                <div><span>Incidents</span><strong>@summary.IncidentCount.ToString("N0")</strong></div>
+                <div><span>Support grants</span><strong>@summary.SupportGrantCount.ToString("N0")</strong></div>
             </section>
 
             <ControlPlanePanel Title="Managed instances" Description="@CountLabel(summary.ManagedInstances.Count, "instance")">
@@ -169,6 +170,12 @@
                 </section>
             }
         }
+        else
+        {
+            <ControlPlanePanel Title="Customer operation summary unavailable">
+                <p class="control-plane-customer-detail__message" role="alert">@SummaryProblemMessage</p>
+            </ControlPlanePanel>
+        }
     }
 </div>
 
@@ -185,35 +192,80 @@
     private bool _editing;
     private bool _mutating;
     private bool _operationFailed;
+    private bool _disposed;
+    private long _loadGeneration;
+    private long _mutationGeneration;
+    private CancellationTokenSource? _loadCancellation;
 
     private ControlPlaneCustomer Customer => _customer!.Value!;
-    private string PageTitleText => _customer?.Value?.DisplayName ?? "Customer";
+    private string PageTitleText => PageHeading;
+    private string PageHeading => _customer?.IsSuccess == true && _customer.Value is not null
+        ? _customer.Value.DisplayName
+        : "Customer";
+    private string? HeaderDescription => _customer?.IsSuccess == true
+        ? _customer.Value?.ExternalReference
+        : "Customer lifecycle and operational evidence.";
     private bool CanUpdate => HasCustomerLink(ControlPlaneLinkRelations.Update);
     private bool CanArchive => HasCustomerLink(ControlPlaneLinkRelations.Archive);
     private bool CanRestore => HasCustomerLink(ControlPlaneLinkRelations.Restore);
     private bool CanSubmitUpdate => CanUpdate && !_mutating && !string.IsNullOrWhiteSpace(_displayName);
     private string ProblemMessage => ControlPlaneUiText.Problem(_customer, "The customer could not be loaded.");
-    private string OperationMessageClass => _operationFailed
-        ? "control-plane-customer-detail__operation control-plane-customer-detail__operation--error"
-        : "control-plane-customer-detail__operation";
+    private string SummaryProblemMessage => ControlPlaneUiText.Problem(
+        _summary,
+        "The customer operation summary could not be loaded.");
+    protected override Task OnParametersSetAsync() => LoadAsync(preserveOperationMessage: false);
 
-    protected override Task OnParametersSetAsync() => LoadAsync();
-
-    private async Task LoadAsync()
+    private async Task LoadAsync(bool preserveOperationMessage)
     {
+        var requestedCustomerId = CustomerId;
+        var generation = ++_loadGeneration;
+        ++_mutationGeneration;
+        _loadCancellation?.Cancel();
+        _loadCancellation?.Dispose();
+        var cancellation = new CancellationTokenSource();
+        _loadCancellation = cancellation;
         _loading = true;
-        var customer = CustomerService.GetAsync(CustomerId);
-        var summary = CustomerService.GetOperationsSummaryAsync(CustomerId);
-        await Task.WhenAll(customer, summary);
-        var loadedCustomer = await customer;
-        var loadedSummary = await summary;
-        _customer = loadedCustomer.IsSuccess && loadedCustomer.Value?.Id != CustomerId
-            ? IdentityMismatch<ControlPlaneCustomer>()
-            : loadedCustomer;
-        _summary = loadedSummary.IsSuccess && loadedSummary.Value?.Customer.Id != CustomerId
-            ? IdentityMismatch<ControlPlaneCustomerOperationsSummary>()
-            : loadedSummary;
-        _loading = false;
+        _customer = null;
+        _summary = null;
+        _editing = false;
+        _mutating = false;
+        if (!preserveOperationMessage)
+        {
+            _operationMessage = null;
+            _operationFailed = false;
+        }
+
+        try
+        {
+            var customer = CustomerService.GetAsync(requestedCustomerId, cancellation.Token);
+            var summary = CustomerService.GetOperationsSummaryAsync(requestedCustomerId, cancellation.Token);
+            await Task.WhenAll(customer, summary);
+            var loadedCustomer = await customer;
+            var loadedSummary = await summary;
+            if (!IsLoadCurrent(generation, requestedCustomerId))
+            {
+                return;
+            }
+
+            _customer = loadedCustomer.IsSuccess && loadedCustomer.Value?.Id != requestedCustomerId
+                ? IdentityMismatch<ControlPlaneCustomer>()
+                : loadedCustomer;
+            _summary = loadedSummary.IsSuccess && loadedSummary.Value?.Customer.Id != requestedCustomerId
+                ? IdentityMismatch<ControlPlaneCustomerOperationsSummary>()
+                : loadedSummary;
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            if (IsLoadCurrent(generation, requestedCustomerId))
+            {
+                _loading = false;
+                _loadCancellation = null;
+                cancellation.Dispose();
+            }
+        }
     }
 
     private void ToggleEdit()
@@ -229,51 +281,76 @@
 
     private async Task UpdateAsync()
     {
-        if (!CanSubmitUpdate) return;
-        var customer = Customer;
-        var target = ControlPlanePageHalTargets.Customer(
-            customer.Id,
-            ControlPlaneLinkRelations.Update)!;
+        if (!CanSubmitUpdate
+            || !TryBeginMutation(ControlPlaneLinkRelations.Update, out var mutation))
+        {
+            return;
+        }
+
         await MutateAsync(
-            customer,
-            target,
-            () => CustomerService.UpdateAsync(customer.Id, new(
-                customer.Revision,
+            mutation,
+            () => CustomerService.UpdateAsync(mutation.Customer.Id, new(
+                mutation.Customer.Revision,
                 _displayName!.Trim(),
                 Normalize(_externalReference),
                 Normalize(_commercialAttributionReference))),
             "Customer updated.");
-        _editing = false;
     }
 
     private async Task ArchiveAsync()
     {
-        if (!CanArchive) return;
-        var customer = Customer;
-        var target = ControlPlanePageHalTargets.Customer(
-            customer.Id,
-            ControlPlaneLinkRelations.Archive)!;
-        if (!await ConfirmAsync(customer, "Archive customer", "ARCHIVE")) return;
-        await MutateAsync(
-            customer,
-            target,
-            () => CustomerService.ArchiveAsync(customer.Id, customer.Revision),
-            "Customer archived.");
+        if (!TryBeginMutation(ControlPlaneLinkRelations.Archive, out var mutation))
+        {
+            return;
+        }
+
+        try
+        {
+            if (!await ConfirmAsync(mutation.Customer, "Archive customer", "ARCHIVE")
+                || !IsMutationCurrent(mutation))
+            {
+                return;
+            }
+
+            await MutateAsync(
+                mutation,
+                () => CustomerService.ArchiveAsync(
+                    mutation.Customer.Id,
+                    mutation.Customer.Revision),
+                "Customer archived.");
+        }
+        finally
+        {
+            EndMutation(mutation);
+        }
     }
 
     private async Task RestoreAsync()
     {
-        if (!CanRestore) return;
-        var customer = Customer;
-        var target = ControlPlanePageHalTargets.Customer(
-            customer.Id,
-            ControlPlaneLinkRelations.Restore)!;
-        if (!await ConfirmAsync(customer, "Restore customer", "RESTORE")) return;
-        await MutateAsync(
-            customer,
-            target,
-            () => CustomerService.RestoreAsync(customer.Id, customer.Revision),
-            "Customer restored.");
+        if (!TryBeginMutation(ControlPlaneLinkRelations.Restore, out var mutation))
+        {
+            return;
+        }
+
+        try
+        {
+            if (!await ConfirmAsync(mutation.Customer, "Restore customer", "RESTORE")
+                || !IsMutationCurrent(mutation))
+            {
+                return;
+            }
+
+            await MutateAsync(
+                mutation,
+                () => CustomerService.RestoreAsync(
+                    mutation.Customer.Id,
+                    mutation.Customer.Revision),
+                "Customer restored.");
+        }
+        finally
+        {
+            EndMutation(mutation);
+        }
     }
 
     private Task<bool> ConfirmAsync(ControlPlaneCustomer customer, string title, string phrase) => ControlPlaneConfirmation.ShowAsync(
@@ -285,57 +362,93 @@
         phrase == "ARCHIVE" ? Color.Warning : Color.Primary);
 
     private async Task MutateAsync(
-        ControlPlaneCustomer customer,
-        ControlPlaneHalTarget target,
-        Func<Task<ControlPlaneResult<ControlPlaneCustomer>>> mutation,
+        CustomerMutation mutation,
+        Func<Task<ControlPlaneResult<ControlPlaneCustomer>>> dispatch,
         string successMessage)
     {
-        if (_mutating
-            || CustomerId != customer.Id
-            || _customer?.Value is not { } current
-            || current.Id != customer.Id
-            || current.Revision != customer.Revision)
+        try
         {
-            return;
+            if (!IsMutationCurrent(mutation))
+            {
+                return;
+            }
+
+            var result = await ControlPlaneHal.DispatchAsync(
+                mutation.Customer,
+                mutation.Target,
+                busy: false,
+                dispatch);
+            if (result is null || !IsMutationCurrent(mutation))
+            {
+                return;
+            }
+
+            _operationFailed = !result.IsSuccess;
+            _operationMessage = result.IsSuccess
+                ? successMessage
+                : ControlPlaneUiText.Problem(result, "The customer lifecycle request failed.");
+            _editing = false;
+            EndMutation(mutation);
+            await LoadAsync(preserveOperationMessage: true);
+        }
+        finally
+        {
+            EndMutation(mutation);
+        }
+    }
+
+    private bool TryBeginMutation(string relation, out CustomerMutation mutation)
+    {
+        mutation = default;
+        if (_mutating
+            || _customer?.Value is not { } customer
+            || CustomerId != customer.Id
+            || ControlPlanePageHalTargets.Customer(customer.Id, relation) is not { } target
+            || !ControlPlaneHal.HasLink(customer, target))
+        {
+            return false;
         }
 
         _mutating = true;
         _operationMessage = null;
-        var result = await ControlPlaneHal.DispatchAsync(
-            current,
-            target,
-            busy: false,
-            mutation);
-        if (result is null)
-        {
-            _mutating = false;
-            return;
-        }
-
-        _operationFailed = !result.IsSuccess;
-        _operationMessage = result.IsSuccess
-            ? successMessage
-            : ControlPlaneUiText.Problem(result, "The customer lifecycle request failed.");
-        _mutating = false;
-        await LoadAsync();
+        mutation = new(
+            _loadGeneration,
+            ++_mutationGeneration,
+            customer,
+            target);
+        return true;
     }
 
-    private static RenderFragment Metric(string label, long value) => builder =>
+    private bool IsLoadCurrent(long generation, Guid customerId) =>
+        !_disposed
+        && generation == _loadGeneration
+        && customerId == CustomerId;
+
+    private bool IsMutationCurrent(CustomerMutation mutation) =>
+        !_disposed
+        && _mutating
+        && mutation.LoadGeneration == _loadGeneration
+        && mutation.MutationGeneration == _mutationGeneration
+        && CustomerId == mutation.Customer.Id
+        && _customer?.Value is { } current
+        && current.Id == mutation.Customer.Id
+        && current.Revision == mutation.Customer.Revision
+        && ControlPlanePageHalTargets.Customer(current.Id, mutation.Target.Relation) == mutation.Target
+        && ControlPlaneHal.HasLink(current, mutation.Target);
+
+    private void EndMutation(CustomerMutation mutation)
     {
-        builder.OpenElement(0, "div");
-        builder.OpenElement(1, "span");
-        builder.AddContent(2, label);
-        builder.CloseElement();
-        builder.OpenElement(3, "strong");
-        builder.AddContent(4, value.ToString("N0"));
-        builder.CloseElement();
-        builder.CloseElement();
-    };
+        if (mutation.MutationGeneration == _mutationGeneration)
+        {
+            _mutating = false;
+        }
+    }
 
     private static string CountLabel(int count, string noun) => count == 1 ? $"1 {noun}" : $"{count:N0} {noun}s";
     private bool HasCustomerLink(string relation) =>
-        ControlPlanePageHalTargets.Customer(Customer.Id, relation) is { } target
-        && ControlPlaneHal.HasLink(Customer, target);
+        _customer?.Value is { } customer
+        && ControlPlanePageHalTargets.Customer(customer.Id, relation) is { } target
+        && ControlPlaneHal.HasLink(customer, target);
     private static ControlPlaneResult<T> IdentityMismatch<T>() =>
         ControlPlaneResult.Failure<T>(
             ControlPlaneResultKind.Failed,
@@ -344,4 +457,20 @@
                 "The returned customer resource did not match the requested customer."));
     private static string? Normalize(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     private static string Display(string? value) => string.IsNullOrWhiteSpace(value) ? "Not set" : value;
+
+    public void Dispose()
+    {
+        _disposed = true;
+        ++_loadGeneration;
+        ++_mutationGeneration;
+        _loadCancellation?.Cancel();
+        _loadCancellation?.Dispose();
+        _loadCancellation = null;
+    }
+
+    private readonly record struct CustomerMutation(
+        long LoadGeneration,
+        long MutationGeneration,
+        ControlPlaneCustomer Customer,
+        ControlPlaneHalTarget Target);
 }

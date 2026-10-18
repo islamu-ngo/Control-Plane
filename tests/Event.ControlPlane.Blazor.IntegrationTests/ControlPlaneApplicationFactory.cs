@@ -3,7 +3,9 @@
 
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using Event.ControlPlane.Blazor.Authentication;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -17,6 +19,7 @@ internal sealed class ControlPlaneApplicationFactory(
     string environment = "Development",
     IReadOnlyDictionary<string, string?>? overrides = null,
     bool authenticated = false,
+    bool instanceAdmin = false,
     Action<IServiceCollection>? configureServices = null)
     : WebApplicationFactory<Program>
 {
@@ -65,10 +68,11 @@ internal sealed class ControlPlaneApplicationFactory(
                     {
                         options.DefaultAuthenticateScheme = TestAuthenticationHandler.SchemeName;
                         options.DefaultChallengeScheme = TestAuthenticationHandler.SchemeName;
+                        options.DefaultForbidScheme = CookieAuthenticationDefaults.AuthenticationScheme;
                     })
-                    .AddScheme<AuthenticationSchemeOptions, TestAuthenticationHandler>(
+                    .AddScheme<TestAuthenticationOptions, TestAuthenticationHandler>(
                         TestAuthenticationHandler.SchemeName,
-                        _ => { });
+                        options => options.InstanceAdmin = instanceAdmin);
                 }
 
                 configureServices?.Invoke(services);
@@ -84,20 +88,32 @@ internal sealed class ControlPlaneApplicationFactory(
         });
 
     private sealed class TestAuthenticationHandler(
-        IOptionsMonitor<AuthenticationSchemeOptions> options,
+        IOptionsMonitor<TestAuthenticationOptions> options,
         ILoggerFactory logger,
         UrlEncoder encoder)
-        : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+        : AuthenticationHandler<TestAuthenticationOptions>(options, logger, encoder)
     {
         internal const string SchemeName = "ControlPlaneIntegrationTest";
 
         protected override Task<AuthenticateResult> HandleAuthenticateAsync()
         {
-            var principal = new ClaimsPrincipal(new ClaimsIdentity(
-                [new Claim(ClaimTypes.NameIdentifier, "integration-operator")],
-                SchemeName));
+            var claims = new List<Claim>
+            {
+                new(ClaimTypes.NameIdentifier, "integration-operator")
+            };
+            if (Options.InstanceAdmin)
+            {
+                claims.Add(new Claim(ControlPlaneAuthenticationDefaults.InstanceAdminClaim, "true"));
+            }
+
+            var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, SchemeName));
             return Task.FromResult(AuthenticateResult.Success(
                 new AuthenticationTicket(principal, SchemeName)));
         }
+    }
+
+    private sealed class TestAuthenticationOptions : AuthenticationSchemeOptions
+    {
+        internal bool InstanceAdmin { get; set; }
     }
 }

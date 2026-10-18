@@ -2,6 +2,7 @@
 // ABOUTME: Locks strict string enums, safe failure mapping, and caller-cancellation behavior.
 
 using System.Net;
+using System.Reflection;
 using System.Text;
 using Event.ControlPlane.Blazor.Api;
 using Event.ControlPlane.Blazor.Services;
@@ -151,6 +152,168 @@ public sealed class ControlPlaneApiAdapterTests
         await Assert.That(result.Kind).IsEqualTo(ControlPlaneResultKind.Unavailable);
         await Assert.That(result.Problem?.Message).DoesNotContain("private-provider-detail");
     }
+
+    [Test]
+    public async Task GetLatestOperationAsync_UsesGeneratedRouteAndMapsTerminalOperation()
+    {
+        var deploymentId = Guid.Parse("01980b25-6400-7000-8000-000000000611");
+        var operationId = Guid.Parse("01980b25-6400-7000-8000-000000000612");
+        var handler = new LatestDeploymentOperationHandler(deploymentId, operationId);
+        var adapter = CreateAdapter(handler);
+
+        var result = await adapter.GetLatestOperationAsync(deploymentId);
+
+        await Assert.That(handler.RequestedPath)
+            .IsEqualTo($"/api/event-deployments/{deploymentId:D}/operations/latest");
+        await Assert.That(result.IsSuccess).IsTrue();
+        await Assert.That(result.Value!.Id).IsEqualTo(operationId);
+        await Assert.That(result.Value.DeploymentId).IsEqualTo(deploymentId);
+        await Assert.That(result.Value.ManagedEventInstanceId).IsNull();
+        await Assert.That(result.Value.Kind)
+            .IsEqualTo(ControlPlaneProvisioningOperationKind.Provision);
+        await Assert.That(result.Value.Status)
+            .IsEqualTo(ControlPlaneProvisioningOperationStatus.Cancelled);
+        await Assert.That(ControlPlaneHal.HasLink(
+            result.Value.Links,
+            ControlPlaneLinkRelations.Self,
+            "GET",
+            $"/api/operations/{operationId:D}")).IsTrue();
+    }
+
+    [Test]
+    public async Task WebhookPublicationAsync_MapsSafeEvidenceAndExactHalTargets()
+    {
+        var publicationId = Guid.Parse("01980b25-6400-7000-8000-000000000621");
+        var handler = new WebhookPublicationHandler(publicationId);
+        var service = (Event.ControlPlane.Client.Services.IControlPlaneWebhookPublicationService)
+            CreateAdapter(handler);
+
+        var result = await service.GetAsync(publicationId);
+
+        await Assert.That(handler.RequestedPath)
+            .IsEqualTo($"/api/webhooks/publications/{publicationId:D}");
+        await Assert.That(result.IsSuccess).IsTrue();
+        await Assert.That(result.Value!.Status)
+            .IsEqualTo(ControlPlaneWebhookPublicationStatus.DeadLettered);
+        await Assert.That(result.Value.PayloadHash)
+            .IsEqualTo("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+        await Assert.That(ControlPlaneHal.HasLink(
+            result.Value,
+            ControlPlanePageHalTargets.WebhookPublication(
+                publicationId,
+                ControlPlaneLinkRelations.Retry)!)).IsTrue();
+        await Assert.That(ControlPlaneHal.HasLink(
+            result.Value,
+            ControlPlanePageHalTargets.WebhookPublication(
+                publicationId,
+                ControlPlaneLinkRelations.Resolve)!)).IsTrue();
+        string[] publicProperties = typeof(ControlPlaneWebhookPublication)
+            .GetProperties()
+            .Select(property => property.Name)
+            .ToArray();
+        await Assert.That(publicProperties).DoesNotContain("CanonicalPayload");
+        await Assert.That(publicProperties).DoesNotContain("ProviderApplicationReference");
+        await Assert.That(publicProperties).DoesNotContain("ProviderEndpoint");
+    }
+
+    [Test]
+    public async Task DeploymentSpecification_RetainedAuthorityMapsExactGeneratedRequestContract()
+    {
+        const string authorityReference = "secret://retained-authority/adapter-canary";
+        var specification = RetainedSpecification(authorityReference);
+        MethodInfo mapper = typeof(FleetControlPlaneApiAdapter).GetMethod(
+            "MapSpecification",
+            BindingFlags.NonPublic | BindingFlags.Static,
+            null,
+            [typeof(ControlPlaneDeploymentSpecification)],
+            null)!;
+
+        var request = (EventDeploymentSpecificationRequest)mapper.Invoke(null, [specification])!;
+
+        await Assert.That(request.LocationPrivacyErasureDurabilityMode)
+            .IsEqualTo(LocationPrivacyErasureDurabilityMode.RetainedAuthority);
+        await Assert.That(request.Secrets!.LocationPrivacyAuthority).IsEqualTo(authorityReference);
+    }
+
+    [Test]
+    public async Task DeploymentSpecification_ResponseMapsRetainedModeWithoutAuthorityValue()
+    {
+        var response = new EventDeploymentSpecification
+        {
+            SchemaVersion = 3,
+            EventDeploymentMode = EventDeploymentMode.SingleTenant,
+            InfrastructurePlacement = InfrastructurePlacement.DedicatedServer,
+            ReleaseChannel = EventReleaseChannel.Stable,
+            EventVersion = "1.0.0",
+            Domains = new EventDomainSettings
+            {
+                PublicBaseUri = new Uri("https://event.invalid"),
+                TenantHostname = "event.invalid"
+            },
+            TargetServerUuid = "server-uuid",
+            ResourceProfile = EventResourceProfile.Standard,
+            Identity = new EventIdentitySettings { Mode = EventKeycloakMode.Managed },
+            Storage = new EventStorageSettings { Mode = EventStorageMode.LocalPersistent },
+            Email = new EventEmailSettings { Mode = EventEmailMode.Disabled },
+            BackupProfile = EventBackupProfile.Standard7Days,
+            Secrets = new EventSecretReferences
+            {
+                DatabaseCredentials = "configured",
+                SetupToken = "configured",
+                KeycloakClientSecret = "configured"
+            },
+            LocationPrivacyErasureDurabilityMode =
+                LocationPrivacyErasureDurabilityMode.RetainedAuthority
+        };
+        MethodInfo mapper = typeof(FleetControlPlaneApiAdapter).GetMethod(
+            "MapSpecification",
+            BindingFlags.NonPublic | BindingFlags.Static,
+            null,
+            [typeof(EventDeploymentSpecification)],
+            null)!;
+
+        var specification = (ControlPlaneDeploymentSpecification)mapper.Invoke(null, [response])!;
+
+        await Assert.That(specification.LocationPrivacyErasureDurabilityMode)
+            .IsEqualTo(ControlPlaneLocationPrivacyErasureDurabilityMode.RetainedAuthority);
+        await Assert.That(specification.Secrets.LocationPrivacyAuthority).IsNull();
+        await Assert.That(typeof(EventSecretReferences).GetProperty("LocationPrivacyAuthority")).IsNull();
+    }
+
+    private static ControlPlaneDeploymentSpecification RetainedSpecification(
+        string authorityReference) =>
+        new(
+            3,
+            ControlPlaneEventDeploymentMode.SingleTenant,
+            ControlPlaneInfrastructurePlacement.DedicatedServer,
+            ControlPlaneReleaseChannel.Stable,
+            "1.0.0",
+            new Uri("https://event.invalid"),
+            "event.invalid",
+            null,
+            "server-uuid",
+            null,
+            ControlPlaneResourceProfile.Standard,
+            ControlPlaneKeycloakMode.Managed,
+            null,
+            null,
+            ControlPlaneStorageMode.LocalPersistent,
+            null,
+            ControlPlaneEmailMode.Disabled,
+            null,
+            null,
+            ControlPlaneBackupProfile.Standard7Days,
+            new ControlPlaneSecretReferences(
+                "secret://deployment/database",
+                "secret://deployment/setup",
+                "secret://deployment/client",
+                "secret://deployment/keycloak-admin",
+                "secret://deployment/keycloak-database",
+                null,
+                null,
+                null,
+                authorityReference),
+            ControlPlaneLocationPrivacyErasureDurabilityMode.RetainedAuthority);
 
     private static FleetControlPlaneApiAdapter CreateAdapter(
         HttpMessageHandler handler,
@@ -326,5 +489,111 @@ public sealed class ControlPlaneApiAdapterTests
             HttpRequestMessage request,
             CancellationToken cancellationToken) =>
             throw new HttpRequestException("private-provider-detail");
+    }
+
+    private sealed class LatestDeploymentOperationHandler(Guid deploymentId, Guid operationId)
+        : HttpMessageHandler
+    {
+        public string? RequestedPath { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            RequestedPath = request.RequestUri?.AbsolutePath;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    $$"""
+                    {
+                      "id": "{{operationId:D}}",
+                      "deploymentId": "{{deploymentId:D}}",
+                      "managedEventInstanceId": null,
+                      "clientOnboardingOrderId": null,
+                      "kind": "provision",
+                      "status": "cancelled",
+                      "desiredStateVersion": 7,
+                      "approvedRevision": 7,
+                      "specificationHash": "specification-hash",
+                      "desiredStateHash": "desired-state-hash",
+                      "observedStateHash": null,
+                      "currentStep": "cancelled",
+                      "reconciliationStatus": "notStarted",
+                      "nextAttemptAt": null,
+                      "cancellationRequestedAt": "2026-07-19T12:00:00Z",
+                      "terminalErrorCode": null,
+                      "createdAt": "2026-07-19T11:00:00Z",
+                      "updatedAt": "2026-07-19T12:00:00Z",
+                      "completedAt": "2026-07-19T12:00:00Z",
+                      "attempts": [],
+                      "_links": {
+                        "self": {
+                          "href": "/api/operations/{{operationId:D}}",
+                          "method": "GET"
+                        }
+                      }
+                    }
+                    """,
+                    Encoding.UTF8,
+                    "application/json")
+            });
+        }
+    }
+
+    private sealed class WebhookPublicationHandler(Guid publicationId) : HttpMessageHandler
+    {
+        public string? RequestedPath { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            RequestedPath = request.RequestUri?.AbsolutePath;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    $$"""
+                    {
+                      "id": "{{publicationId:D}}",
+                      "partnerAccountId": "01980b25-6400-7000-8000-000000000622",
+                      "customerAccountId": "01980b25-6400-7000-8000-000000000623",
+                      "ownerType": "customer",
+                      "ownerId": "01980b25-6400-7000-8000-000000000623",
+                      "eventType": "deployment.failed",
+                      "schemaVersion": 1,
+                      "payloadHash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                      "payloadLength": 128,
+                      "status": "deadLettered",
+                      "attemptCount": 8,
+                      "occurredAt": "2026-07-18T10:00:00Z",
+                      "createdAt": "2026-07-18T10:00:00Z",
+                      "lastAttemptAt": "2026-07-19T10:00:00Z",
+                      "nextAttemptAt": null,
+                      "failureCode": "provider-unavailable",
+                      "publishedAt": null,
+                      "deadLetteredAt": "2026-07-19T10:00:00Z",
+                      "resolvedByOperatorAccountId": null,
+                      "resolutionReason": null,
+                      "resolvedAt": null,
+                      "payloadPurgedAt": null,
+                      "canonicalPayload": "private-bytes",
+                      "providerApplicationReference": "private-provider-ref",
+                      "providerEndpoint": "https://provider.invalid/private",
+                      "_links": {
+                        "retry": {
+                          "href": "/api/webhooks/publications/{{publicationId:D}}/retry",
+                          "method": "POST"
+                        },
+                        "resolve": {
+                          "href": "/api/webhooks/publications/{{publicationId:D}}/resolve",
+                          "method": "POST"
+                        }
+                      }
+                    }
+                    """,
+                    Encoding.UTF8,
+                    "application/json")
+            });
+        }
     }
 }

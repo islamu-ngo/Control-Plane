@@ -235,4 +235,25 @@ public sealed class EventDeploymentController(ISender sender) : ControllerBase
         return result.ToActionResult(value => TypedResults.Ok(
             EventDeploymentRevisionResource.From(value)));
     }
+
+    [HttpGet(
+        "{deploymentId:guid}/operations/latest",
+        Name = "GetLatestEventDeploymentOperation")]
+    [EndpointSummary("Gets the latest direct provisioning operation for an Event deployment")]
+    [EndpointDescription("")]
+    [ProducesResponseType(typeof(ProvisioningOperationResource), StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+    [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
+    [EnableRateLimiting(ControlPlaneApiPlatformExtensions.ReadRatePolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.LookupTimeoutPolicy)]
+    public async Task<ActionResult> GetLatestOperation(
+        [FromRoute] Guid deploymentId,
+        CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(
+            new GetLatestDeploymentProvisioningOperationQuery(deploymentId),
+            cancellationToken);
+        return result.ToActionResult(value => TypedResults.Ok(
+            ProvisioningOperationResource.From(value)));
+    }
 }

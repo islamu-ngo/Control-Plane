@@ -6,6 +6,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
     <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
     <TestingPlatformShowTestsFailure>true</TestingPlatformShowTestsFailure>
@@ -34,5 +35,9 @@
     <ProjectReference Include="..\..\src\Event.ControlPlane.Domain\Event.ControlPlane.Domain.csproj" />
     <ProjectReference Include="..\..\src\Event.ControlPlane.Infrastructure\Event.ControlPlane.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Event.ControlPlane.Persistence\Event.ControlPlane.Persistence.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="SvixReceiver/**/*.cs" />
   </ItemGroup>
 </Project>

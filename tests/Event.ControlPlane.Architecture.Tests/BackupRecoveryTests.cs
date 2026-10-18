@@ -1,7 +1,6 @@
-// ABOUTME: Guards the coordinated Control Plane recovery-set contract and disposable recovery drill.
+// ABOUTME: Guards the coordinated Control Plane recovery-set contract, not proof of a restore.
 // ABOUTME: Requires complete integrity-checked artifacts and rejects partial or falsely claimed provider backups.
 
-using System.Diagnostics;
 using System.Text.Json;
 
 namespace Event.ControlPlane.Architecture.Tests;
@@ -9,20 +8,17 @@ namespace Event.ControlPlane.Architecture.Tests;
 public sealed class BackupRecoveryTests
 {
     [Test]
-    public async Task RecoverySet_IsCompleteBeforeMutationAndRunsTheRealProviderDrill()
+    public async Task RecoveryContract_RequiresCompleteCoordinatedArtifacts()
     {
         string root = FindRepositoryRoot();
         string contractPath = Path.Combine(root, "deploy/backup/control-plane-recovery-set.json");
-        string validatorPath = Path.Combine(root, "scripts/validate-control-plane-recovery-set.sh");
-        string drillPath = Path.Combine(root, "scripts/run-control-plane-recovery-drill.sh");
 
         await Assert.That(File.Exists(contractPath)).IsTrue();
-        await Assert.That(File.Exists(validatorPath)).IsTrue();
-        await Assert.That(File.Exists(drillPath)).IsTrue();
 
         using JsonDocument document = JsonDocument.Parse(await File.ReadAllTextAsync(contractPath));
         JsonElement contract = document.RootElement;
         await Assert.That(contract.GetProperty("schemaVersion").GetInt32()).IsEqualTo(1);
+        await Assert.That(contract.GetProperty("contract").GetString()).IsEqualTo("mandatory-v1");
         string[] required = contract.GetProperty("requiredArtifacts")
             .EnumerateArray().Select(item => item.GetString()!).ToArray();
         await Assert.That(required).IsEquivalentTo([
@@ -46,23 +42,9 @@ public sealed class BackupRecoveryTests
         await Assert.That(excluded).Contains("external-provider-logs");
         await Assert.That(excluded).Contains("external-provider-databases");
 
-        string validator = await File.ReadAllTextAsync(validatorPath);
-        await Assert.That(validator).Contains("sha256sum --check");
-        await Assert.That(validator).Contains("Partial recovery set refused");
-        await Assert.That(validator).Contains("BUNDLE_VERSION");
-        await Assert.That(validator).DoesNotContain("docker compose");
-
-        string drill = await File.ReadAllTextAsync(drillPath);
-        await Assert.That(drill).Contains("validate-control-plane-recovery-set.sh");
-        await Assert.That(drill).Contains("Event.ControlPlane.PlatformDependencies.IntegrationTests.csproj");
-        await Assert.That(drill).Contains("--configuration Release");
-
-        string providerTest = await File.ReadAllTextAsync(Path.Combine(
-            root,
-            "tests/Event.ControlPlane.PlatformDependencies.IntegrationTests/KeycloakSecurityContractTests.cs"));
-        await Assert.That(providerTest).Contains("RealCerbosAuthorizationAssertions.AssertAsync");
-        await Assert.That(providerTest).Contains("RealSvixAssertions.AssertAsync");
-        await Assert.That(providerTest).Contains("AssertBootstrapOwnerAsync");
+        await Assert.That(contract.GetProperty("restoreOrder").EnumerateArray().Select(item => item.GetString()!).ToArray())
+            .IsEquivalentTo(["integrity", "postgresql", "api-data-protection-and-credentials", "bff-data-protection-and-sessions",
+                "migrations-and-provider-convergence", "api-and-workers", "blazor", "disposable-behavioral-drill"]);
     }
 
     private static string FindRepositoryRoot()

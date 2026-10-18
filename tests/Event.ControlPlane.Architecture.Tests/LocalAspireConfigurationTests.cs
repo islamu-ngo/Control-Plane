@@ -42,6 +42,41 @@ public sealed class LocalAspireConfigurationTests
     }
 
     [Test]
+    public async Task LocalSvixToken_DoesNotExpireWhileTheAppHostIsRunning()
+    {
+        string source = await File.ReadAllTextAsync(Path.Combine(
+            FindRepositoryRoot(),
+            "src/Event.ControlPlane.AppHost/Program.cs"));
+        int tokenStart = source.IndexOf("static string CreateSvixAuthToken", StringComparison.Ordinal);
+        int tokenEnd = source.IndexOf("static string Base64Url", tokenStart, StringComparison.Ordinal);
+
+        await Assert.That(tokenStart).IsGreaterThanOrEqualTo(0);
+        await Assert.That(tokenEnd).IsGreaterThan(tokenStart);
+        string tokenSource = source[tokenStart..tokenEnd];
+        await Assert.That(tokenSource).Contains("nbf = now - 5");
+        await Assert.That(tokenSource).Contains("iss = \"svix-server\"");
+        await Assert.That(tokenSource).Contains("sub = \"org_control_plane_development\"");
+        await Assert.That(tokenSource).DoesNotContain("exp =");
+    }
+
+    [Test]
+    public async Task SecurityContractApiRelay_DoesNotAlterTheOrdinaryBlazorApiReference()
+    {
+        string source = await File.ReadAllTextAsync(Path.Combine(
+            FindRepositoryRoot(),
+            "src/Event.ControlPlane.AppHost/Program.cs"));
+
+        await Assert.That(source).Contains(
+            "string? securityContractApiProxyUrl = builder.Configuration[\"SecurityContractApiProxyUrl\"]");
+        await Assert.That(source).Contains(
+            "blazor.WithEnvironment(\"ControlPlaneApi__BaseUrl\", securityContractApiProxyUrl)");
+        await Assert.That(source).Contains(
+            "blazor.WithEnvironment(\"ControlPlaneApi__BaseUrl\", api.GetEndpoint(\"http\"))");
+        await Assert.That(source).Contains(".WithReference(api)");
+        await Assert.That(source).Contains(".WaitFor(api)");
+    }
+
+    [Test]
     [Arguments("named", ".WithHttpEndpoint(targetPort: 3592, port: 3592, name: \"http\")")]
     [Arguments("positional-http", ".WithHttpEndpoint(3592, 3592, \"http\")")]
     [Arguments("positional-generic", ".WithEndpoint(3593, 3593, \"grpc\", scheme: \"http\")")]

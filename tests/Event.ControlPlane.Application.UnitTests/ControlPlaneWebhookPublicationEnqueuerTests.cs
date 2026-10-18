@@ -1,6 +1,7 @@
 // ABOUTME: Verifies deterministic webhook payload construction and publication enqueue idempotency.
 // ABOUTME: Proves exact bytes and identities without invoking legacy or provider delivery paths.
 
+using System.Diagnostics;
 using System.Text;
 using Event.ControlPlane.Application.Persistence;
 using Event.ControlPlane.Application.Webhooks;
@@ -63,6 +64,40 @@ public sealed class ControlPlaneWebhookPublicationEnqueuerTests
     }
 
     [Test]
+    public async Task Enqueue_PersistsBusinessCorrelationAndDurableTraceParent()
+    {
+        var activities = new System.Collections.Concurrent.ConcurrentBag<Activity>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name is "todo18.api" or "Event.ControlPlane",
+            Sample = static (ref ActivityCreationOptions<ActivityContext> _) =>
+                ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activities.Add
+        };
+        ActivitySource.AddActivityListener(listener);
+        using var apiSource = new ActivitySource("todo18.api");
+        using Activity? api = apiSource.StartActivity(
+            "api.mutation",
+            ActivityKind.Server,
+            default(ActivityContext));
+        var (order, orderEvent) = CreateOrder();
+        var repository = new PublicationRepository();
+
+        await new ControlPlaneWebhookPublicationEnqueuer(repository)
+            .EnqueueAsync(order, orderEvent, CancellationToken.None);
+
+        await Assert.That(repository.Publication).IsNotNull();
+        await Assert.That(repository.Publication!.CorrelationId).IsEqualTo("correlation-1");
+        await Assert.That(repository.Publication.TraceParent).IsEqualTo(api!.Id);
+        await Assert.That(activities.Any(activity =>
+            activity.OperationName == "webhook.enqueue"
+            && activity.TraceId == api!.TraceId
+            && Equals(
+                activity.GetTagItem("webhook.correlation_id"),
+                repository.Publication.CorrelationId))).IsTrue();
+    }
+
+    [Test]
     public async Task Enqueue_IgnoresInternalCreatedEvent()
     {
         var (order, _) = CreateOrder();
@@ -121,6 +156,7 @@ public sealed class ControlPlaneWebhookPublicationEnqueuerTests
 
         public int AddCount { get; private set; }
         public byte[]? Payload { get; set; }
+        public OutboundWebhookPublication? Publication => _publication;
 
         public Task<OutboundWebhookPublication?> GetByIdAsync(
             Guid id,

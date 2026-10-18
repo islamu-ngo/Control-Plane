@@ -210,28 +210,15 @@
     grid-template-columns: minmax(14rem, 28rem) auto;
 }
 
-.control-plane-connections__message,
-.control-plane-connections__operation {
+.control-plane-connections__message {
     margin: 0;
     color: var(--cp-muted);
     font-size: 0.875rem;
     overflow-wrap: anywhere;
 }
 
-.control-plane-connections__message--error,
-.control-plane-connections__operation--error {
+.control-plane-connections__message--error {
     color: var(--cp-error);
-}
-
-.control-plane-connections__operation {
-    padding: var(--isl-space-3) var(--isl-space-4);
-    border: 1px solid var(--cp-border);
-    border-radius: 8px;
-    background: var(--cp-panel-muted);
-}
-
-.control-plane-connections__operation--error {
-    border-color: var(--cp-error);
 }
 
 @media (max-width: 61rem) {

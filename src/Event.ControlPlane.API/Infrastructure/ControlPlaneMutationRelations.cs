@@ -39,6 +39,7 @@ public static class ControlPlaneMutationRelations
     public const string Cancel = "cancel";
     public const string Execute = "execute";
     public const string Retry = "retry";
+    public const string Resolve = "resolve";
     public const string RotateCredential = "rotate-credential";
     public const string Revoke = "revoke";
     public const string Disable = "disable";
@@ -77,6 +78,7 @@ public static class ControlPlaneMutationRelations
             [Cancel] = HttpMethods.Post,
             [Execute] = HttpMethods.Post,
             [Retry] = HttpMethods.Post,
+            [Resolve] = HttpMethods.Post,
             [RotateCredential] = HttpMethods.Post,
             [Revoke] = HttpMethods.Post,
             [Disable] = HttpMethods.Post,

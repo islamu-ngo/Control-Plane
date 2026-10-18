@@ -182,6 +182,109 @@ public sealed class ProcessHealthTests
     }
 
     [Test]
+    public async Task OidcReadiness_TransitionsOnFailureAndRecoveryWithoutAffectingLiveness()
+    {
+        var handler = new MutableOidcDiscoveryHandler(HttpStatusCode.ServiceUnavailable);
+        await using var factory = new ControlPlaneApplicationFactory(
+            configureServices: services =>
+            {
+                services.AddHttpClient("ControlPlaneOidcDiscovery")
+                    .ConfigurePrimaryHttpMessageHandler(() => handler);
+                services.PostConfigure<HealthCheckServiceOptions>(options =>
+                {
+                    HealthCheckRegistration api = options.Registrations.Single(
+                        registration => registration.Name == "control-plane-api");
+                    options.Registrations.Remove(api);
+                });
+            });
+        using var client = factory.CreateHttpsClient();
+
+        using HttpResponseMessage unavailable = await client.GetAsync("/health");
+        using HttpResponseMessage alive = await client.GetAsync("/alive");
+        handler.StatusCode = HttpStatusCode.OK;
+        using HttpResponseMessage recovered = await client.GetAsync("/health");
+        handler.Document = MutableOidcDiscoveryHandler.HostileIssuerDocument;
+        using HttpResponseMessage hostileIssuer = await client.GetAsync("/health");
+        handler.Document = MutableOidcDiscoveryHandler.OffBoundaryAuthorizationDocument;
+        using HttpResponseMessage offBoundaryAuthorization = await client.GetAsync("/health");
+        handler.Document = MutableOidcDiscoveryHandler.OffBoundaryTokenDocument;
+        using HttpResponseMessage offBoundaryToken = await client.GetAsync("/health");
+        handler.Document = MutableOidcDiscoveryHandler.MissingJwksDocument;
+        using HttpResponseMessage missingJwks = await client.GetAsync("/health");
+        handler.Document = MutableOidcDiscoveryHandler.OffBoundaryJwksDocument;
+        using HttpResponseMessage offBoundaryJwks = await client.GetAsync("/health");
+        handler.Document = MutableOidcDiscoveryHandler.OversizedValidDocument;
+        using HttpResponseMessage declaredOversize = await client.GetAsync("/health");
+        handler.UseChunkedContent = true;
+        using HttpResponseMessage chunkedOversize = await client.GetAsync("/health");
+        handler.UseChunkedContent = false;
+        handler.Document = MutableOidcDiscoveryHandler.ValidDocument;
+        using HttpResponseMessage boundaryRecovered = await client.GetAsync("/health");
+
+        await Assert.That(unavailable.StatusCode).IsEqualTo(HttpStatusCode.ServiceUnavailable);
+        await Assert.That(alive.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(recovered.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(hostileIssuer.StatusCode).IsEqualTo(HttpStatusCode.ServiceUnavailable);
+        await Assert.That(offBoundaryAuthorization.StatusCode)
+            .IsEqualTo(HttpStatusCode.ServiceUnavailable);
+        await Assert.That(offBoundaryToken.StatusCode)
+            .IsEqualTo(HttpStatusCode.ServiceUnavailable);
+        await Assert.That(missingJwks.StatusCode)
+            .IsEqualTo(HttpStatusCode.ServiceUnavailable);
+        await Assert.That(offBoundaryJwks.StatusCode)
+            .IsEqualTo(HttpStatusCode.ServiceUnavailable);
+        await Assert.That(declaredOversize.StatusCode)
+            .IsEqualTo(HttpStatusCode.ServiceUnavailable);
+        await Assert.That(chunkedOversize.StatusCode)
+            .IsEqualTo(HttpStatusCode.ServiceUnavailable);
+        await Assert.That(boundaryRecovered.StatusCode).IsEqualTo(HttpStatusCode.OK);
+    }
+
+    [Test]
+    public async Task OidcReadiness_RejectsNonJsonDiscoveryDocuments()
+    {
+        var handler = new MutableOidcDiscoveryHandler(HttpStatusCode.OK)
+        {
+            MediaType = "text/plain"
+        };
+        await using var factory = new ControlPlaneApplicationFactory(
+            configureServices: services =>
+            {
+                services.AddHttpClient("ControlPlaneOidcDiscovery")
+                    .ConfigurePrimaryHttpMessageHandler(() => handler);
+                services.PostConfigure<HealthCheckServiceOptions>(options =>
+                {
+                    HealthCheckRegistration api = options.Registrations.Single(
+                        registration => registration.Name == "control-plane-api");
+                    options.Registrations.Remove(api);
+                });
+            });
+        using var client = factory.CreateHttpsClient();
+
+        using HttpResponseMessage result = await client.GetAsync("/health");
+
+        await Assert.That(result.StatusCode).IsEqualTo(HttpStatusCode.ServiceUnavailable);
+    }
+
+    [Test]
+    public async Task OidcReadiness_PropagatesCallerCancellation()
+    {
+        var handler = new CancellationAwareOidcHandler();
+        await using var factory = new ControlPlaneApplicationFactory(
+            configureServices: services => services.AddHttpClient("ControlPlaneOidcDiscovery")
+                .ConfigurePrimaryHttpMessageHandler(() => handler));
+        HealthCheckService health = factory.Services.GetRequiredService<HealthCheckService>();
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        async Task InvokeAsync() => _ = await health.CheckHealthAsync(
+            registration => registration.Name == "oidc-discovery",
+            cancellation.Token);
+
+        await Assert.That(InvokeAsync).Throws<OperationCanceledException>();
+    }
+
+    [Test]
     public async Task ProtectedTicketReadiness_WritesReadsDeletesAndRecovers()
     {
         string root = Path.Combine(Path.GetTempPath(), $"control-plane-health-{Guid.NewGuid():N}");
@@ -194,6 +297,13 @@ public sealed class ProcessHealthTests
             NullLogger<ProtectedTicketStore>.Instance);
         var check = new ProtectedTicketStoreHealthCheck(
             store,
+            NullLogger<ProtectedTicketStoreHealthCheck>.Instance);
+        var concurrentStore = new ProtectedTicketStore(
+            provider,
+            new DirectoryInfo(sessions),
+            NullLogger<ProtectedTicketStore>.Instance);
+        var concurrentCheck = new ProtectedTicketStoreHealthCheck(
+            concurrentStore,
             NullLogger<ProtectedTicketStoreHealthCheck>.Instance);
 
         try
@@ -209,11 +319,31 @@ public sealed class ProcessHealthTests
             HealthCheckResult recovered = await check.CheckHealthAsync(
                 new HealthCheckContext(),
                 CancellationToken.None);
+            for (var attempt = 0; attempt < 100; attempt++)
+            {
+                HealthCheckResult repeated = await check.CheckHealthAsync(
+                    new HealthCheckContext(),
+                    CancellationToken.None);
+                await Assert.That(repeated.Status).IsEqualTo(HealthStatus.Healthy);
+            }
+
+            HealthCheckResult[] concurrent = await Task.WhenAll(Enumerable.Range(0, 32)
+                .Select(index => (index % 2 == 0 ? check : concurrentCheck).CheckHealthAsync(
+                    new HealthCheckContext(),
+                    CancellationToken.None)));
 
             await Assert.That(initial.Status).IsEqualTo(HealthStatus.Healthy);
             await Assert.That(unavailable.Status).IsEqualTo(HealthStatus.Unhealthy);
             await Assert.That(recovered.Status).IsEqualTo(HealthStatus.Healthy);
+            await Assert.That(concurrent.All(result => result.Status == HealthStatus.Healthy)).IsTrue();
             await Assert.That(Directory.EnumerateFiles(sessions, "session-*.ticket")).IsEmpty();
+            await Assert.That(Directory.EnumerateFiles(sessions, "session-*.revoked")).IsEmpty();
+            await Assert.That(Directory.EnumerateFiles(sessions, "*.tmp")).IsEmpty();
+            await Assert.That(Directory.EnumerateFiles(sessions, "session-*.refresh.lock")).IsEmpty();
+            await Assert.That(Directory.EnumerateFiles(sessions, ".readiness.lock").Count())
+                .IsLessThanOrEqualTo(1);
+            await Assert.That(Directory.EnumerateFiles(sessions).Count())
+                .IsLessThanOrEqualTo(1);
         }
         finally
         {
@@ -304,6 +434,113 @@ public sealed class ProcessHealthTests
             HttpRequestMessage request,
             CancellationToken cancellationToken) =>
             Task.FromResult(new HttpResponseMessage(StatusCode));
+    }
+
+    private sealed class MutableOidcDiscoveryHandler(HttpStatusCode statusCode) : HttpMessageHandler
+    {
+        internal const string ValidDocument =
+            """
+            {
+              "issuer":"https://identity.test/realms/ISLAMU-Control-Plane-Admin",
+              "authorization_endpoint":"https://identity.test/realms/ISLAMU-Control-Plane-Admin/protocol/openid-connect/auth",
+              "token_endpoint":"https://identity.test/realms/ISLAMU-Control-Plane-Admin/protocol/openid-connect/token",
+              "jwks_uri":"https://identity.test/realms/ISLAMU-Control-Plane-Admin/protocol/openid-connect/certs"
+            }
+            """;
+        internal const string HostileIssuerDocument =
+            """
+            {
+              "issuer":"https://identity.attacker.invalid/realms/ISLAMU-Control-Plane-Admin",
+              "authorization_endpoint":"https://identity.test/realms/ISLAMU-Control-Plane-Admin/protocol/openid-connect/auth",
+              "token_endpoint":"https://identity.test/realms/ISLAMU-Control-Plane-Admin/protocol/openid-connect/token",
+              "jwks_uri":"https://identity.test/realms/ISLAMU-Control-Plane-Admin/protocol/openid-connect/certs"
+            }
+            """;
+        internal const string OffBoundaryAuthorizationDocument =
+            """
+            {
+              "issuer":"https://identity.test/realms/ISLAMU-Control-Plane-Admin",
+              "authorization_endpoint":"https://identity.test/realms/other/protocol/openid-connect/auth",
+              "token_endpoint":"https://identity.test/realms/ISLAMU-Control-Plane-Admin/protocol/openid-connect/token",
+              "jwks_uri":"https://identity.test/realms/ISLAMU-Control-Plane-Admin/protocol/openid-connect/certs"
+            }
+            """;
+        internal const string OffBoundaryTokenDocument =
+            """
+            {
+              "issuer":"https://identity.test/realms/ISLAMU-Control-Plane-Admin",
+              "authorization_endpoint":"https://identity.test/realms/ISLAMU-Control-Plane-Admin/protocol/openid-connect/auth",
+              "token_endpoint":"https://identity.test/realms/other/protocol/openid-connect/token",
+              "jwks_uri":"https://identity.test/realms/ISLAMU-Control-Plane-Admin/protocol/openid-connect/certs"
+            }
+            """;
+        internal const string MissingJwksDocument =
+            """
+            {
+              "issuer":"https://identity.test/realms/ISLAMU-Control-Plane-Admin",
+              "authorization_endpoint":"https://identity.test/realms/ISLAMU-Control-Plane-Admin/protocol/openid-connect/auth",
+              "token_endpoint":"https://identity.test/realms/ISLAMU-Control-Plane-Admin/protocol/openid-connect/token"
+            }
+            """;
+        internal const string OffBoundaryJwksDocument =
+            """
+            {
+              "issuer":"https://identity.test/realms/ISLAMU-Control-Plane-Admin",
+              "authorization_endpoint":"https://identity.test/realms/ISLAMU-Control-Plane-Admin/protocol/openid-connect/auth",
+              "token_endpoint":"https://identity.test/realms/ISLAMU-Control-Plane-Admin/protocol/openid-connect/token",
+              "jwks_uri":"https://identity.attacker.invalid/keys"
+            }
+            """;
+        internal static string OversizedValidDocument => ValidDocument[..^1]
+            + ",\"padding\":\""
+            + new string('x', 33 * 1024)
+            + "\"}";
+
+        internal HttpStatusCode StatusCode { get; set; } = statusCode;
+        internal string Document { get; set; } = ValidDocument;
+        internal bool UseChunkedContent { get; set; }
+        internal string MediaType { get; set; } = "application/json";
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            HttpContent content = UseChunkedContent
+                ? new ChunkedJsonContent(Document)
+                : new StringContent(Document, System.Text.Encoding.UTF8, MediaType);
+            return Task.FromResult(new HttpResponseMessage(StatusCode) { Content = content });
+        }
+    }
+
+    private sealed class CancellationAwareOidcHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            throw new InvalidOperationException("Unreachable after caller cancellation.");
+        }
+    }
+
+    private sealed class ChunkedJsonContent : HttpContent
+    {
+        private readonly byte[] _body;
+
+        public ChunkedJsonContent(string body)
+        {
+            _body = System.Text.Encoding.UTF8.GetBytes(body);
+            Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+        }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            stream.WriteAsync(_body).AsTask();
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
     }
 
     private static void CopyDirectory(string source, string destination)

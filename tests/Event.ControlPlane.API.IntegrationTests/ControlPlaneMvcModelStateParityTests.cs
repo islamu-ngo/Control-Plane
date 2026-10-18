@@ -94,6 +94,65 @@ public sealed class ControlPlaneMvcModelStateParityTests
     }
 
     [Test]
+    public async Task DeploymentDurabilityNumericAndUnknownModes_ReturnSecretSafeInvalidJson()
+    {
+        await using WebApplication app = await StartAppAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        const string request = """
+            {
+              "customerAccountId": "01981f71-0000-7000-8000-000000000021",
+              "infrastructureConnectionId": "01981f71-0000-7000-8000-000000000022",
+              "displayName": "Durability contract",
+              "specification": {
+                "schemaVersion": 3,
+                "eventDeploymentMode": "singleTenant",
+                "infrastructurePlacement": "existingManagedResources",
+                "releaseChannel": "stable",
+                "eventVersion": "1.2.3",
+                "publicBaseUri": "https://events.example.test",
+                "tenantHostname": "*.events.example.test",
+                "adminHostname": "admin.events.example.test",
+                "targetServerUuid": "server-uuid",
+                "existingProjectUuid": "shared-project",
+                "resourceProfile": "standard",
+                "keycloakMode": "external",
+                "externalKeycloakEndpoint": "https://identity.example.test",
+                "externalKeycloakRealm": "ISLAMU",
+                "storageMode": "localPersistent",
+                "externalStorageEndpoint": null,
+                "emailMode": "disabled",
+                "smtpHost": null,
+                "smtpPort": null,
+                "backupProfile": "standard7Days",
+                "locationPrivacyErasureDurabilityMode": "applicationDatabase",
+                "secrets": {
+                  "databaseCredentials": "secret://database/primary",
+                  "setupToken": "secret://setup/token",
+                  "keycloakClientSecret": "secret://keycloak/client"
+                }
+              }
+            }
+            """;
+
+        using HttpResponseMessage numeric = await client.PostAsync(
+            "/api/event-deployments/preview",
+            new StringContent(request.Replace(
+                "\"applicationDatabase\"",
+                "1",
+                StringComparison.Ordinal), Encoding.UTF8, "application/json"));
+        await AssertProblemAsync(numeric, InvalidJsonType, "Invalid JSON", "invalid_json");
+
+        using HttpResponseMessage unknown = await client.PostAsync(
+            "/api/event-deployments/preview",
+            new StringContent(request.Replace(
+                "\"applicationDatabase\"",
+                $"\"{Canary}\"",
+                StringComparison.Ordinal), Encoding.UTF8, "application/json"));
+        await AssertProblemAsync(unknown, InvalidJsonType, "Invalid JSON", "invalid_json");
+        await Assert.That(await unknown.Content.ReadAsStringAsync()).DoesNotContain(Canary);
+    }
+
+    [Test]
     public async Task ErrorMatrix_ReturnsCompleteSecretSafeProblemsOverLoopbackHttp()
     {
         await using WebApplication app = await StartAppAsync();

@@ -1,4 +1,4 @@
-// ABOUTME: Guards the Task 16 deployment MVC conversion and its frozen eight-operation contract.
+// ABOUTME: Guards the Task 16 deployment MVC conversion and its deployment-operation resume contract.
 // ABOUTME: Proves deployment mutations retain idempotency, HAL, rate, timeout, and response metadata.
 
 using System.Reflection;
@@ -30,7 +30,8 @@ public sealed class Task16DeploymentMvcConversionTests
         new("ProvisionRevision", "POST", "{deploymentId:guid}/revisions/{revision:long}/provision", "ProvisionEventDeploymentRevision", "Schedules the current exact approved deployment revision", "", "control-plane-write", "provision", [202, 400, 404, 409, 429]),
         new("Get", "GET", "{deploymentId:guid}", "GetEventDeployment", "Gets a partner-owned Event deployment draft", "", "control-plane-read", null, [200, 404, 429]),
         new("GetRevision", "GET", "{deploymentId:guid}/revisions/{revision:long}", "GetEventDeploymentRevision", "Gets an immutable Event deployment preview revision", "", "control-plane-read", null, [200, 404, 429]),
-        new("GetLatestRevision", "GET", "{deploymentId:guid}/revisions/latest", "GetLatestEventDeploymentRevision", "Gets the current Event deployment preview revision", "", "control-plane-read", null, [200, 404, 429])
+        new("GetLatestRevision", "GET", "{deploymentId:guid}/revisions/latest", "GetLatestEventDeploymentRevision", "Gets the current Event deployment preview revision", "", "control-plane-read", null, [200, 404, 429]),
+        new("GetLatestOperation", "GET", "{deploymentId:guid}/operations/latest", "GetLatestEventDeploymentOperation", "Gets the latest direct provisioning operation for an Event deployment", "", "control-plane-read", null, [200, 404, 429])
     ];
 
     [Test]

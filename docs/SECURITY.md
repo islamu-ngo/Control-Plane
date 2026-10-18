@@ -18,7 +18,7 @@ This repository is private. Treat provenance records, future source imports, and
 
 ## Generated code controls
 
-The private API schema and both checked NSwag clients are generated only from repository-owned configurations and schemas. Run `scripts/check-generated-contracts.sh` to reject stale or nondeterministic output. Never hand-edit `ControlPlaneApiClient.g.cs` or `CoolifyApiClient.g.cs`; outbound Event and Coolify credentials must not appear as false inbound OpenAPI security schemes.
+The private API schema and both checked NSwag clients are generated only from repository-owned configurations and schemas. Run `GeneratedContractTests` using [`TESTING.md`](TESTING.md) to reject stale or nondeterministic output. Never hand-edit `ControlPlaneApiClient.g.cs` or `CoolifyApiClient.g.cs`; outbound Event and Coolify credentials must not appear as false inbound OpenAPI security schemes.
 
 ## Keycloak bootstrap boundary
 
@@ -80,6 +80,7 @@ The private API schema and both checked NSwag clients are generated only from re
 - The browser stores only the `HttpOnly`, secure, same-site opaque session-key cookie. OIDC access, refresh, and identity tokens exist only inside purpose-isolated Data Protection ciphertext on the persisted BFF session volume and are never projected into components, browser storage, URLs, response bodies, or logs.
 - Refresh is serialized per opaque session with an exclusive-create owner/expiry lease beside the protected ticket on the shared volume. Bounded stale recovery plus a protected ticket-version compare-and-swap prevents an expired lease holder from overwriting a newer rotation or logout.
 - Refresh begins with a fixed two-minute skew. Discovery, token, and supported revocation requests are same-authority only, disable redirects/cookies/decompression, cap headers and bodies, enforce five-second end-to-end timeouts, and parse bounded JSON. Provider bodies and tokens are never logged.
+- Administrator claims are server-verified on sign-in and at a fixed five-minute protected-ticket cadence. Due validation refreshes the access token first, strips every previous administrator claim, and persists the API result under the existing ticket lease/version compare-and-swap; lookup or refresh failure therefore removes privilege rather than caching an allow.
 - Invalid grants, missing refresh state, corrupt tickets, expired tickets, and malformed/incomplete successful refresh responses fail closed and remove ticket plus lease. Transient identity-provider failure sends no bearer token but retains otherwise valid server state for a later bounded attempt.
 - Logout captures the protected ticket, best-effort revokes its refresh token when metadata advertises revocation, and initiates Keycloak end-session. Local cookie, ticket, and refresh lease removal runs even when discovery, revocation, or provider logout fails; diagnostics contain only a correlation identifier.
 - The real-provider contract test proves signed-token issuer/audience/`azp`/scope/subject denials, Pending and Disabled authority denial, first-Owner bootstrap and final-Owner protection, refresh revocation, provider-outage failure, and opaque browser/session artifacts without a test authentication scheme.
@@ -110,6 +111,13 @@ The private API schema and both checked NSwag clients are generated only from re
 - The API health endpoint is readiness, not an authorization bypass. OIDC, database, migration, credential, or provider recovery must not add a local login, weaken JWT checks, expose PostgreSQL, or repair durable rows with direct SQL.
 - Prometheus is available only on the dedicated internal port `9090`; `/metrics` returns `404` on the public application listener. Monitoring-network access is a deployment boundary and must not be routed publicly.
 - Registered directional credentials currently have no coordinated private rotation endpoint. Operators must restore consistent protected state or remain fail-closed; calling Event's one-sided rotation endpoint alone is prohibited.
+
+## Managed Event erasure-authority secret boundary
+
+- Control Plane governance state stores only an opaque secret reference. Infrastructure resolves it into a transient deployment environment while materializing the managed Event graph; the resolved connection string is never persisted with the deployment specification, preview, operation, audit, or reconciliation evidence.
+- `LocationPrivacy__ErasureDurability__Mode` and `ConnectionStrings__LocationPrivacyAuthority` are supplied only to the Event migration service and API, and the connection string exists only for explicit `RetainedAuthority`. Neither secret presence nor resolution changes the selected mode.
+- The resolved connection string never enters Event UI, public responses, health details, logs, audits, or evidence. It is not returned through Control Plane API or Blazor surfaces and is redacted from dependency failures.
+- The managed Event authority database and backups stay outside the Control Plane recovery set. Their independent retention is an operator-owned Event recovery boundary, not a reason to copy provider data or credentials into Control Plane backup artifacts.
 
 ## Governed support boundary
 

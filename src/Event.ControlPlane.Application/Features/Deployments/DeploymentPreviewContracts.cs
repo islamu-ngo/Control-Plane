@@ -134,7 +134,9 @@ public sealed record EventDeploymentSpecificationInput(
     string? SmtpHost,
     int? SmtpPort,
     EventBackupProfile BackupProfile,
-    EventSecretReferencesInput? Secrets);
+    EventSecretReferencesInput? Secrets,
+    LocationPrivacyErasureDurabilityMode LocationPrivacyErasureDurabilityMode =
+        LocationPrivacyErasureDurabilityMode.ApplicationDatabase);
 
 public sealed record EventSecretReferencesInput(
     string DatabaseCredentials,
@@ -144,7 +146,8 @@ public sealed record EventSecretReferencesInput(
     string? KeycloakDatabase,
     string? ObjectStorage,
     string? Smtp,
-    string? Redis);
+    string? Redis,
+    string? LocationPrivacyAuthority = null);
 
 public sealed record CreateEventDeploymentPreviewCommand(
     Guid CustomerAccountId,

@@ -22,6 +22,9 @@ internal sealed class ProtectedTicketStore : ITicketStore
     private const string BootstrapProofProperty = ".control-plane.bootstrap-proof";
     private const string BootstrapSubjectProperty = ".control-plane.bootstrap-subject";
     private const string BootstrapExpiresProperty = ".control-plane.bootstrap-expires";
+    private const string ReadinessLockFile = ".readiness.lock";
+    private const string ReadinessTicketFile = ".readiness.ticket";
+    private const string ReadinessTemporaryFile = ".readiness.tmp";
     private static readonly TimeSpan DefaultLockTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan LockRetryDelay = TimeSpan.FromMilliseconds(50);
     private static readonly UnixFileMode DirectoryMode =
@@ -347,6 +350,113 @@ internal sealed class ProtectedTicketStore : ITicketStore
         {
             await ClearBootstrapProofUnderLeaseAsync(key, ticket, lease, cancellationToken);
         }
+    }
+
+    internal async Task<bool> CheckReadinessAsync(CancellationToken cancellationToken)
+    {
+        string lockPath = Path.Combine(_directory.FullName, ReadinessLockFile);
+        await using FileStream? readinessLock = await TryAcquireReadinessLockAsync(
+            lockPath,
+            cancellationToken);
+        if (readinessLock is null)
+        {
+            return false;
+        }
+
+        string ticketPath = Path.Combine(_directory.FullName, ReadinessTicketFile);
+        string temporaryPath = Path.Combine(_directory.FullName, ReadinessTemporaryFile);
+        var now = _timeProvider.GetUtcNow();
+        var ticket = new AuthenticationTicket(
+            new ClaimsPrincipal(new ClaimsIdentity("health")),
+            new AuthenticationProperties
+            {
+                IssuedUtc = now,
+                ExpiresUtc = now.AddMinutes(1)
+            },
+            CookieAuthenticationDefaults.AuthenticationScheme);
+        byte[]? protectedPayload = null;
+        byte[]? storedPayload = null;
+        byte[]? serializedTicket = null;
+        try
+        {
+            protectedPayload = Protect(ticket);
+            await File.WriteAllBytesAsync(temporaryPath, protectedPayload, cancellationToken);
+            SetFileMode(temporaryPath);
+            File.Move(temporaryPath, ticketPath, overwrite: true);
+            SetFileMode(ticketPath);
+
+            if (new FileInfo(ticketPath).Length > MaximumProtectedTicketBytes)
+            {
+                return false;
+            }
+
+            storedPayload = await File.ReadAllBytesAsync(ticketPath, cancellationToken);
+            serializedTicket = _protector.Unprotect(storedPayload);
+            AuthenticationTicket? stored = TicketSerializer.Default.Deserialize(serializedTicket);
+            File.Delete(ticketPath);
+            return stored is not null
+                && string.Equals(
+                    stored.AuthenticationScheme,
+                    CookieAuthenticationDefaults.AuthenticationScheme,
+                    StringComparison.Ordinal)
+                && !File.Exists(ticketPath)
+                && !File.Exists(temporaryPath);
+        }
+        finally
+        {
+            TryDelete(temporaryPath);
+            TryDelete(ticketPath);
+            if (protectedPayload is not null)
+            {
+                CryptographicOperations.ZeroMemory(protectedPayload);
+            }
+
+            if (storedPayload is not null)
+            {
+                CryptographicOperations.ZeroMemory(storedPayload);
+            }
+
+            if (serializedTicket is not null)
+            {
+                CryptographicOperations.ZeroMemory(serializedTicket);
+            }
+        }
+    }
+
+    private static async Task<FileStream?> TryAcquireReadinessLockAsync(
+        string lockPath,
+        CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            FileStream? stream = null;
+            try
+            {
+                stream = new FileStream(
+                    lockPath,
+                    System.IO.FileMode.OpenOrCreate,
+                    FileAccess.ReadWrite,
+                    FileShare.None,
+                    bufferSize: 1,
+                    FileOptions.Asynchronous | FileOptions.WriteThrough);
+                SetFileMode(lockPath);
+                return stream;
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException)
+            {
+                await DisposeStreamAsync(stream);
+                await Task.Delay(LockRetryDelay, cancellationToken);
+            }
+            catch
+            {
+                await DisposeStreamAsync(stream);
+                throw;
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return null;
     }
 
     internal async Task<SessionLease?> TryAcquireLeaseAsync(

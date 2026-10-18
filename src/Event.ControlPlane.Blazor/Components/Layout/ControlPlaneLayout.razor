@@ -50,18 +50,25 @@
         PaletteLight = new PaletteLight
         {
             Primary = "#0D7668",
+            PrimaryDarken = "#095E54",
+            PrimaryLighten = "#70C6B8",
             PrimaryContrastText = "#FFFFFF",
             Secondary = "#65716A",
             SecondaryContrastText = "#FFFFFF",
             Background = "#F4F6F5",
             Surface = "#FFFFFF",
+            BackgroundGray = "#EDF1EF",
             TextPrimary = "#17211C",
             TextSecondary = "#65716A",
             LinesDefault = "#D6DDD9",
-            LinesInputs = "#A6B1AB",
+            LinesInputs = "#7A867F",
             Divider = "#D6DDD9",
+            Dark = "#18211D",
+            DarkLighten = "#29372F",
+            DarkContrastText = "#F9FAFB",
             Success = "#197044",
             Warning = "#8A5200",
+            WarningLighten = "#FFF6DF",
             Error = "#B42318",
             Info = "#356D86"
         },
@@ -130,6 +137,7 @@
             ControlPlaneRouteKeys.Customers => "Customers",
             ControlPlaneRouteKeys.Connections => "Connections",
             ControlPlaneRouteKeys.Deployments => "Deployments",
+            ControlPlaneRouteKeys.Webhooks => "Webhooks",
             _ => key
         };
 
@@ -141,6 +149,7 @@
             ControlPlaneRouteKeys.Customers => Icons.Material.Filled.Business,
             ControlPlaneRouteKeys.Connections => Icons.Material.Filled.Cable,
             ControlPlaneRouteKeys.Deployments => Icons.Material.Filled.CloudQueue,
+            ControlPlaneRouteKeys.Webhooks => Icons.Material.Filled.Webhook,
             _ => Icons.Material.Filled.Circle
         };
 

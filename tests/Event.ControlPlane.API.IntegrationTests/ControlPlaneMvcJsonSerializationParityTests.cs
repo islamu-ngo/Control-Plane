@@ -2,8 +2,11 @@
 // ABOUTME: Locks camel-case properties, strict enums, and global rejection of unknown or duplicate members.
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using Event.ControlPlane.API.Deployments;
 using Event.ControlPlane.API.Platform;
+using Event.ControlPlane.Domain.Deployments;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -57,6 +60,99 @@ public sealed class ControlPlaneMvcJsonSerializationParityTests
                 mvcOptions))
             .Throws<JsonException>();
     }
+
+    [Test]
+    public async Task DeploymentErasureDurability_UsesOptionalStrictTypedApiMapping()
+    {
+        var services = new ServiceCollection();
+        services.AddControlPlaneApiPlatform(new ConfigurationBuilder().Build());
+        using ServiceProvider provider = services.BuildServiceProvider();
+        JsonSerializerOptions options = provider
+            .GetRequiredService<IOptions<Microsoft.AspNetCore.Mvc.JsonOptions>>()
+            .Value.JsonSerializerOptions;
+        var json = JsonNode.Parse(JsonSerializer.Serialize(ValidSpecificationRequest(), options))!
+            .AsObject();
+        json.Remove("locationPrivacyErasureDurabilityMode");
+
+        var omitted = JsonSerializer.Deserialize<EventDeploymentSpecificationRequest>(
+            json.ToJsonString(),
+            options)!;
+        await Assert.That(omitted.LocationPrivacyErasureDurabilityMode)
+            .IsEqualTo(LocationPrivacyErasureDurabilityMode.ApplicationDatabase);
+        await Assert.That(omitted.ToInput().LocationPrivacyErasureDurabilityMode)
+            .IsEqualTo(LocationPrivacyErasureDurabilityMode.ApplicationDatabase);
+
+        json["locationPrivacyErasureDurabilityMode"] = "retainedAuthority";
+        json["secrets"]!["locationPrivacyAuthority"] =
+            "secret://location-privacy/authority";
+        var retained = JsonSerializer.Deserialize<EventDeploymentSpecificationRequest>(
+            json.ToJsonString(),
+            options)!;
+        await Assert.That(retained.ToInput().LocationPrivacyErasureDurabilityMode)
+            .IsEqualTo(LocationPrivacyErasureDurabilityMode.RetainedAuthority);
+        await Assert.That(retained.ToInput().Secrets!.LocationPrivacyAuthority)
+            .IsEqualTo("secret://location-privacy/authority");
+        string responseJson = JsonSerializer.Serialize(
+            EventSecretReferences.Create(
+                "secret://database/primary",
+                "secret://setup/token",
+                "secret://keycloak/client",
+                null,
+                null,
+                null,
+                null,
+                null,
+                "secret://location-privacy/authority"),
+            options);
+        await Assert.That(responseJson).DoesNotContain("locationPrivacyAuthority");
+        await Assert.That(responseJson).DoesNotContain("secret://location-privacy/authority");
+
+        json["locationPrivacyErasureDurabilityMode"] = 1;
+        await Assert.That(() => JsonSerializer.Deserialize<EventDeploymentSpecificationRequest>(
+                json.ToJsonString(),
+                options))
+            .Throws<JsonException>();
+        json["locationPrivacyErasureDurabilityMode"] = "unknown";
+        await Assert.That(() => JsonSerializer.Deserialize<EventDeploymentSpecificationRequest>(
+                json.ToJsonString(),
+                options))
+            .Throws<JsonException>();
+        await Assert.That(() => JsonSerializer.Serialize(
+                ValidSpecificationRequest((LocationPrivacyErasureDurabilityMode)int.MaxValue),
+                options))
+            .Throws<JsonException>();
+    }
+
+    private static EventDeploymentSpecificationRequest ValidSpecificationRequest(
+        LocationPrivacyErasureDurabilityMode locationPrivacyErasureDurabilityMode =
+            LocationPrivacyErasureDurabilityMode.ApplicationDatabase) =>
+        new()
+        {
+            SchemaVersion = EventDeploymentSpecification.CurrentSchemaVersion,
+            EventDeploymentMode = EventDeploymentMode.SingleTenant,
+            InfrastructurePlacement = InfrastructurePlacement.ExistingManagedResources,
+            ReleaseChannel = EventReleaseChannel.Stable,
+            EventVersion = "1.2.3",
+            PublicBaseUri = new Uri("https://events.example.test"),
+            TenantHostname = "*.events.example.test",
+            AdminHostname = "admin.events.example.test",
+            TargetServerUuid = "server-uuid",
+            ExistingProjectUuid = "shared-project",
+            ResourceProfile = EventResourceProfile.Standard,
+            KeycloakMode = EventKeycloakMode.External,
+            ExternalKeycloakEndpoint = new Uri("https://identity.example.test"),
+            ExternalKeycloakRealm = "ISLAMU",
+            StorageMode = EventStorageMode.LocalPersistent,
+            EmailMode = EventEmailMode.Disabled,
+            BackupProfile = EventBackupProfile.Standard7Days,
+            LocationPrivacyErasureDurabilityMode = locationPrivacyErasureDurabilityMode,
+            Secrets = new EventSecretReferencesRequest
+            {
+                DatabaseCredentials = "secret://database/primary",
+                SetupToken = "secret://setup/token",
+                KeycloakClientSecret = "secret://keycloak/client"
+            }
+        };
 
     private sealed record SerializationPayload(
         string DisplayName,

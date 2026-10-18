@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Protocols;
@@ -64,8 +65,10 @@ public static class ControlPlaneAuthenticationExtensions
                 UseCookies = false,
                 AllowAutoRedirect = false,
                 AutomaticDecompression = System.Net.DecompressionMethods.None,
-                MaxResponseHeadersLength = 16
-            });
+                MaxResponseHeadersLength = 16,
+                ConnectTimeout = TimeSpan.FromSeconds(5)
+            })
+            .RemoveAllLoggers();
         services.AddSingleton(serviceProvider => new OidcSessionTokenService(
             serviceProvider.GetRequiredService<ProtectedTicketStore>(),
             oidc,
@@ -73,6 +76,8 @@ public static class ControlPlaneAuthenticationExtensions
             serviceProvider.GetRequiredService<IHttpClientFactory>(),
             serviceProvider.GetRequiredService<ILogger<OidcSessionTokenService>>()));
         services.AddScoped<AdminAuthorityClaimsEnricher>();
+        services.TryAddSingleton<TimeProvider>(TimeProvider.System);
+        services.AddScoped<AdminAuthorityTicketValidator>();
         var authentication = services.AddAuthentication(options =>
             {
                 options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
@@ -98,15 +103,34 @@ public static class ControlPlaneAuthenticationExtensions
                 options.AccessDeniedPath = "/forbidden";
                 options.Events.OnSigningIn = async context =>
                 {
-                    var enricher = context.HttpContext.RequestServices
-                        .GetRequiredService<AdminAuthorityClaimsEnricher>();
                     if (context.Principal is not null)
                     {
-                        await enricher.EnrichAsync(
+                        var validator = context.HttpContext.RequestServices
+                            .GetRequiredService<AdminAuthorityTicketValidator>();
+                        await validator.EnrichNewTicketAsync(
                             context.Principal,
                             context.Properties,
                             context.HttpContext.RequestAborted);
                     }
+                };
+                options.Events.OnValidatePrincipal = async context =>
+                {
+                    if (context.Principal is null)
+                    {
+                        return;
+                    }
+
+                    var validator = context.HttpContext.RequestServices
+                        .GetRequiredService<AdminAuthorityTicketValidator>();
+                    var ticket = new AuthenticationTicket(
+                        context.Principal,
+                        context.Properties,
+                        context.Scheme.Name);
+                    var principal = await validator.ValidateAsync(
+                        ticket,
+                        context.HttpContext.TraceIdentifier,
+                        context.HttpContext.RequestAborted);
+                    context.ReplacePrincipal(principal);
                 };
             });
 
@@ -193,6 +217,7 @@ public static class ControlPlaneAuthenticationExtensions
         options.CallbackPath = oidc.CallbackPath;
         options.SignedOutCallbackPath = oidc.SignedOutCallbackPath;
         options.PushedAuthorizationBehavior = PushedAuthorizationBehavior.Disable;
+        options.BackchannelHttpHandler = CreateOidcBackchannelHandler();
         options.TokenValidationParameters = new TokenValidationParameters
         {
             NameClaimType = "preferred_username"
@@ -229,6 +254,15 @@ public static class ControlPlaneAuthenticationExtensions
             });
         };
     }
+
+    private static SocketsHttpHandler CreateOidcBackchannelHandler() => new()
+    {
+        UseCookies = false,
+        AllowAutoRedirect = false,
+        AutomaticDecompression = System.Net.DecompressionMethods.None,
+        MaxResponseHeadersLength = 16,
+        ConnectTimeout = TimeSpan.FromSeconds(5)
+    };
 
     private static void InstallValidatingConfigurationManager(
         OpenIdConnectOptions options,

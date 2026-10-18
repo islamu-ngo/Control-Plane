@@ -85,6 +85,17 @@ public sealed class PrivateHostBoundaryTests
         await Assert.That(generator).DoesNotContain("EventApiClient");
     }
 
+    [Test]
+    public async Task HostRoot_RedirectsToCanonicalOverviewRoute()
+    {
+        var home = await File.ReadAllTextAsync(Path.Combine(
+            RepositoryRoot,
+            "src/Event.ControlPlane.Blazor/Components/Pages/ControlPlaneHome.razor"));
+
+        await Assert.That(home).Contains("Navigation.NavigateTo(ControlPlaneRoutes.Overview, replace: true)");
+        await Assert.That(home).DoesNotContain("Navigation.NavigateTo(ControlPlaneRoutes.Fleet");
+    }
+
     private static bool IsReviewedProductionFile(string path)
     {
         if (path.EndsWith("EventApiClient.g.cs", StringComparison.Ordinal)

@@ -11,7 +11,8 @@ internal sealed class UnconfiguredFleetClient :
     IControlPlaneInfrastructureService,
     IControlPlaneDeploymentService,
     IControlPlaneManagedInstanceService,
-    IControlPlaneFleetOperationsService
+    IControlPlaneFleetOperationsService,
+    IControlPlaneWebhookPublicationService
 {
     private static readonly ControlPlaneProblem Problem = new(
         "control_plane_adapter_not_configured",
@@ -171,6 +172,11 @@ internal sealed class UnconfiguredFleetClient :
         CancellationToken cancellationToken = default) =>
         NotConfiguredAsync<ControlPlaneDeploymentRevision>();
 
+    public Task<ControlPlaneResult<ControlPlaneProvisioningOperation>> GetLatestOperationAsync(
+        Guid deploymentId,
+        CancellationToken cancellationToken = default) =>
+        NotConfiguredAsync<ControlPlaneProvisioningOperation>();
+
     public Task<ControlPlaneResult<ControlPlaneDeploymentRevision>> ApproveAsync(
         Guid deploymentId,
         long revision,
@@ -232,6 +238,29 @@ internal sealed class UnconfiguredFleetClient :
         string idempotencyKey,
         CancellationToken cancellationToken = default) =>
         NotConfiguredAsync<ControlPlaneProvisioningOperation>();
+
+    Task<ControlPlaneResult<ControlPlanePage<ControlPlaneWebhookPublication>>>
+        IControlPlaneWebhookPublicationService.ListAsync(
+            int pageNumber,
+            int pageSize,
+            CancellationToken cancellationToken) =>
+        NotConfiguredAsync<ControlPlanePage<ControlPlaneWebhookPublication>>();
+
+    Task<ControlPlaneResult<ControlPlaneWebhookPublication>> IControlPlaneWebhookPublicationService.GetAsync(
+        Guid publicationId,
+        CancellationToken cancellationToken) =>
+        NotConfiguredAsync<ControlPlaneWebhookPublication>();
+
+    Task<ControlPlaneResult<ControlPlaneWebhookPublication>> IControlPlaneWebhookPublicationService.RetryAsync(
+        Guid publicationId,
+        CancellationToken cancellationToken) =>
+        NotConfiguredAsync<ControlPlaneWebhookPublication>();
+
+    Task<ControlPlaneResult<ControlPlaneWebhookPublication>> IControlPlaneWebhookPublicationService.ResolveAsync(
+        Guid publicationId,
+        string reason,
+        CancellationToken cancellationToken) =>
+        NotConfiguredAsync<ControlPlaneWebhookPublication>();
 
     private static Task<ControlPlaneResult<T>> NotConfiguredAsync<T>() =>
         Task.FromResult(ControlPlaneResult.Failure<T>(ControlPlaneResultKind.NotConfigured, Problem));

@@ -6,6 +6,8 @@ using Event.ControlPlane.Application.Infrastructure;
 using Event.ControlPlane.Domain.Deployments;
 using Event.ControlPlane.Domain.Infrastructure;
 using Event.ControlPlane.Domain.Onboarding;
+using System.Reflection;
+using System.Text.Json;
 
 namespace Event.ControlPlane.Application.UnitTests;
 
@@ -45,6 +47,244 @@ public sealed class EventDeploymentPreviewTests
             .Contains(DeploymentPreviewAction.Update);
         await Assert.That(first.Steps.Select(step => step.Action))
             .Contains(DeploymentPreviewAction.NoOp);
+    }
+
+    [Test]
+    public async Task ExistingSpecification_UsesOneApplicationDatabaseAndNoAuthoritySecret()
+    {
+        var specification = CreateSpecification();
+        var canonicalizer = new DeploymentSpecificationCanonicalizer();
+        var (specificationJson, specificationHash) =
+            canonicalizer.CanonicalizeSpecification(specification);
+        var preview = new EventDeploymentPreviewBuilder().Build(
+            DeploymentId,
+            specification,
+            specificationHash,
+            Observation(reverse: false));
+
+        await Assert.That(preview.Steps.Count(step => step.ResourceKind == "database"))
+            .IsEqualTo(1);
+        await Assert.That(preview.Steps
+                .SelectMany(step => step.SecretReferencePurposes))
+            .DoesNotContain("locationPrivacyAuthority");
+        await Assert.That(specificationJson)
+            .Contains("\"locationPrivacyAuthority\":null");
+    }
+
+    [Test]
+    public async Task DeploymentSpecification_ExposesExplicitDefaultErasureDurabilityIntent()
+    {
+        var specification = CreateSpecification();
+
+        await Assert.That(specification.SchemaVersion)
+            .IsEqualTo(EventDeploymentSpecification.CurrentSchemaVersion);
+        await Assert.That(specification.LocationPrivacyErasureDurabilityMode)
+            .IsEqualTo(LocationPrivacyErasureDurabilityMode.ApplicationDatabase);
+        await Assert.That(Enum.GetValues<LocationPrivacyErasureDurabilityMode>())
+            .IsEquivalentTo(new[]
+            {
+                LocationPrivacyErasureDurabilityMode.ApplicationDatabase,
+                LocationPrivacyErasureDurabilityMode.RetainedAuthority
+            });
+    }
+
+    [Test]
+    public async Task CanonicalSpecification_RecordsDefaultErasureDurabilityIntent()
+    {
+        var (json, _) = new DeploymentSpecificationCanonicalizer()
+            .CanonicalizeSpecification(CreateSpecification());
+
+        await Assert.That(json)
+            .Contains("\"locationPrivacyErasureDurabilityMode\":\"ApplicationDatabase\"");
+    }
+
+    [Test]
+    public async Task SecretReferences_ExposeOptionalLocationPrivacyAuthorityReference()
+    {
+        var references = CreateSecretReferences();
+
+        await Assert.That(references.LocationPrivacyAuthority).IsNull();
+    }
+
+    [Test]
+    public async Task ErasureDurabilityModeAndAuthorityReference_MustMatchExactly()
+    {
+        var retained = CreateSpecification(
+            LocationPrivacyErasureDurabilityMode.RetainedAuthority,
+            "secret://location-privacy/authority");
+
+        await Assert.That(retained.LocationPrivacyErasureDurabilityMode)
+            .IsEqualTo(LocationPrivacyErasureDurabilityMode.RetainedAuthority);
+        await Assert.That(retained.Secrets.LocationPrivacyAuthority)
+            .IsEqualTo("secret://location-privacy/authority");
+        await Assert.That(() => CreateSpecification(
+                LocationPrivacyErasureDurabilityMode.RetainedAuthority,
+                null))
+            .Throws<ArgumentException>();
+        await Assert.That(() => CreateSpecification(
+                LocationPrivacyErasureDurabilityMode.ApplicationDatabase,
+                "secret://location-privacy/authority"))
+            .Throws<ArgumentException>();
+        await Assert.That(() => CreateSpecification(
+                (LocationPrivacyErasureDurabilityMode)int.MaxValue,
+                "secret://location-privacy/authority"))
+            .Throws<ArgumentException>();
+        await Assert.That(() => CreateSpecification(
+                LocationPrivacyErasureDurabilityMode.RetainedAuthority,
+                "secret://"))
+            .Throws<ArgumentException>();
+        await Assert.That(() => CreateSpecification(
+                LocationPrivacyErasureDurabilityMode.RetainedAuthority,
+                "Host=authority;Password=resolved-authority-password"))
+            .Throws<ArgumentException>();
+    }
+
+    [Test]
+    public async Task CanonicalHash_ChangesWithDurabilityIntentAndOpaqueReferenceOnly()
+    {
+        var canonicalizer = new DeploymentSpecificationCanonicalizer();
+        var applicationDatabase = canonicalizer.CanonicalizeSpecification(CreateSpecification());
+        var retainedOne = canonicalizer.CanonicalizeSpecification(CreateSpecification(
+            LocationPrivacyErasureDurabilityMode.RetainedAuthority,
+            "secret://location-privacy/authority-one"));
+        var retainedTwo = canonicalizer.CanonicalizeSpecification(CreateSpecification(
+            LocationPrivacyErasureDurabilityMode.RetainedAuthority,
+            "secret://location-privacy/authority-two"));
+
+        await Assert.That(applicationDatabase.Hash).IsNotEqualTo(retainedOne.Hash);
+        await Assert.That(retainedOne.Hash).IsNotEqualTo(retainedTwo.Hash);
+        await Assert.That(retainedOne.Json)
+            .Contains("\"locationPrivacyErasureDurabilityMode\":\"RetainedAuthority\"");
+        await Assert.That(retainedOne.Json)
+            .Contains("\"locationPrivacyAuthority\":\"secret://location-privacy/authority-one\"");
+        await Assert.That(retainedOne.Json).DoesNotContain("resolved-authority-password");
+    }
+
+    [Test]
+    public async Task Preview_ExplainsDefaultLimitationAndRetainedRestoreRequirementsWithoutReferenceValue()
+    {
+        var canonicalizer = new DeploymentSpecificationCanonicalizer();
+        var builder = new EventDeploymentPreviewBuilder();
+        var applicationDatabase = CreateSpecification();
+        var retained = CreateSpecification(
+            LocationPrivacyErasureDurabilityMode.RetainedAuthority,
+            "secret://location-privacy/authority");
+        var applicationHash = canonicalizer.CanonicalizeSpecification(applicationDatabase).Hash;
+        var retainedHash = canonicalizer.CanonicalizeSpecification(retained).Hash;
+        var applicationPreview = builder.Build(
+            DeploymentId,
+            applicationDatabase,
+            applicationHash,
+            Observation(reverse: false));
+        var retainedPreview = builder.Build(
+            DeploymentId,
+            retained,
+            retainedHash,
+            Observation(reverse: false));
+        var (retainedPreviewJson, _) = canonicalizer.CanonicalizePreview(retainedPreview);
+
+        await Assert.That(applicationPreview.Compatibility.Select(item => item.Code))
+            .Contains("application_database_has_no_independent_restore_replay");
+        await Assert.That(applicationPreview.Warnings)
+            .Contains("pre_erasure_application_backup_can_restore_erased_location_pii");
+        await Assert.That(retainedPreview.Compatibility.Select(item => item.Code))
+            .Contains("retained_authority_requires_independent_restore_set_and_pretraffic_replay");
+        await Assert.That(retainedPreview.Warnings)
+            .Contains("retain_authority_evidence_after_durability_downgrade");
+        await Assert.That(retainedPreview.Steps.SelectMany(step => step.SecretReferencePurposes))
+            .Contains("locationPrivacyAuthority");
+        await Assert.That(retainedPreviewJson)
+            .DoesNotContain("secret://location-privacy/authority");
+    }
+
+    [Test]
+    public async Task PersistedSchemaVersionTwo_RoundTripsAsApplicationDatabaseWithoutHashDrift()
+    {
+        const string legacyJson =
+            "{\"schemaVersion\":2,\"eventDeploymentMode\":\"SingleTenant\",\"infrastructurePlacement\":\"ExistingManagedResources\",\"releaseChannel\":\"Stable\",\"eventVersion\":\"1.2.3\",\"domains\":{\"publicBaseUri\":\"https://events.example.test/\",\"tenantHostname\":\"*.events.example.test\",\"adminHostname\":\"admin.events.example.test\"},\"targetServerUuid\":\"server-uuid\",\"existingProjectUuid\":\"shared-project\",\"resourceProfile\":\"Standard\",\"identity\":{\"mode\":\"External\",\"externalEndpoint\":\"https://identity.example.test/\",\"externalRealm\":\"ISLAMU\"},\"storage\":{\"mode\":\"LocalPersistent\",\"externalEndpoint\":null},\"email\":{\"mode\":\"Disabled\",\"host\":null,\"port\":null},\"backupProfile\":\"Standard7Days\",\"secrets\":{\"databaseCredentials\":\"secret://database/primary\",\"setupToken\":\"secret://setup/token\",\"keycloakClientSecret\":\"secret://keycloak/client\",\"keycloakAdmin\":null,\"keycloakDatabase\":null,\"objectStorage\":null,\"smtp\":null,\"redis\":null}}";
+        var canonicalizer = new DeploymentSpecificationCanonicalizer();
+
+        var restored = canonicalizer.ReadSpecification(legacyJson);
+        var canonical = canonicalizer.CanonicalizeSpecification(restored);
+
+        await Assert.That(restored.SchemaVersion).IsEqualTo(2);
+        await Assert.That(restored.LocationPrivacyErasureDurabilityMode)
+            .IsEqualTo(LocationPrivacyErasureDurabilityMode.ApplicationDatabase);
+        await Assert.That(restored.Secrets.LocationPrivacyAuthority).IsNull();
+        await Assert.That(canonical.Json).IsEqualTo(legacyJson);
+        await Assert.That(() => canonicalizer.ReadSpecification(
+                legacyJson.Replace(
+                    "\"schemaVersion\":2",
+                    "\"schemaVersion\":2,\"locationPrivacyErasureDurabilityMode\":\"RetainedAuthority\"",
+                    StringComparison.Ordinal)))
+            .Throws<InvalidOperationException>();
+    }
+
+    [Test]
+    public async Task PersistedSchemaVersionThree_RejectsNumericAndUnknownDurabilityModes()
+    {
+        var canonicalizer = new DeploymentSpecificationCanonicalizer();
+        var (validJson, _) = canonicalizer.CanonicalizeSpecification(CreateSpecification());
+
+        await Assert.That(() => canonicalizer.ReadSpecification(validJson.Replace(
+                "\"ApplicationDatabase\"",
+                "1",
+                StringComparison.Ordinal)))
+            .Throws<JsonException>();
+        await Assert.That(() => canonicalizer.ReadSpecification(validJson.Replace(
+                "\"ApplicationDatabase\"",
+                "\"Unknown\"",
+                StringComparison.Ordinal)))
+            .Throws<JsonException>();
+    }
+
+    [Test]
+    public async Task PreviewInputMapping_ReturnsOneStableSecretSafeValidationError()
+    {
+        MethodInfo createSpecification = typeof(EventDeploymentPreviewCommandHandler).GetMethod(
+            "CreateSpecification",
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+        var invalidInputs = new[]
+        {
+            CreateSpecificationInput(
+                LocationPrivacyErasureDurabilityMode.RetainedAuthority,
+                null),
+            CreateSpecificationInput(
+                LocationPrivacyErasureDurabilityMode.ApplicationDatabase,
+                "secret://location-privacy/stray"),
+            CreateSpecificationInput(
+                (LocationPrivacyErasureDurabilityMode)int.MaxValue,
+                "secret://location-privacy/authority"),
+            CreateSpecificationInput(
+                LocationPrivacyErasureDurabilityMode.RetainedAuthority,
+                "secret://"),
+            CreateSpecificationInput(
+                LocationPrivacyErasureDurabilityMode.RetainedAuthority,
+                "Host=authority;Password=resolved-authority-password")
+        };
+
+        foreach (var input in invalidInputs)
+        {
+            var result = (Application.Common.CommandResult<EventDeploymentSpecification>)
+                createSpecification.Invoke(null, [input])!;
+
+            await Assert.That(result.IsSuccess).IsFalse();
+            await Assert.That(result.Error!.Code)
+                .IsEqualTo("event_deployment_specification_invalid");
+            await Assert.That(result.Error.RedactedMessage).DoesNotContain("secret://");
+            await Assert.That(result.Error.RedactedMessage).DoesNotContain("authority");
+            await Assert.That(result.Error.RedactedMessage).DoesNotContain("Password");
+            await Assert.That(result.Error.RedactedMessage).DoesNotContain("resolved");
+        }
+
+        var valid = (Application.Common.CommandResult<EventDeploymentSpecification>)
+            createSpecification.Invoke(null,
+            [
+                CreateSpecificationInput(
+                    LocationPrivacyErasureDurabilityMode.RetainedAuthority,
+                    "secret://location-privacy/authority")
+            ])!;
+        await Assert.That(valid.IsSuccess).IsTrue();
     }
 
     [Test]
@@ -398,7 +638,10 @@ public sealed class EventDeploymentPreviewTests
             .Throws<InvalidOperationException>();
     }
 
-    private static EventDeploymentSpecification CreateSpecification() =>
+    private static EventDeploymentSpecification CreateSpecification(
+        LocationPrivacyErasureDurabilityMode locationPrivacyErasureDurabilityMode =
+            LocationPrivacyErasureDurabilityMode.ApplicationDatabase,
+        string? locationPrivacyAuthority = null) =>
         EventDeploymentSpecification.Create(
             EventDeploymentMode.SingleTenant,
             InfrastructurePlacement.ExistingManagedResources,
@@ -418,9 +661,11 @@ public sealed class EventDeploymentPreviewTests
             EventStorageSettings.Create(EventStorageMode.LocalPersistent, null),
             EventEmailSettings.Create(EventEmailMode.Disabled, null, null),
             EventBackupProfile.Standard7Days,
-            CreateSecretReferences());
+            CreateSecretReferences(locationPrivacyAuthority),
+            locationPrivacyErasureDurabilityMode);
 
-    private static EventSecretReferences CreateSecretReferences() =>
+    private static EventSecretReferences CreateSecretReferences(
+        string? locationPrivacyAuthority = null) =>
         EventSecretReferences.Create(
             "secret://database/primary",
             "secret://setup/token",
@@ -429,7 +674,44 @@ public sealed class EventDeploymentPreviewTests
             null,
             null,
             null,
-            null);
+            null,
+            locationPrivacyAuthority);
+
+    private static EventDeploymentSpecificationInput CreateSpecificationInput(
+        LocationPrivacyErasureDurabilityMode locationPrivacyErasureDurabilityMode,
+        string? locationPrivacyAuthority) =>
+        new(
+            EventDeploymentSpecification.CurrentSchemaVersion,
+            EventDeploymentMode.SingleTenant,
+            InfrastructurePlacement.ExistingManagedResources,
+            EventReleaseChannel.Stable,
+            "1.2.3",
+            new Uri("https://events.example.test"),
+            "*.events.example.test",
+            "admin.events.example.test",
+            "server-uuid",
+            "shared-project",
+            EventResourceProfile.Standard,
+            EventKeycloakMode.External,
+            new Uri("https://identity.example.test"),
+            "ISLAMU",
+            EventStorageMode.LocalPersistent,
+            null,
+            EventEmailMode.Disabled,
+            null,
+            null,
+            EventBackupProfile.Standard7Days,
+            new EventSecretReferencesInput(
+                "secret://database/primary",
+                "secret://setup/token",
+                "secret://keycloak/client",
+                null,
+                null,
+                null,
+                null,
+                null,
+                locationPrivacyAuthority),
+            locationPrivacyErasureDurabilityMode);
 
     private static CustomerProvisioningSecretReferences CreateProfileSecretReferences() =>
         CustomerProvisioningSecretReferences.Create(

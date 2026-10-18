@@ -24,5 +24,6 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Event.ControlPlane.API/Event.ControlPlane.API.csproj" />
     <ProjectReference Include="../../src/Event.ControlPlane.Application/Event.ControlPlane.Application.csproj" />
+    <ProjectReference Include="../../tools/Event.ControlPlane.Boundary/Event.ControlPlane.Boundary.csproj" />
   </ItemGroup>
 </Project>

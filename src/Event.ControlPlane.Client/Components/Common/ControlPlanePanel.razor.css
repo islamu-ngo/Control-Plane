@@ -68,4 +68,12 @@
     .control-plane-panel__actions {
         justify-content: flex-start;
     }
+
+    .control-plane-panel--single-compact-action .control-plane-panel__header {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .control-plane-panel--single-compact-action .control-plane-panel__actions {
+        justify-content: flex-end;
+    }
 }

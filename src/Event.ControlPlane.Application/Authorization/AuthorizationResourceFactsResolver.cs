@@ -45,7 +45,8 @@ public sealed class AuthorizationResourceFactsResolver(
     IProvisioningOperationRepository provisioningOperations,
     IControlPlaneInitializationRepository initialization,
     IRegistrationChallengeRepository registrationChallenges,
-    ISupportGrantRepository supportGrants)
+    ISupportGrantRepository supportGrants,
+    IOutboundWebhookPublicationRepository webhookPublications)
 {
     public static IReadOnlySet<Type> SupportedRequestTypes { get; } = new HashSet<Type>
     {
@@ -64,10 +65,13 @@ public sealed class AuthorizationResourceFactsResolver(
         typeof(GetManagedTenantBindingQuery), typeof(ApproveClientOnboardingCommand),
         typeof(ExecuteClientOnboardingCommand), typeof(CancelClientOnboardingCommand),
         typeof(RetryClientOnboardingCommand), typeof(CreateWebhookPortalAccessCommand),
+        typeof(ListOutboundWebhookPublicationsQuery), typeof(GetOutboundWebhookPublicationQuery),
+        typeof(RetryOutboundWebhookPublicationCommand), typeof(ResolveOutboundWebhookPublicationCommand),
         typeof(CreateEventDeploymentPreviewCommand), typeof(UpdateEventDeploymentPreviewCommand),
         typeof(ApproveEventDeploymentRevisionCommand), typeof(GetEventDeploymentQuery),
         typeof(GetEventDeploymentRevisionQuery), typeof(GetLatestEventDeploymentRevisionQuery),
-        typeof(ProvisionApprovedRevisionCommand), typeof(GetProvisioningOperationQuery),
+        typeof(ProvisionApprovedRevisionCommand), typeof(GetLatestDeploymentProvisioningOperationQuery),
+        typeof(GetProvisioningOperationQuery),
         typeof(RequestProvisioningOperationCancellationCommand), typeof(ListEventDeploymentsQuery),
         typeof(AdoptExistingEventInstanceCommand), typeof(GetManagedEventInstanceQuery),
         typeof(ListManagedEventInstancesQuery), typeof(BindExistingCoolifyResourcesCommand),
@@ -139,6 +143,16 @@ public sealed class AuthorizationResourceFactsResolver(
             CancelClientOnboardingCommand value => OrderAsync(value.OnboardingOrderId, true, cancellationToken),
             RetryClientOnboardingCommand value => OrderAsync(value.OnboardingOrderId, true, cancellationToken),
             CreateWebhookPortalAccessCommand => PartnerAsync(cancellationToken),
+            ListOutboundWebhookPublicationsQuery => PartnerAsync(cancellationToken),
+            GetOutboundWebhookPublicationQuery value => WebhookPublicationAsync(
+                value.PublicationId,
+                cancellationToken),
+            RetryOutboundWebhookPublicationCommand value => WebhookPublicationAsync(
+                value.PublicationId,
+                cancellationToken),
+            ResolveOutboundWebhookPublicationCommand value => WebhookPublicationAsync(
+                value.PublicationId,
+                cancellationToken),
             GetManagedTenantBindingQuery value => BindingAsync(value.BindingId, cancellationToken),
 
             CreateEventDeploymentPreviewCommand value => DeploymentPreviewAsync(value, cancellationToken),
@@ -148,6 +162,7 @@ public sealed class AuthorizationResourceFactsResolver(
             GetEventDeploymentRevisionQuery value => RevisionAsync(value.DeploymentId, value.Revision, false, cancellationToken),
             GetLatestEventDeploymentRevisionQuery value => LatestRevisionAsync(value.DeploymentId, cancellationToken),
             ProvisionApprovedRevisionCommand value => RevisionAsync(value.DeploymentId, value.Revision, true, cancellationToken),
+            GetLatestDeploymentProvisioningOperationQuery value => LatestDirectOperationAsync(value.DeploymentId, cancellationToken),
             GetProvisioningOperationQuery value => OperationAsync(value.OperationId, cancellationToken),
             RequestProvisioningOperationCancellationCommand value => OperationAsync(value.OperationId, cancellationToken),
             ListEventDeploymentsQuery => PartnerAsync(cancellationToken),
@@ -308,6 +323,21 @@ public sealed class AuthorizationResourceFactsResolver(
             : new(binding.Id, binding.PartnerAccountId, binding.CustomerAccountId, binding.Status.ToString());
     }
 
+    private async Task<CerbosResourceFacts?> WebhookPublicationAsync(
+        Guid publicationId,
+        CancellationToken cancellationToken)
+    {
+        var publication = await webhookPublications.GetByIdAsync(publicationId, cancellationToken);
+        return publication is null
+            || !await CanSeePartnerAsync(publication.PartnerAccountId, cancellationToken)
+            ? null
+            : new(
+                publication.Id,
+                publication.PartnerAccountId,
+                publication.CustomerAccountId,
+                publication.Status.ToString());
+    }
+
     private async Task<CerbosResourceFacts?> DeploymentPreviewAsync(
         CreateEventDeploymentPreviewCommand request,
         CancellationToken cancellationToken)
@@ -427,6 +457,38 @@ public sealed class AuthorizationResourceFactsResolver(
         return ownerFacts is null
             ? null
             : ownerFacts with { ResourceId = operation.Id, Status = operation.Status.ToString() };
+    }
+
+    private async Task<CerbosResourceFacts?> LatestDirectOperationAsync(
+        Guid deploymentId,
+        CancellationToken cancellationToken)
+    {
+        CerbosResourceFacts? deploymentFacts = await DeploymentAsync(
+            deploymentId,
+            false,
+            cancellationToken);
+        if (deploymentFacts is null)
+        {
+            return null;
+        }
+
+        ProvisioningOperation? operation = await provisioningOperations
+            .GetLatestDirectByDeploymentAsync(deploymentId, cancellationToken);
+        return operation is
+        {
+            DeploymentId: var operationDeploymentId,
+            ManagedEventInstanceId: null,
+            ClientOnboardingOrderId: null,
+            Kind: ProvisioningOperationKind.Provision,
+            IdempotencyRecordId: not null
+        }
+        && operationDeploymentId == deploymentId
+            ? deploymentFacts with
+            {
+                ResourceId = operation.Id,
+                Status = operation.Status.ToString()
+            }
+            : null;
     }
 
     private async Task<CerbosResourceFacts?> SupportTargetAsync(

@@ -4,6 +4,10 @@
 using Event.ControlPlane.Application.Abstractions;
 using Event.ControlPlane.Application.Authorization;
 using Event.ControlPlane.Application.Features.Customers;
+using Event.ControlPlane.Application.Features.Initialization;
+using Event.ControlPlane.Application.Features.ManagedInstances;
+using Event.ControlPlane.Application.Features.Operations;
+using Event.ControlPlane.Application.Features.Operators;
 using Event.ControlPlane.Application.Persistence;
 using Event.ControlPlane.Domain.Accounts;
 using Event.ControlPlane.Infrastructure.Authorization;
@@ -78,7 +82,7 @@ internal static class RealCerbosAuthorizationAssertions
             }),
             NullLogger<CerbosDecisionClient>.Instance);
         CerbosDecisionResult stalePolicy = await stalePolicyClient.CheckAsync(
-            Check(Human("Owner"), Entry("customer_account", "update")),
+            Check(Human("Owner"), Entry<UpdateCustomerAccountCommand>()),
             CancellationToken.None);
         await Assert.That(stalePolicy.Outcome).IsEqualTo(CerbosDecisionOutcome.Deny);
 
@@ -89,22 +93,22 @@ internal static class RealCerbosAuthorizationAssertions
 
     private static async Task AssertRoleBoundariesAsync(ICerbosDecisionClient client)
     {
-        await AssertOutcomeAsync(client, Human("Administrator"), Entry("customer_account", "update"),
+        await AssertOutcomeAsync(client, Human("Administrator"), Entry<UpdateCustomerAccountCommand>(),
             CerbosDecisionOutcome.Allow);
-        await AssertOutcomeAsync(client, Human("Administrator"), Entry("operator_account", "disable"),
+        await AssertOutcomeAsync(client, Human("Administrator"), Entry<DisableOperatorCommand>(),
             CerbosDecisionOutcome.Deny);
-        await AssertOutcomeAsync(client, Human("OperationsEngineer"), Entry("managed_event_instance", "restart"),
+        await AssertOutcomeAsync(client, Human("OperationsEngineer"), Entry<RestartManagedEventInstanceCommand>(),
             CerbosDecisionOutcome.Allow);
         await AssertOutcomeAsync(client, Human("OperationsEngineer"),
-            Entry("managed_event_instance", "issue_registration_challenge"), CerbosDecisionOutcome.Deny);
-        await AssertOutcomeAsync(client, Human("Auditor"), Entry("customer_account", "read"),
+            Entry<IssueManagedInstanceRegistrationChallengeCommand>(), CerbosDecisionOutcome.Deny);
+        await AssertOutcomeAsync(client, Human("Auditor"), Entry<GetCustomerAccountQuery>(),
             CerbosDecisionOutcome.Allow);
-        await AssertOutcomeAsync(client, Human("Auditor"), Entry("customer_account", "update"),
+        await AssertOutcomeAsync(client, Human("Auditor"), Entry<UpdateCustomerAccountCommand>(),
             CerbosDecisionOutcome.Deny);
-        await AssertOutcomeAsync(client, Human("Owner", "disabled"), Entry("customer_account", "read"),
+        await AssertOutcomeAsync(client, Human("Owner", "disabled"), Entry<GetCustomerAccountQuery>(),
             CerbosDecisionOutcome.Deny);
 
-        ControlPlaneAuthorizationCatalogEntry supportEntry = Entry("managed_event_instance", "refresh_status");
+        ControlPlaneAuthorizationCatalogEntry supportEntry = Entry<RefreshManagedEventInstanceStatusCommand>();
         await AssertOutcomeAsync(client, Human("SupportEngineer", supportGrantId: SupportGrantId, partnerId: PartnerId),
             supportEntry, CerbosDecisionOutcome.Allow);
         await AssertOutcomeAsync(client, Human("SupportEngineer", supportGrantId: SupportGrantId, partnerId: OtherPartnerId),
@@ -114,13 +118,13 @@ internal static class RealCerbosAuthorizationAssertions
         await AssertOutcomeAsync(client, Human("SupportEngineer", partnerId: PartnerId), supportEntry,
             CerbosDecisionOutcome.Deny);
 
-        ControlPlaneAuthorizationCatalogEntry enrollment = Entry("operator_account", "read_self");
+        ControlPlaneAuthorizationCatalogEntry enrollment = Entry<GetCurrentOperatorQuery>();
         await AssertOutcomeAsync(client, Enrollment(), enrollment, CerbosDecisionOutcome.Allow);
-        await AssertOutcomeAsync(client, Enrollment(), Entry("operator_account", "activate"),
+        await AssertOutcomeAsync(client, Enrollment(), Entry<ActivateOperatorCommand>(),
             CerbosDecisionOutcome.Deny);
-        await AssertOutcomeAsync(client, Registration(), Entry("managed_instance_registration", "complete_registration"),
+        await AssertOutcomeAsync(client, Registration(), Entry<CompleteManagedInstanceRegistrationCommand>(),
             CerbosDecisionOutcome.Allow);
-        await AssertOutcomeAsync(client, Bootstrap(), Entry("control_plane_initialization", "issue_proof"),
+        await AssertOutcomeAsync(client, Bootstrap(), Entry<IssueBootstrapProofCommand>(),
             CerbosDecisionOutcome.Allow);
     }
 
@@ -131,45 +135,19 @@ internal static class RealCerbosAuthorizationAssertions
                 .UseNpgsql(connectionString)
                 .UseSnakeCaseNamingConvention()
                 .Options);
-        await context.Database.ExecuteSqlRawAsync(
-            """
-            CREATE TABLE partner_accounts (
-                id uuid PRIMARY KEY,
-                display_name varchar(200) NOT NULL,
-                status varchar(20) NOT NULL,
-                revision bigint NOT NULL,
-                capacity_maximum_active_customers integer NOT NULL,
-                capacity_maximum_managed_instances_per_customer integer NOT NULL,
-                capacity_maximum_active_operations integer NOT NULL,
-                capacity_maximum_active_onboarding_per_customer integer NOT NULL,
-                capacity_maximum_provider_profiles_per_customer integer NOT NULL,
-                capacity_maximum_active_operations_per_deployment integer NOT NULL,
-                created_at timestamptz NOT NULL,
-                updated_at timestamptz NOT NULL
-            );
-            CREATE TABLE customer_accounts (
-                id uuid PRIMARY KEY,
-                partner_account_id uuid NOT NULL REFERENCES partner_accounts(id),
-                display_name varchar(200) NOT NULL,
-                external_reference varchar(100) NULL,
-                commercial_attribution_reference varchar(100) NULL,
-                status varchar(20) NOT NULL,
-                revision bigint NOT NULL,
-                created_at timestamptz NOT NULL,
-                updated_at timestamptz NOT NULL
-            );
-            """);
         DateTimeOffset now = DateTimeOffset.UtcNow;
-        var actorPartner = PartnerAccount.Create(PartnerId, "Actor Partner", now);
-        var otherPartner = PartnerAccount.Create(OtherPartnerId, "Other Partner", now);
+        Guid resourcePartnerId = await context.PartnerAccounts
+            .Where(partner => partner.Status == AccountStatus.Active)
+            .Select(partner => partner.Id)
+            .SingleAsync();
         var otherCustomer = CustomerAccount.Create(
             CustomerId,
-            OtherPartnerId,
+            resourcePartnerId,
             "Other Customer",
             null,
             null,
             now);
-        await context.AddRangeAsync(actorPartner, otherPartner, otherCustomer);
+        await context.CustomerAccounts.AddAsync(otherCustomer);
         await context.SaveChangesAsync();
 
         var resolver = new AuthorizationResourceFactsResolver(
@@ -187,7 +165,8 @@ internal static class RealCerbosAuthorizationAssertions
             new ProvisioningOperationRepository(context),
             new NullInitializationRepository(),
             new RegistrationChallengeRepository(context),
-            new SupportGrantRepository(context));
+            new SupportGrantRepository(context),
+            new OutboundWebhookPublicationRepository(context));
         CerbosResourceFacts? facts = await resolver.LoadAsync(
             new GetCustomerAccountQuery(CustomerId),
             CancellationToken.None);
@@ -208,7 +187,7 @@ internal static class RealCerbosAuthorizationAssertions
         RealKeycloakFixture platform,
         ICerbosDecisionClient client)
     {
-        ControlPlaneAuthorizationCatalogEntry entry = Entry("customer_account", "update");
+        ControlPlaneAuthorizationCatalogEntry entry = Entry<UpdateCustomerAccountCommand>();
         CerbosCheck check = Check(Human("Owner"), entry);
         await Assert.That((await client.CheckAsync(check, CancellationToken.None)).Outcome)
             .IsEqualTo(CerbosDecisionOutcome.Allow);
@@ -402,9 +381,9 @@ internal static class RealCerbosAuthorizationAssertions
                     ["scopes"] = ["control-plane.operator"]
                 }));
 
-    private static ControlPlaneAuthorizationCatalogEntry Entry(string resourceKind, string action) =>
+    internal static ControlPlaneAuthorizationCatalogEntry Entry<TRequest>() =>
         ControlPlaneAuthorizationCatalog.Entries.Single(entry =>
-            entry.ResourceKind == resourceKind && entry.Action == action);
+            entry.RequestType == typeof(TRequest));
 
     private static CerbosAttributeSet Attributes(
         IReadOnlyDictionary<string, string>? strings = null,

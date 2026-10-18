@@ -120,12 +120,12 @@ public sealed class Task14PartnerFleetControllerTests
             .Select(operation => operation.Value.GetProperty("operationId").GetString()!)
             .ToArray();
 
-        await Assert.That(operationIds).Count().IsEqualTo(80);
+        await Assert.That(operationIds).Count().IsEqualTo(85);
         await Assert.That(operationIds.Where(Task14OperationIds.Contains))
             .IsEquivalentTo(Task14OperationIds);
         await Assert.That(operationIds.Count(operationId =>
                 operationId != "BootstrapPartnerAccount"))
-            .IsEqualTo(79);
+            .IsEqualTo(84);
     }
 
     private static readonly string[] Task14OperationIds =

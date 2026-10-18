@@ -1,0 +1,120 @@
+/* ABOUTME: Styles the responsive webhook evidence inventory and selected publication workspace. */
+/* ABOUTME: Uses existing control-plane tokens without exposing transport-specific visual concepts. */
+
+.control-plane-webhooks {
+    display: grid;
+    gap: var(--isl-space-4);
+    container-type: inline-size;
+}
+
+.control-plane-webhooks__workspace {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+    gap: var(--isl-space-4);
+    align-items: start;
+}
+
+.control-plane-webhooks__message {
+    margin: 0;
+    color: var(--cp-muted);
+}
+
+.control-plane-webhooks__list {
+    display: grid;
+    gap: var(--isl-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.control-plane-webhooks__select {
+    display: grid;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--isl-space-1) var(--isl-space-3);
+    padding: var(--isl-space-3);
+    border: 1px solid var(--cp-border);
+    border-radius: var(--isl-radius-lg);
+    background: var(--cp-panel);
+    color: var(--cp-text);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+
+.control-plane-webhooks__select:hover,
+.control-plane-webhooks__select:focus-visible,
+.control-plane-webhooks__select[aria-current="true"] {
+    border-color: var(--cp-accent);
+}
+
+.control-plane-webhooks__select:focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--cp-accent) 35%, transparent);
+    outline-offset: 2px;
+}
+
+.control-plane-webhooks__event {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-weight: 700;
+}
+
+.control-plane-webhooks__status {
+    color: var(--cp-accent);
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+
+.control-plane-webhooks__time {
+    grid-column: 1 / -1;
+    color: var(--cp-muted);
+    font-size: 0.875rem;
+}
+
+.control-plane-webhooks__facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: var(--isl-space-3);
+    margin: 0;
+}
+
+.control-plane-webhooks__facts dt {
+    color: var(--cp-muted);
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+
+.control-plane-webhooks__facts dd {
+    margin: var(--isl-space-1) 0 0;
+    overflow-wrap: anywhere;
+}
+
+.control-plane-webhooks__hash {
+    font-family: ui-monospace, monospace;
+    font-size: 0.75rem;
+}
+
+.control-plane-webhooks__actions,
+.control-plane-webhooks__pagination {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--isl-space-3);
+    align-items: center;
+    margin-top: var(--isl-space-4);
+}
+
+.control-plane-webhooks__actions ::deep .mud-input-control {
+    flex: 1 1 18rem;
+}
+
+.control-plane-webhooks__pagination {
+    justify-content: space-between;
+    color: var(--cp-muted);
+    font-size: 0.875rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .control-plane-webhooks__select {
+        scroll-behavior: auto;
+    }
+}

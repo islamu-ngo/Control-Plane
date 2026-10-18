@@ -8,18 +8,10 @@
     margin-inline: auto;
 }
 
-.control-plane-fleet__message,
-.control-plane-fleet__operation {
+.control-plane-fleet__message {
     margin-block: 0;
     color: var(--cp-muted);
     overflow-wrap: anywhere;
-}
-
-.control-plane-fleet__operation {
-    padding: var(--isl-space-3) var(--isl-space-4);
-    border: 1px solid var(--cp-border);
-    border-radius: 8px;
-    background: var(--cp-panel-muted);
 }
 
 .control-plane-fleet__form {

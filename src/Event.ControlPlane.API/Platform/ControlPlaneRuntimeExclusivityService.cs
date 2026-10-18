@@ -17,16 +17,21 @@ internal sealed class ControlPlaneRuntimeExclusivityService(
                 "The Control Plane cannot start while offline maintenance holds the exclusive database lease.");
     }
 
-    public async Task StopAsync(CancellationToken cancellationToken) => await DisposeAsync();
+    public async Task StopAsync(CancellationToken cancellationToken)
+    {
+        ControlPlaneOperationLease? lease = Interlocked.Exchange(ref _lease, null);
+        if (lease is not null)
+        {
+            await lease.ReleaseAsync(cancellationToken);
+        }
+    }
 
     public async ValueTask DisposeAsync()
     {
-        if (_lease is null)
+        ControlPlaneOperationLease? lease = Interlocked.Exchange(ref _lease, null);
+        if (lease is not null)
         {
-            return;
+            await lease.DisposeAsync();
         }
-
-        await _lease.DisposeAsync();
-        _lease = null;
     }
 }

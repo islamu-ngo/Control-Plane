@@ -21,8 +21,6 @@ public sealed class CerbosDeploymentConfigurationTests
         string compose = await File.ReadAllTextAsync(PathInRepository("compose.production.yaml"));
         string appHost = await File.ReadAllTextAsync(PathInRepository(
             "src/Event.ControlPlane.AppHost/Program.cs"));
-        string validation = await File.ReadAllTextAsync(PathInRepository(
-            "scripts/check-cerbos-policies.sh"));
         string health = await File.ReadAllTextAsync(PathInRepository(
             "src/Event.ControlPlane.ServiceDefaults/ControlPlaneServiceDefaultsExtensions.cs"));
         var violations = new List<string>();
@@ -32,9 +30,9 @@ public sealed class CerbosDeploymentConfigurationTests
             violations.Add("bundle version is not release-correlated");
         }
 
-        foreach (string policy in Directory.GetFiles(
-                     PathInRepository("policies/cerbos/resource_policies"),
-                     "*.yaml"))
+        string[] policies = Directory.GetFiles(PathInRepository("policies/cerbos/resource_policies"), "*.yaml");
+        if (policies.Length == 0) violations.Add("policy bundle is empty");
+        foreach (string policy in policies)
         {
             string source = await File.ReadAllTextAsync(policy);
             if (!source.Contains($"version: \"{version}\"", StringComparison.Ordinal))
@@ -46,7 +44,7 @@ public sealed class CerbosDeploymentConfigurationTests
         Require(configuration, $"defaultPolicyVersion: \"{version}\"", "Cerbos default policy version", violations);
         Require(configuration, "directory: /policies", "Cerbos disk policy directory", violations);
         Require(configuration, "watchForChanges: false", "immutable disk policy store", violations);
-        Require(validation, CerbosImage, "validation image digest", violations);
+        Require(configuration, "enabled: false", "disabled Cerbos administrative API", violations);
 
         Require(compose, "cerbos-policy-validation:", "Compose policy validation job", violations);
         Require(compose, "cerbos-authorization:", "Compose Cerbos service", violations);

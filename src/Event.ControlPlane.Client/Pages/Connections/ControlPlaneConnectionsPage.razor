@@ -375,16 +375,9 @@
         }
     }
 
-    @if (!string.IsNullOrWhiteSpace(_operationMessage))
-    {
-        <p class="control-plane-connections__operation @(_operationFailed ? "control-plane-connections__operation--error" : null)"
-           role="@(_operationFailed ? "alert" : "status")"
-           aria-live="@(_operationFailed ? "assertive" : "polite")"
-           tabindex="-1"
-           @ref="_operationStatus">
-            @_operationMessage
-        </p>
-    }
+    <ControlPlaneCommandStatus Loading="@_busy"
+                               Failed="@_operationFailed"
+                               Message="@_operationMessage" />
 </div>
 
 @code {
@@ -408,8 +401,6 @@
     private bool _busy;
     private bool _operationFailed;
     private bool _inventoryStatusFailed;
-    private bool _focusOperationStatus;
-    private ElementReference _operationStatus;
     private bool _createSensitiveReadPermission;
     private bool _createWritePermission;
     private bool _createDeployPermission;
@@ -436,15 +427,6 @@
         : $"{Connections.TotalCount:N0} connections";
 
     protected override async Task OnInitializedAsync() => await LoadConnectionsAsync();
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (_focusOperationStatus)
-        {
-            _focusOperationStatus = false;
-            await _operationStatus.FocusAsync();
-        }
-    }
 
     private async Task LoadConnectionsAsync()
     {
@@ -908,7 +890,6 @@
             message,
             "The connection action could not be completed.");
         _operationFailed = failed;
-        _focusOperationStatus = true;
     }
 
     private void SetInventoryStatus(string message, bool failed)

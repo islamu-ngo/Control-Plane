@@ -16,7 +16,8 @@ public sealed class FleetControlPlaneApiAdapter(
     IControlPlaneInfrastructureService,
     IControlPlaneDeploymentService,
     IControlPlaneManagedInstanceService,
-    IControlPlaneFleetOperationsService
+    IControlPlaneFleetOperationsService,
+    IControlPlaneWebhookPublicationService
 {
     public Task<ControlPlaneResult<ControlPlanePartnerContext>> GetContextAsync(
         CancellationToken cancellationToken = default) =>
@@ -383,6 +384,14 @@ public sealed class FleetControlPlaneApiAdapter(
             MapRevision,
             cancellationToken);
 
+    public Task<ControlPlaneResult<ControlPlaneProvisioningOperation>> GetLatestOperationAsync(
+        Guid deploymentId,
+        CancellationToken cancellationToken = default) =>
+        SendAsync(
+            token => apiClient.GetLatestEventDeploymentOperationAsync(deploymentId, token),
+            MapOperation,
+            cancellationToken);
+
     public Task<ControlPlaneResult<ControlPlaneDeploymentRevision>> ApproveAsync(
         Guid deploymentId,
         long revision,
@@ -525,6 +534,50 @@ public sealed class FleetControlPlaneApiAdapter(
                 idempotencyKey,
                 token),
             MapOperation,
+            cancellationToken);
+
+    Task<ControlPlaneResult<ControlPlanePage<ControlPlaneWebhookPublication>>>
+        IControlPlaneWebhookPublicationService.ListAsync(
+            int pageNumber,
+            int pageSize,
+            CancellationToken cancellationToken) =>
+        SendAsync(
+            token => apiClient.ListOutboundWebhookPublicationsAsync(pageNumber, pageSize, token),
+            page => new ControlPlanePage<ControlPlaneWebhookPublication>(
+                [.. page.Items.Select(MapWebhookPublication)],
+                page.PageNumber,
+                page.PageSize,
+                page.TotalCount,
+                page.TotalPages,
+                MapLinks(page._links)),
+            cancellationToken);
+
+    Task<ControlPlaneResult<ControlPlaneWebhookPublication>> IControlPlaneWebhookPublicationService.GetAsync(
+        Guid publicationId,
+        CancellationToken cancellationToken) =>
+        SendAsync(
+            token => apiClient.GetOutboundWebhookPublicationAsync(publicationId, token),
+            MapWebhookPublication,
+            cancellationToken);
+
+    Task<ControlPlaneResult<ControlPlaneWebhookPublication>> IControlPlaneWebhookPublicationService.RetryAsync(
+        Guid publicationId,
+        CancellationToken cancellationToken) =>
+        SendAsync(
+            token => apiClient.RetryOutboundWebhookPublicationAsync(publicationId, token),
+            MapWebhookPublication,
+            cancellationToken);
+
+    Task<ControlPlaneResult<ControlPlaneWebhookPublication>> IControlPlaneWebhookPublicationService.ResolveAsync(
+        Guid publicationId,
+        string reason,
+        CancellationToken cancellationToken) =>
+        SendAsync(
+            token => apiClient.ResolveOutboundWebhookPublicationAsync(
+                publicationId,
+                new Api.ResolveOutboundWebhookPublicationRequest { Reason = reason },
+                token),
+            MapWebhookPublication,
             cancellationToken);
 
     private async Task<ControlPlaneResult<TModel>> SendAsync<TResponse, TModel>(
@@ -893,6 +946,44 @@ public sealed class FleetControlPlaneApiAdapter(
             instance.UpdatedAt,
             MapLinks(instance._links));
 
+    private static ControlPlaneWebhookPublication MapWebhookPublication(
+        Api.OutboundWebhookPublicationResource publication) =>
+        new(
+            publication.Id,
+            publication.PartnerAccountId,
+            publication.CustomerAccountId,
+            publication.OwnerType,
+            publication.OwnerId,
+            publication.EventType,
+            publication.SchemaVersion,
+            publication.PayloadHash,
+            publication.PayloadLength,
+            publication.Status switch
+            {
+                Api.OutboundWebhookPublicationStatus.Pending => ControlPlaneWebhookPublicationStatus.Pending,
+                Api.OutboundWebhookPublicationStatus.Claimed => ControlPlaneWebhookPublicationStatus.Claimed,
+                Api.OutboundWebhookPublicationStatus.RetryScheduled =>
+                    ControlPlaneWebhookPublicationStatus.RetryScheduled,
+                Api.OutboundWebhookPublicationStatus.Ambiguous => ControlPlaneWebhookPublicationStatus.Ambiguous,
+                Api.OutboundWebhookPublicationStatus.Published => ControlPlaneWebhookPublicationStatus.Published,
+                Api.OutboundWebhookPublicationStatus.DeadLettered =>
+                    ControlPlaneWebhookPublicationStatus.DeadLettered,
+                _ => throw new InvalidOperationException("Unknown outbound webhook publication status.")
+            },
+            publication.AttemptCount,
+            publication.OccurredAt,
+            publication.CreatedAt,
+            publication.LastAttemptAt,
+            publication.NextAttemptAt,
+            publication.FailureCode,
+            publication.PublishedAt,
+            publication.DeadLetteredAt,
+            publication.ResolvedByOperatorAccountId,
+            publication.ResolutionReason,
+            publication.ResolvedAt,
+            publication.PayloadPurgedAt,
+            MapLinks(publication._links));
+
     private static ControlPlaneIncidentSeverity MapIncidentSeverity(Api.IncidentSeverity severity) =>
         severity switch
         {
@@ -1201,7 +1292,19 @@ public sealed class FleetControlPlaneApiAdapter(
                 secrets.KeycloakDatabase,
                 secrets.ObjectStorage,
                 secrets.Smtp,
-                secrets.Redis));
+                secrets.Redis,
+                null),
+            Required(
+                specification.LocationPrivacyErasureDurabilityMode,
+                "locationPrivacyErasureDurabilityMode") switch
+            {
+                Api.LocationPrivacyErasureDurabilityMode.ApplicationDatabase =>
+                    ControlPlaneLocationPrivacyErasureDurabilityMode.ApplicationDatabase,
+                Api.LocationPrivacyErasureDurabilityMode.RetainedAuthority =>
+                    ControlPlaneLocationPrivacyErasureDurabilityMode.RetainedAuthority,
+                _ => throw new InvalidOperationException(
+                    "Unknown location privacy erasure durability mode.")
+            });
     }
 
     private static Api.EventDeploymentSpecificationRequest MapSpecification(
@@ -1282,8 +1385,19 @@ public sealed class FleetControlPlaneApiAdapter(
                 KeycloakDatabase = specification.Secrets.KeycloakDatabase,
                 ObjectStorage = specification.Secrets.ObjectStorage,
                 Smtp = specification.Secrets.Smtp,
-                Redis = specification.Secrets.Redis
-            }
+                Redis = specification.Secrets.Redis,
+                LocationPrivacyAuthority = specification.Secrets.LocationPrivacyAuthority
+            },
+            LocationPrivacyErasureDurabilityMode =
+                specification.LocationPrivacyErasureDurabilityMode switch
+                {
+                    ControlPlaneLocationPrivacyErasureDurabilityMode.ApplicationDatabase =>
+                        Api.LocationPrivacyErasureDurabilityMode.ApplicationDatabase,
+                    ControlPlaneLocationPrivacyErasureDurabilityMode.RetainedAuthority =>
+                        Api.LocationPrivacyErasureDurabilityMode.RetainedAuthority,
+                    _ => throw new InvalidOperationException(
+                        "Unknown location privacy erasure durability mode.")
+                }
         };
 
     private static ControlPlaneAccountStatus MapAccountStatus(Api.AccountStatus status) =>

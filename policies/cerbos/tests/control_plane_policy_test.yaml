@@ -183,7 +183,63 @@ resources:
     kind: control_plane_initialization
     attr:
       status: closed
+  deadletter_webhook_publication:
+    id: 018f0000-0000-7000-8000-000000000060
+    kind: outbound_webhook_publication
+    attr:
+      resource_id: 018f0000-0000-7000-8000-000000000060
+      partner_account_id: 018f0000-0000-7000-8000-000000000001
+      status: DeadLettered
 tests:
+  - name: Webhook dead-letter operations are human-admin only
+    input:
+      principals: ["owner", "administrator", "auditor", "operations", "partner", "disabled_owner"]
+      resources: ["deadletter_webhook_publication"]
+      actions: ["list", "read", "retry", "resolve"]
+    expected:
+      - principal: owner
+        resource: deadletter_webhook_publication
+        actions:
+          list: EFFECT_ALLOW
+          read: EFFECT_ALLOW
+          retry: EFFECT_ALLOW
+          resolve: EFFECT_ALLOW
+      - principal: administrator
+        resource: deadletter_webhook_publication
+        actions:
+          list: EFFECT_ALLOW
+          read: EFFECT_ALLOW
+          retry: EFFECT_ALLOW
+          resolve: EFFECT_ALLOW
+      - principal: auditor
+        resource: deadletter_webhook_publication
+        actions:
+          list: EFFECT_DENY
+          read: EFFECT_DENY
+          retry: EFFECT_DENY
+          resolve: EFFECT_DENY
+      - principal: operations
+        resource: deadletter_webhook_publication
+        actions:
+          list: EFFECT_DENY
+          read: EFFECT_DENY
+          retry: EFFECT_DENY
+          resolve: EFFECT_DENY
+      - principal: partner
+        resource: deadletter_webhook_publication
+        actions:
+          list: EFFECT_DENY
+          read: EFFECT_DENY
+          retry: EFFECT_DENY
+          resolve: EFFECT_DENY
+      - principal: disabled_owner
+        resource: deadletter_webhook_publication
+        actions:
+          list: EFFECT_DENY
+          read: EFFECT_DENY
+          retry: EFFECT_DENY
+          resolve: EFFECT_DENY
+
   - name: Operator lifecycle and Owner administration
     input:
       principals: ["owner", "administrator", "disabled_owner", "enrollment"]

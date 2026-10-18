@@ -33,6 +33,7 @@ The public ISLAMU Event repository remains independently self-hostable and may n
 | `docs/SECURITY.md` | Security and provenance controls for the private Control Plane. |
 | `docs/API.md` | Inbound authentication, operator/bootstrap HTTP contracts, HAL, and stable errors. |
 | `docs/OPERATIONS.md` | Operational checks for provenance, import readiness, and cleanup. |
+| `docs/TESTING.md` | Native .NET build, test, contract generation, and explicit boundary verification commands. |
 | `docs/PRODUCTION_OPERATIONS.md` | Production Compose/Coolify deployment, recovery, rotation, migration, upgrade, telemetry, and R10 drills. |
 | `docs/MANDATORY_STACK_OPERATIONS.md` | Consolidated provider ownership, release gates, health, recovery, rotation, and incident handoff. |
 | `docs/PUBLIC_PRIVATE_BOUNDARY.md` | Independent build graphs, immutable provenance, generated evidence, shared-extraction policy, and public CLA prerequisite. |

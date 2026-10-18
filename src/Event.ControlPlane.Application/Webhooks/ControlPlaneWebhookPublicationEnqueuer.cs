@@ -2,7 +2,9 @@
 // ABOUTME: Enforces event identity and duplicate evidence without invoking any delivery provider.
 
 using System.Security.Cryptography;
+using System.Diagnostics;
 using System.Text.Json;
+using Event.ControlPlane.Application.Observability;
 using Event.ControlPlane.Application.Persistence;
 using Event.ControlPlane.Domain.Onboarding;
 using Event.ControlPlane.Domain.Webhooks;
@@ -77,6 +79,16 @@ public sealed class ControlPlaneWebhookPublicationEnqueuer(
             return null;
         }
 
+        string? traceParent = Activity.Current is { IdFormat: ActivityIdFormat.W3C } current
+            && current.Id is { Length: <= OutboundWebhookPublication.MaximumTraceParentLength }
+                ? current.Id
+                : null;
+        using var activity = ControlPlaneTelemetry.StartWebhookActivity(
+            "webhook.enqueue",
+            orderEvent.CorrelationId,
+            orderEvent.Id,
+            ControlPlaneWebhookEventCatalog.Find(orderEvent.Kind)!.EventType);
+
         var existing = await publications.GetByIdempotencyKeyAsync(
             OwnerType,
             order.Id,
@@ -86,6 +98,8 @@ public sealed class ControlPlaneWebhookPublicationEnqueuer(
         if (existing is not null)
         {
             await VerifyExistingAsync(existing, order, orderEvent, payload, cancellationToken);
+            activity?.SetTag("outcome", "duplicate");
+            ControlPlaneTelemetry.RecordWebhookEnqueue(existing.EventType, duplicate: true);
             return existing.Id;
         }
 
@@ -100,8 +114,12 @@ public sealed class ControlPlaneWebhookPublicationEnqueuer(
             ControlPlaneWebhookEventCatalog.CurrentSchemaVersion,
             payload.PayloadHash,
             payload.Bytes.Length,
+            orderEvent.CorrelationId,
+            traceParent,
             orderEvent.OccurredAt);
         await publications.AddAsync(publication, payload.Bytes, cancellationToken);
+        activity?.SetTag("outcome", "created");
+        ControlPlaneTelemetry.RecordWebhookEnqueue(publication.EventType, duplicate: false);
         return publication.Id;
     }
 
@@ -124,6 +142,7 @@ public sealed class ControlPlaneWebhookPublicationEnqueuer(
             || existing.SchemaVersion != definition.SchemaVersion
             || existing.PayloadHash != payload.PayloadHash
             || existing.PayloadLength != payload.Bytes.Length
+            || existing.CorrelationId != orderEvent.CorrelationId
             || bytes is null
             || !bytes.AsSpan().SequenceEqual(payload.Bytes))
         {

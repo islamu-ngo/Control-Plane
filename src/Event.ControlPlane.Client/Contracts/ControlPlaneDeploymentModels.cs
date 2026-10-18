@@ -53,6 +53,12 @@ public enum ControlPlaneBackupProfile
     Extended30Days
 }
 
+public enum ControlPlaneLocationPrivacyErasureDurabilityMode
+{
+    ApplicationDatabase,
+    RetainedAuthority
+}
+
 public enum ControlPlaneDeploymentStatus
 {
     Draft,
@@ -97,7 +103,8 @@ public sealed record ControlPlaneSecretReferences(
     string? KeycloakDatabase,
     string? ObjectStorage,
     string? Smtp,
-    string? Redis);
+    string? Redis,
+    string? LocationPrivacyAuthority = null);
 
 public sealed record ControlPlaneDeploymentSpecification(
     int SchemaVersion,
@@ -120,7 +127,9 @@ public sealed record ControlPlaneDeploymentSpecification(
     string? SmtpHost,
     int? SmtpPort,
     ControlPlaneBackupProfile BackupProfile,
-    ControlPlaneSecretReferences Secrets);
+    ControlPlaneSecretReferences Secrets,
+    ControlPlaneLocationPrivacyErasureDurabilityMode LocationPrivacyErasureDurabilityMode =
+        ControlPlaneLocationPrivacyErasureDurabilityMode.ApplicationDatabase);
 
 public sealed record ControlPlaneDeploymentCreatePreviewRequest(
     Guid CustomerAccountId,

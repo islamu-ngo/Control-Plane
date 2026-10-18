@@ -60,3 +60,4 @@ nunit-*.xml
 .omo/
 
 dev/archive/control-plane-blazor-v1/
+opencode.json

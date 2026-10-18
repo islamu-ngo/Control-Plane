@@ -535,6 +535,9 @@
           "Microsoft.Extensions.Logging.Abstractions": "[10.0.8, )"
         }
       },
+      "event.controlplane.boundary": {
+        "type": "Project"
+      },
       "event.controlplane.domain": {
         "type": "Project"
       },

@@ -26,12 +26,14 @@ Only API and Blazor application endpoints are public. PostgreSQL, Keycloak, Cerb
 
 ## Release Gates
 
+The release pins are owned by [`mandatory-dependencies.json`](../deploy/versions/mandatory-dependencies.json).
+
 Before rollout:
 
 1. Validate production inputs before network access and render the production Compose model.
-2. Run [`../scripts/check-mandatory-architecture.sh`](../scripts/check-mandatory-architecture.sh). It is the closed source, configuration, policy, generated-contract, and serialized real-provider acceptance gate.
-3. Run [`../scripts/check-mandatory-dependency-versions.sh`](../scripts/check-mandatory-dependency-versions.sh). It verifies [`../deploy/versions/mandatory-dependencies.json`](../deploy/versions/mandatory-dependencies.json), compiles Cerbos policies, checks generated contracts, and runs the serialized real-provider/full-stack suite.
-4. Run [`../scripts/check-mandatory-failure-matrix.sh`](../scripts/check-mandatory-failure-matrix.sh) against [`../deploy/operations/mandatory-failure-matrix.json`](../deploy/operations/mandatory-failure-matrix.json).
+2. Run locked restore and the Release build from [`TESTING.md`](TESTING.md).
+3. Run its full serial `dotnet test` gate, including architecture, dependency pins, remote registry digests, Cerbos compile/decisions, deterministic contracts, and real-provider graphs.
+4. Require the failure-matrix contract and runtime scenario tests to pass against [`../deploy/operations/mandatory-failure-matrix.json`](../deploy/operations/mandatory-failure-matrix.json); unit-only evidence is insufficient.
 5. Require the migration/partner/Svix application one-shot job to finish successfully before API and Blazor start.
 6. Require Cerbos readiness to report equal nonempty `expectedPolicyBundleVersion` and `loadedPolicyBundleVersion`.
 
@@ -53,7 +55,7 @@ The outage contract and executable evidence live in [`../deploy/operations/manda
 
 - Rotate each credential with its provider-specific order in [`SECRET_ROTATION.md`](SECRET_ROTATION.md): install candidate, verify, switch, revoke old evidence, and retain only bounded protocol-required overlap.
 - Build and validate the coordinated recovery set described by [`../deploy/backup/control-plane-recovery-set.json`](../deploy/backup/control-plane-recovery-set.json) before any restore mutation.
-- Run [`../scripts/run-control-plane-recovery-drill.sh`](../scripts/run-control-plane-recovery-drill.sh) after restore to prove real login/bootstrap, policy decisions, Svix identity/reconciliation, migrations, and API/Blazor health.
+- Validate the supplied recovery set using [`TESTING.md`](TESTING.md#recovery-set-validation-is-not-a-restore-drill), then restore onto an isolated matching host and record login/bootstrap, policy, Svix identity/reconciliation, migrations, and API/Blazor health from that restored host. Provider tests alone do not prove a supplied backup restores; no automated full restore drill is implemented.
 - Upgrade one component at a time under [`VERSION_COMPATIBILITY.md`](VERSION_COMPATIBILITY.md). Change every related pin together and use whole-release rollback within the documented provider/database compatibility boundary.
 
 Plaintext secrets, externally owned provider databases, and external provider logs are not Control Plane backup artifacts. Direct SQL changes, mounted policy edits, changed webhook identities, and partial restore sets are refused.

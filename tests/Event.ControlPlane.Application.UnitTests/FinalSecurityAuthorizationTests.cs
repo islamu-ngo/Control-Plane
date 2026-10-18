@@ -176,7 +176,8 @@ public sealed class FinalSecurityAuthorizationTests
             Unused<IProvisioningOperationRepository>(),
             initialization,
             challenges,
-            Unused<ISupportGrantRepository>());
+            Unused<ISupportGrantRepository>(),
+            Unused<IOutboundWebhookPublicationRepository>());
 
     private static T Unused<T>() where T : class =>
         DispatchProxy.Create<T, UnusedDependencyProxy>();

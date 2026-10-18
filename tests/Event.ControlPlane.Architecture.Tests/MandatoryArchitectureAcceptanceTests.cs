@@ -9,25 +9,13 @@ public sealed class MandatoryArchitectureAcceptanceTests
     public async Task Runtime_HasOneProviderPerCapabilityAndNoCompatibilityEngine()
     {
         string root = FindRepositoryRoot();
-        string script = await File.ReadAllTextAsync(Path.Combine(root, "scripts/check-mandatory-architecture.sh"));
-
-        foreach (string required in new[]
-        {
-            "Event.ControlPlane.Architecture.Tests", "Event.ControlPlane.Application.UnitTests",
-            "Event.ControlPlane.API.IntegrationTests", "Event.ControlPlane.Infrastructure.IntegrationTests",
-            "Event.ControlPlane.PlatformDependencies.IntegrationTests", "check-cerbos-policies.sh",
-            "check-generated-contracts.sh"
-        })
-        {
-            await Assert.That(script).Contains(required);
-        }
-
         string runtime = await ReadCurrentSourceAsync(Path.Combine(root, "src"));
         foreach (string forbidden in new[]
         {
             "IRequestAuthorizer", "AuthorizationDecision", "HumanOperatorRequestAuthorizer",
             "PartnerMachineRequestAuthorizer", "IClientOnboardingCallbackSender",
             "ClientOnboardingCallbackDelivery", "CallbackSubscription", "CallbackDeliveryWorker",
+            "CallbackProviderTelemetryHandler", "partner-callback",
             "ProviderSelector", "FallbackProvider", "NullCerbos", "LocalCerbos"
         })
         {

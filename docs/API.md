@@ -91,11 +91,11 @@ Read, write, and registration routes use endpoint-scoped rate policies. Requests
 Run the pinned generator after DTO or endpoint metadata changes:
 
 ```bash
-bash scripts/generate-control-plane-contracts.sh
+dotnet msbuild build/Contracts.proj
 ```
 
 It regenerates the native private OpenAPI document, the Blazor Control Plane client, and the Coolify client from `src/Event.ControlPlane.Client/nswag.json`. Generated files must not be hand-edited. The release/CI stale and determinism gate is:
 
 ```bash
-bash scripts/check-generated-contracts.sh
+dotnet test --project tests/Event.ControlPlane.Operations.Tests/Event.ControlPlane.Operations.Tests.csproj --configuration Release --treenode-filter '/*/*/GeneratedContractTests/*'
 ```

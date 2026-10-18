@@ -149,32 +149,6 @@ public sealed class ReleaseImageIntegrityTests
     }
 
     [Test]
-    public async Task MandatoryChecker_RemotelyVerifiesEveryPinnedRegistryDigest()
-    {
-        string root = FindRepositoryRoot();
-        string checker = await File.ReadAllTextAsync(
-            Path.Combine(root, "scripts/check-mandatory-dependency-versions.sh"));
-
-        foreach (string path in new[]
-                 {
-                     ".components.dotnet.sdkImage",
-                     ".components.dotnet.runtimeImage",
-                     ".components.postgresql.image",
-                     ".components.keycloak.image",
-                     ".components.cerbos.serverImage",
-                     ".components.svix.serverImage",
-                     ".releaseImages.productionValidationBase",
-                 })
-        {
-            await Assert.That(checker).Contains(path);
-        }
-
-        await Assert.That(checker).Contains("docker buildx imagetools inspect");
-        await Assert.That(checker).Contains(".Manifest.Digest");
-        await Assert.That(checker).Contains("linux/amd64=");
-    }
-
-    [Test]
     public async Task GeneratorConfigurations_AreExcludedFromRuntimePublishOutputs()
     {
         string root = FindRepositoryRoot();

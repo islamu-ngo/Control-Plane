@@ -27,6 +27,7 @@ public static class ControlPlaneLinkRelations
     public const string SchedulePurge = "schedule-purge";
     public const string Verify = "verify";
     public const string Retry = "retry";
+    public const string Resolve = "resolve";
     public const string Test = "test";
     public const string DeploymentModeRunbook = "deployment-mode-runbook";
     public const string TransitionToMultiTenant = "transition-to-multi-tenant";
@@ -38,6 +39,7 @@ public static class ControlPlaneLinkRelations
     public const string Validate = "validate";
     public const string Preview = "preview";
     public const string LatestRevision = "latest-revision";
+    public const string LatestOperation = "latest-operation";
     public const string Approve = "approve";
     public const string Cancel = "cancel";
     public const string RotateCredential = "rotate-credential";

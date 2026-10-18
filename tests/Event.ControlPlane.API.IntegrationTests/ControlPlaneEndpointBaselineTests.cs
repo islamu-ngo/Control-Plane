@@ -103,7 +103,9 @@ public sealed class ControlPlaneEndpointBaselineTests
             ["POST /api/partners/capacity-policy"] = "update-capacity-policy:POST",
             ["POST /api/support-grants"] = "create:POST",
             ["POST /api/support-grants/{supportGrantId}/revoke"] = "revoke:POST",
-            ["POST /api/webhooks/portal-access"] = "manage-webhooks:POST"
+            ["POST /api/webhooks/portal-access"] = "manage-webhooks:POST",
+            ["POST /api/webhooks/publications/{publicationId}/resolve"] = "resolve:POST",
+            ["POST /api/webhooks/publications/{publicationId}/retry"] = "retry:POST"
         };
 
     [Test]
@@ -201,9 +203,9 @@ public sealed class ControlPlaneEndpointBaselineTests
             .IsFalse();
         await Assert.That(BusinessRoutes(openApiVisibility).ContainsKey(Key("/api/partners/bootstrap", HttpMethods.Post)))
             .IsTrue();
-        await Assert.That(BusinessRoutes(development)).Count().IsEqualTo(80);
-        await Assert.That(BusinessRoutes(production)).Count().IsEqualTo(79);
-        await Assert.That(BusinessRoutes(openApiVisibility)).Count().IsEqualTo(80);
+        await Assert.That(BusinessRoutes(development)).Count().IsEqualTo(85);
+        await Assert.That(BusinessRoutes(production)).Count().IsEqualTo(84);
+        await Assert.That(BusinessRoutes(openApiVisibility)).Count().IsEqualTo(85);
 
         using var openApi = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(
             RepositoryRoot,

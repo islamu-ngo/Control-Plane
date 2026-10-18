@@ -326,6 +326,21 @@ Both definitions use runtime contract `mandatory-v1`. Do not alter API/Blazor co
 
 Expose only API `8080` and Blazor `8080` through Coolify. Keep API management `9090`, PostgreSQL `5432`, Keycloak `8080`, Cerbos `3592/3593`, and Svix `8071` private. Managed services must retain non-root execution where supported, read-only roots, dropped capabilities, and `no-new-privileges`; external services must provide equivalent isolation. Never add a public management route to make an external dependency easier to reach.
 
+### Managed Event retained-erasure authority
+
+This is optional infrastructure in a managed Event deployment, not a Control Plane service. `ApplicationDatabase` remains the default and keeps erasure transactional, but an application backup taken before an erasure can restore the removed location PII. `RetainedAuthority` is valid only with an Event release that ships the complete mode, migration, startup-replay, and health contract.
+
+For a retained deployment:
+
+1. Select a compatible Event release and provision the opaque authority secret reference in the Control Plane deployment-secret source. Never store the resolved connection string in governance state.
+2. Require the generated Event graph to contain a separate `location-privacy-authority-postgres` service and `location-privacy-authority-postgres-data` volume. Only Event migration and API may receive `LocationPrivacy__ErasureDurability__Mode=RetainedAuthority` and `ConnectionStrings__LocationPrivacyAuthority`; Event UI must receive neither.
+3. Give the authority database an independently managed retention and restore set. A separate database on the same restored volume or backup set does not establish replay protection.
+4. Run the selected Event release's authority migration and ordered replay before API/UI traffic. Do not claim protection until migration, restore, and pre-traffic replay have succeeded.
+
+To downgrade, first run retained mode until the authority, application mirror, and checkpoint agree; back up both Event databases; then select `ApplicationDatabase` and restart. Keep the authority database and its backups after downgrade. No Control Plane workflow deletes retained facts, falls back on outage, or promises independent replay for later erasures after the switch.
+
+The managed authority database and its backup artifacts are deliberately excluded from the Control Plane recovery set, topology manifest, and dependency-version manifest. Preserve them under the managed Event recovery procedure; never add them to the backup commands in this runbook.
+
 ## Persistent state inventory
 
 | State | Compose volume | Restore coupling |
@@ -399,7 +414,7 @@ event-control-plane_control-plane-bff-sessions:bff-sessions.tgz
 VOLUMES
 
 (cd "$backup_dir" && rm -f SHA256SUMS && sha256sum -- * > SHA256SUMS)
-scripts/validate-control-plane-recovery-set.sh "$backup_dir"
+CONTROL_PLANE_RECOVERY_SET="$backup_dir" dotnet test --project tests/Event.ControlPlane.Operations.Tests/Event.ControlPlane.Operations.Tests.csproj --configuration Release --treenode-filter '/*/*/RecoverySetTests/SuppliedRecoverySet_IsIntegrityCheckedBeforeRestore'
 "${compose[@]}" up --detach --wait --no-deps control-plane-api
 "${compose[@]}" up --detach --wait --no-deps control-plane-blazor
 ```
@@ -418,7 +433,7 @@ compose=(docker compose --env-file "$CONTROL_PLANE_ENV_FILE" --file compose.prod
 backup_dir="$CONTROL_PLANE_RECOVERY_SET"
 quarantine_dir="/secure-backups/control-plane-quarantine-$(date -u +%Y%m%dT%H%M%SZ)"
 
-scripts/validate-control-plane-recovery-set.sh "$backup_dir"
+CONTROL_PLANE_RECOVERY_SET="$backup_dir" dotnet test --project tests/Event.ControlPlane.Operations.Tests/Event.ControlPlane.Operations.Tests.csproj --configuration Release --treenode-filter '/*/*/RecoverySetTests/SuppliedRecoverySet_IsIntegrityCheckedBeforeRestore'
 mkdir "$quarantine_dir"
 "${compose[@]}" stop control-plane-blazor control-plane-api
 running="$("${compose[@]}" ps --status running --services)"
@@ -475,7 +490,7 @@ cat "$backup_dir/control-plane.dump" | \
 
 Do not restore into a live API, extract over a non-empty volume, bypass migration refusal guards, or delete the quarantine set until post-restore validation succeeds.
 
-Run `scripts/run-control-plane-recovery-drill.sh "$CONTROL_PLANE_RECOVERY_SET"` against a disposable host using the matching release before accepting the recovery. The drill validates the recovery set again, then proves real Keycloak login/bootstrap, exact Cerbos policy decisions, durable Svix publication/idempotency/reconciliation, migrations, API/Blazor health, and provider outage recovery. Keep the production services stopped if any assertion fails.
+Restore the supplied set onto an isolated host using the matching release before accepting recovery. Record real Keycloak login/bootstrap, exact Cerbos decisions, durable Svix publication/idempotency/reconciliation, migrations, API/Blazor health, and provider outage recovery from that restored host. The C# recovery-set test only verifies completeness, checksums, release binding, and a safe exact Cerbos archive: it does not establish usable SQL/protected archives, image/migration inventories, or provider evidence, and no automated full restore drill is implemented. Fresh provider fixtures are not proof that this backup restores. See [`TESTING.md`](TESTING.md#recovery-set-validation-is-not-a-restore-drill). Keep production services stopped if any assertion fails.
 
 `provider-recovery-evidence.txt` contains only secret-free provider backup identifiers, timestamps, ownership topology, and verification outcomes. Managed Keycloak or Svix databases follow their provider backup procedures; externally owned provider databases and logs are not copied into this Control Plane recovery set. Never add plaintext secrets, provider logs, or external provider database dumps to the set.
 
@@ -543,7 +558,7 @@ The provisioner is convergent. It normalizes the confidential BFF to exactly the
 
 | Symptom | Check | Supported action |
 |---|---|---|
-| Policy validation container exits non-zero | `bash scripts/check-cerbos-policies.sh`, catalog/policy action coverage, bundle version consistency, positive and negative decisions | Fix the repository source and create a new bundle version; do not start the PDP or bypass the validation job |
+| Policy validation container exits non-zero | `CerbosPolicyTests` via [`TESTING.md`](TESTING.md), catalog/policy action coverage, bundle version consistency, positive and negative decisions | Fix the repository source and create a new bundle version; do not start the PDP or bypass the validation job |
 | `/health` is `503` with unequal or empty bundle versions | `expectedPolicyBundleVersion`, `loadedPolicyBundleVersion`, PDP health, read-only mounts, configured image digest | Restore the exact approved policy/config/image/API release set; never edit the mounted directory or change only the API expectation |
 | API returns `503 authorization_service_unavailable` and mutation links are absent | PDP reachability, exact bundle readiness, bounded client timeout, validation/PDP container logs | Restore the PDP and retry through the same API process; there is no cached allow, local decision, or Keycloak-role fallback |
 | Existing resource returns `403` after a policy release | Catalog resource/action, typed persisted facts, principal role/status/grant/scope, matching policy decision | Reproduce with policy tests and correct the catalog/fact/policy release together; do not grant a broader Keycloak role |
@@ -620,13 +635,13 @@ Downgrade guards protect evidence that an older model cannot represent. Prefer r
 
 ## Version compatibility, upgrade, and rollback
 
-`deploy/versions/mandatory-dependencies.json` is the release pin inventory and [`VERSION_COMPATIBILITY.md`](VERSION_COMPATIBILITY.md) owns review cadence, pre-rollout evidence, one-component-at-a-time upgrades, and rollback boundaries. Run `scripts/check-mandatory-dependency-versions.sh` before the steps below. A release is not eligible when its package, provider image, OpenAPI tool/schema, Cerbos SDK, or policy-bundle pins disagree.
+`deploy/versions/mandatory-dependencies.json` is the release pin inventory and [`VERSION_COMPATIBILITY.md`](VERSION_COMPATIBILITY.md) owns review cadence, pre-rollout evidence, one-component-at-a-time upgrades, and rollback boundaries. Run the locked restore, Release build, and full test gate in [`TESTING.md`](TESTING.md) before the steps below. A release is not eligible when its package, provider image, OpenAPI tool/schema, Cerbos SDK, or policy-bundle pins disagree.
 
 ### Cerbos policy bundle activation and rollback
 
 `policies/cerbos/BUNDLE_VERSION`, every resource-policy `version`, `docker/cerbos/cerbos.yaml`, AppHost, Compose, and API `Cerbos:PolicyBundleVersion` form one release contract. The current bundle is `20260715_1`, and the Cerbos image is pinned to digest `sha256:c3fe64202e3793b7e9c41c5cbfcf390a51fb28ebce0a7d70754155e70db839c4`. Do not override either value at runtime.
 
-Before activation, run `scripts/check-cerbos-policies.sh`. Compose and AppHost repeat the same compile/tests in a networkless one-shot container; Cerbos cannot start unless it exits `0`. The running PDP mounts the approved directory and configuration read-only, disables disk watching and the Admin API, and the API selects the expected version on every decision. Managed or externally operated Cerbos must package the exact same release directory, configuration, digest, and version rather than translating policies into another store.
+Before activation, run `CerbosPolicyTests` using [`TESTING.md`](TESTING.md). Compose and AppHost repeat the same compile/tests in a networkless one-shot container; Cerbos cannot start unless it exits `0`. The running PDP mounts the approved directory and configuration read-only, disables disk watching and the Admin API, and the API selects the expected version on every decision. Managed or externally operated Cerbos must package the exact same release directory, configuration, digest, and version rather than translating policies into another store.
 
 After activation, require `/health` to return `200` with identical non-empty `expectedPolicyBundleVersion` and `loadedPolicyBundleVersion`. Rollback means selecting a previously approved repository release that preserves its complete policy directory, `BUNDLE_VERSION`, Cerbos configuration/digest, and compatible API binaries; rerun compile/tests, then deploy that set together. Never edit a mounted policy, switch only the API expectation, retain a newer PDP bundle with older binaries, or use the Admin API as a rollback mechanism.
 
@@ -670,7 +685,7 @@ Application rollback is permitted only when the prior binaries support the curre
 
 ### Managed Event upgrade
 
-The Control Plane currently reads Event preflight/postflight compatibility evidence but does not execute an Event upgrade. Use public Event administration and Coolify for the actual change. Stop if preflight reports incompatible management API, deployment-mode drift, expired credentials, incomplete bootstrap, or unhealthy readiness. After Coolify/Event completes, refresh managed-instance status and require fresh healthy postflight evidence before resolving the incident.
+The Control Plane currently reads Event preflight/postflight compatibility evidence but does not execute an Event upgrade. Use public Event administration and Coolify for the actual change. Stop if preflight reports incompatible management API, deployment-mode drift, expired credentials, incomplete bootstrap, unhealthy readiness, or an Event release that does not ship the selected erasure-durability contract. After Coolify/Event completes, refresh managed-instance status and require fresh healthy postflight evidence before resolving the incident.
 
 ## Telemetry dashboards and alerts
 

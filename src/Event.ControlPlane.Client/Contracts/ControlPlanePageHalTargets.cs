@@ -66,6 +66,8 @@ public static class ControlPlanePageHalTargets
             new(relation, "POST", $"/api/event-deployments/{deploymentId}/preview"),
         ControlPlaneLinkRelations.LatestRevision =>
             new(relation, "GET", $"/api/event-deployments/{deploymentId}/revisions/latest"),
+        ControlPlaneLinkRelations.LatestOperation =>
+            new(relation, "GET", $"/api/event-deployments/{deploymentId}/operations/latest"),
         _ => null
     };
 
@@ -83,6 +85,8 @@ public static class ControlPlanePageHalTargets
 
     public static ControlPlaneHalTarget? Operation(Guid operationId, string relation) => relation switch
     {
+        ControlPlaneLinkRelations.Self =>
+            new(relation, "GET", $"/api/operations/{operationId}"),
         ControlPlaneLinkRelations.Cancel =>
             new(relation, "POST", $"/api/operations/{operationId}/cancel"),
         _ => null
@@ -105,6 +109,15 @@ public static class ControlPlanePageHalTargets
             new(relation, "POST", $"/api/managed-event-instances/{instanceId}/restart"),
         ControlPlaneLinkRelations.Redeploy =>
             new(relation, "POST", $"/api/managed-event-instances/{instanceId}/redeploy"),
+        _ => null
+    };
+
+    public static ControlPlaneHalTarget? WebhookPublication(Guid publicationId, string relation) => relation switch
+    {
+        ControlPlaneLinkRelations.Retry =>
+            new(relation, "POST", $"/api/webhooks/publications/{publicationId}/retry"),
+        ControlPlaneLinkRelations.Resolve =>
+            new(relation, "POST", $"/api/webhooks/publications/{publicationId}/resolve"),
         _ => null
     };
 }

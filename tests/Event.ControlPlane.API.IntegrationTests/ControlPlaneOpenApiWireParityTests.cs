@@ -39,7 +39,7 @@ public sealed class ControlPlaneOpenApiWireParityTests
             .Select(operation => operation.Value.GetProperty("requestBody"))
             .ToArray();
 
-        await Assert.That(requestBodies).Count().IsEqualTo(31);
+        await Assert.That(requestBodies).Count().IsEqualTo(32);
         foreach (JsonElement requestBody in requestBodies)
         {
             await Assert.That(requestBody.GetProperty("content")
@@ -58,7 +58,7 @@ public sealed class ControlPlaneOpenApiWireParityTests
                 .Split('/')[^1])
             .Distinct(StringComparer.Ordinal)
             .ToArray();
-        await Assert.That(bodySchemas).Count().IsEqualTo(26);
+        await Assert.That(bodySchemas).Count().IsEqualTo(27);
         JsonElement schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
         foreach (string schemaName in bodySchemas)
         {
@@ -80,6 +80,46 @@ public sealed class ControlPlaneOpenApiWireParityTests
             .Order(StringComparer.Ordinal)
             .ToArray();
         await Assert.That(nullableEnumSchemas).IsEquivalentTo(ExpectedNullableEnumSchemas);
+    }
+
+    [Test]
+    public async Task RetainedErasureAuthority_IsAnOptionalRequestOnlySecretContract()
+    {
+        using JsonDocument document = await GenerateDocumentAsync();
+        JsonElement schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+        JsonElement specification = schemas.GetProperty("EventDeploymentSpecificationRequest");
+        string[] required = specification.GetProperty("required")
+            .EnumerateArray()
+            .Select(value => value.GetString()!)
+            .ToArray();
+
+        await Assert.That(required).DoesNotContain("locationPrivacyErasureDurabilityMode");
+        await Assert.That(specification.GetProperty("properties")
+                .GetProperty("locationPrivacyErasureDurabilityMode")
+                .GetProperty("$ref")
+                .GetString())
+            .IsEqualTo("#/components/schemas/LocationPrivacyErasureDurabilityMode");
+        await Assert.That(schemas.GetProperty("LocationPrivacyErasureDurabilityMode")
+                .GetProperty("enum")
+                .EnumerateArray()
+                .Select(value => value.GetString()!))
+            .IsEquivalentTo(["applicationDatabase", "retainedAuthority"]);
+
+        string[] authorityOwners = schemas.EnumerateObject()
+            .Where(schema => schema.Value.TryGetProperty("properties", out JsonElement properties)
+                && properties.TryGetProperty("locationPrivacyAuthority", out _))
+            .Select(schema => schema.Name)
+            .ToArray();
+        JsonElement authority = schemas.GetProperty("EventSecretReferencesRequest")
+            .GetProperty("properties")
+            .GetProperty("locationPrivacyAuthority");
+
+        await Assert.That(authorityOwners).IsEquivalentTo(["EventSecretReferencesRequest"]);
+        await Assert.That(authority.GetProperty("type").GetString()).IsEqualTo("string");
+        await Assert.That(authority.GetProperty("nullable").GetBoolean()).IsTrue();
+        await Assert.That(authority.TryGetProperty("format", out _)).IsFalse();
+        await Assert.That(schemas.GetRawText().Contains("connectionString", StringComparison.OrdinalIgnoreCase))
+            .IsFalse();
     }
 
     [Test]

@@ -1,7 +1,9 @@
 // ABOUTME: Verifies durable Svix publication processing, ambiguity reconciliation, and expired-claim recovery.
 // ABOUTME: Proves provider calls occur outside transactions and never require a changed event identity.
 
+using System.Diagnostics;
 using Event.ControlPlane.Application.Abstractions;
+using Event.ControlPlane.Application.Observability;
 using Event.ControlPlane.Application.Persistence;
 using Event.ControlPlane.Application.Webhooks;
 using Event.ControlPlane.Domain.Evidence;
@@ -168,6 +170,183 @@ public sealed class OutboundWebhookPublicationProcessorTests
     }
 
     [Test]
+    public async Task BatchSizeOne_PrioritizesAmbiguityUnderContinuousOrdinaryLoad()
+    {
+        var fixture = new ProcessorFixture();
+        fixture.Publisher.PublishResults.Enqueue(new(SvixPublishOutcome.Ambiguous, null, "transport_lost"));
+        await fixture.Processor.ProcessDueAsync("worker-1", 1, CancellationToken.None);
+        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
+
+        fixture.Repository.OrdinaryDue = OutboundWebhookPublication.Create(
+            Guid.CreateVersion7(),
+            fixture.Publication.PartnerAccountId,
+            null,
+            "client_onboarding_order",
+            Guid.CreateVersion7(),
+            Guid.CreateVersion7().ToString("D"),
+            "client_onboarding.accepted",
+            1,
+            new string('b', 64),
+            2,
+            "correlation-ordinary",
+            null,
+            Now);
+        fixture.Publisher.ReconcileResults.Enqueue(
+            new(SvixReconciliationOutcome.Found, "msg_reconciled", null));
+
+        int processed = await fixture.Processor.ProcessDueAsync("worker-2", 1, CancellationToken.None);
+
+        await Assert.That(processed).IsEqualTo(1);
+        await Assert.That(fixture.Publication.Status).IsEqualTo(OutboundWebhookPublicationStatus.Published);
+        await Assert.That(fixture.Repository.OrdinaryDue.Status)
+            .IsEqualTo(OutboundWebhookPublicationStatus.Pending);
+    }
+
+    [Test]
+    public async Task UnavailableReconciliation_IgnoresOrdinaryAttemptLimitUntilExactDeadline()
+    {
+        var fixture = new ProcessorFixture();
+        fixture.Publisher.PublishResults.Enqueue(new(SvixPublishOutcome.Ambiguous, null, "transport_lost"));
+        await fixture.Processor.ProcessDueAsync("worker-1", 1, CancellationToken.None);
+        DateTimeOffset deadline = fixture.Publication.ReconcileUntil!.Value;
+
+        for (var attempt = 0; attempt < 11; attempt++)
+        {
+            fixture.Clock.Advance(TimeSpan.FromSeconds(30));
+            fixture.Publisher.ReconcileResults.Enqueue(
+                new(SvixReconciliationOutcome.Unavailable, null, "svix_unavailable"));
+            await fixture.Processor.ProcessDueAsync($"worker-{attempt + 2}", 1, CancellationToken.None);
+            await Assert.That(fixture.Publication.Status)
+                .IsEqualTo(OutboundWebhookPublicationStatus.Ambiguous);
+        }
+
+        fixture.Clock.Advance(deadline - fixture.Clock.UtcNow);
+        int lookupsBeforeDeadline = fixture.Publisher.ReconcileRequests.Count;
+        await fixture.Processor.ProcessDueAsync("deadline-worker", 1, CancellationToken.None);
+
+        await Assert.That(fixture.Publication.Status)
+            .IsEqualTo(OutboundWebhookPublicationStatus.DeadLettered);
+        await Assert.That(fixture.Publication.DeadLetteredAt).IsEqualTo(deadline);
+        await Assert.That(fixture.Publisher.ReconcileRequests).Count().IsEqualTo(lookupsBeforeDeadline);
+    }
+
+    [Test]
+    public async Task DefiniteUnavailablePublish_KeepsTheSeparateTenAttemptLimit()
+    {
+        var fixture = new ProcessorFixture();
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            fixture.Publisher.PublishResults.Enqueue(
+                new(SvixPublishOutcome.Unavailable, null, "svix_rate_limited"));
+            await fixture.Processor.ProcessDueAsync($"worker-{attempt + 1}", 1, CancellationToken.None);
+            if (attempt < 9)
+            {
+                await Assert.That(fixture.Publication.Status)
+                    .IsEqualTo(OutboundWebhookPublicationStatus.RetryScheduled);
+                fixture.Clock.Advance(TimeSpan.FromMinutes(5));
+            }
+        }
+
+        await Assert.That(fixture.Publication.Status)
+            .IsEqualTo(OutboundWebhookPublicationStatus.DeadLettered);
+        await Assert.That(fixture.Publication.AttemptCount).IsEqualTo(10);
+        await Assert.That(fixture.Publisher.ReconcileRequests).IsEmpty();
+    }
+
+    [Test]
+    public async Task TwoMaximumProviderCalls_FinishInsideLeaseWithoutConcurrentReclaim()
+    {
+        var fixture = new ProcessorFixture();
+        fixture.Publisher.PublishResults.Enqueue(new(SvixPublishOutcome.Ambiguous, null, "transport_lost"));
+        await fixture.Processor.ProcessDueAsync("worker-1", 1, CancellationToken.None);
+        fixture.Clock.Advance(TimeSpan.FromSeconds(30));
+
+        var publishStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releasePublish = new TaskCompletionSource<SvixPublishResult>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Publisher.ReconcileOverride = (_, _) =>
+        {
+            fixture.Clock.Advance(SvixAmbiguousAcceptanceContract.MaximumProviderCallDuration);
+            return Task.FromResult(new SvixReconciliationResult(
+                SvixReconciliationOutcome.NotFound,
+                null,
+                null));
+        };
+        fixture.Publisher.PublishOverride = (_, _) =>
+        {
+            fixture.Clock.Advance(SvixAmbiguousAcceptanceContract.MaximumProviderCallDuration);
+            publishStarted.TrySetResult();
+            return releasePublish.Task;
+        };
+
+        Task<int> firstOwner = fixture.Processor.ProcessDueAsync("worker-2", 1, CancellationToken.None);
+        await publishStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        int secondOwner = await fixture.Processor.ProcessDueAsync("worker-3", 1, CancellationToken.None);
+        releasePublish.SetResult(new(SvixPublishOutcome.Created, "msg_slow", null));
+
+        await Assert.That(secondOwner).IsEqualTo(0);
+        await Assert.That(await firstOwner).IsEqualTo(1);
+        await Assert.That(fixture.Publication.Status).IsEqualTo(OutboundWebhookPublicationStatus.Published);
+        await Assert.That(OutboundWebhookPublicationProcessor.ClaimLease)
+            .IsEqualTo(TimeSpan.FromMinutes(2));
+    }
+
+    [Test]
+    public async Task TerminalPayloadRetention_PurgesAtBoundaryAndKeepsFingerprintEvidence()
+    {
+        var fixture = new ProcessorFixture();
+        fixture.Publication.TryClaim("seed-worker", Now, TimeSpan.FromMinutes(1));
+        fixture.Publication.BeginAttempt("seed-worker", Now);
+        fixture.Publication.MarkPublished("seed-worker", "app_1", "msg_1", Now);
+        string payloadHash = fixture.Publication.PayloadHash;
+        int payloadLength = fixture.Publication.PayloadLength;
+        fixture.Clock.Advance(TimeSpan.FromDays(30));
+
+        int purged = await fixture.Processor.PurgeTerminalPayloadsAsync(
+            10,
+            CancellationToken.None);
+
+        await Assert.That(purged).IsEqualTo(1);
+        await Assert.That(fixture.Publication.PayloadPurgedAt).IsEqualTo(fixture.Clock.UtcNow);
+        await Assert.That(fixture.Repository.Payload).IsNull();
+        await Assert.That(fixture.Publication.PayloadHash).IsEqualTo(payloadHash);
+        await Assert.That(fixture.Publication.PayloadLength).IsEqualTo(payloadLength);
+        await Assert.That(fixture.Publication.ProviderMessageReference).IsEqualTo("msg_1");
+        await Assert.That(fixture.AuditWriter.Entries.Single().Action)
+            .IsEqualTo("outbound-webhook.payload-purged");
+        await Assert.That(await fixture.Processor.PurgeTerminalPayloadsAsync(
+            10,
+            CancellationToken.None)).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task OperatorRetry_LooksUpFirstAndPublishesNoNewIdentityWhenAlreadyAccepted()
+    {
+        var fixture = new ProcessorFixture();
+        Guid eventId = fixture.Publication.EventId;
+        string idempotencyKey = fixture.Publication.IdempotencyKey;
+        fixture.Publisher.PublishResults.Enqueue(
+            new(SvixPublishOutcome.PermanentFailure, null, "svix_rejected"));
+        await fixture.Processor.ProcessDueAsync("worker-1", 1, CancellationToken.None);
+        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
+        fixture.Publication.RequestOperatorRetry(
+            fixture.Clock.UtcNow,
+            SvixAmbiguousAcceptanceContract.GetReconcileUntil(fixture.Clock.UtcNow));
+        fixture.Publisher.ReconcileResults.Enqueue(
+            new(SvixReconciliationOutcome.Found, "msg_existing", null));
+
+        await fixture.Processor.ProcessDueAsync("worker-2", 1, CancellationToken.None);
+
+        await Assert.That(fixture.Publication.Status)
+            .IsEqualTo(OutboundWebhookPublicationStatus.Published);
+        await Assert.That(fixture.Publication.EventId).IsEqualTo(eventId);
+        await Assert.That(fixture.Publication.IdempotencyKey).IsEqualTo(idempotencyKey);
+        await Assert.That(fixture.Publication.ProviderMessageReference).IsEqualTo("msg_existing");
+        await Assert.That(fixture.Publisher.ReconcileRequests).Count().IsEqualTo(1);
+        await Assert.That(fixture.Publisher.PublishRequests).Count().IsEqualTo(1);
+    }
+
+    [Test]
     public async Task TransactionRetry_ReloadsFreshPublicationBeforeMutationAndAudit()
     {
         var fixture = new ProcessorFixture();
@@ -182,6 +361,8 @@ public sealed class OutboundWebhookPublicationProcessorTests
             fixture.Publication.SchemaVersion,
             fixture.Publication.PayloadHash,
             fixture.Publication.PayloadLength,
+            fixture.Publication.CorrelationId,
+            fixture.Publication.TraceParent,
             fixture.Publication.OccurredAt);
         retryPublication.TryClaim("worker-1", Now, OutboundWebhookPublicationProcessor.ClaimLease);
         retryPublication.BeginAttempt("worker-1", Now);
@@ -203,9 +384,62 @@ public sealed class OutboundWebhookPublicationProcessorTests
         await Assert.That(fixture.AuditWriter.Entries[0].Metadata["status"]).IsEqualTo("Published");
     }
 
+    [Test]
+    public async Task DurableTraceParent_LinksApiEnqueueWorkerSvixTransitionAndAudit()
+    {
+        var activities = new System.Collections.Concurrent.ConcurrentBag<Activity>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name is "todo18.api" or "Event.ControlPlane",
+            Sample = static (ref ActivityCreationOptions<ActivityContext> _) =>
+                ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activities.Add
+        };
+        ActivitySource.AddActivityListener(listener);
+        using var apiSource = new ActivitySource("todo18.api");
+        ActivityTraceId traceId;
+        ProcessorFixture fixture;
+        using (Activity api = apiSource.StartActivity(
+                   "api.mutation",
+                   ActivityKind.Server,
+                   default(ActivityContext))!)
+        {
+            traceId = api.TraceId;
+            fixture = new ProcessorFixture(api.Id);
+            using var enqueue = ControlPlaneTelemetry.StartWebhookActivity(
+                "webhook.enqueue",
+                fixture.Publication.CorrelationId,
+                fixture.Publication.EventId,
+                fixture.Publication.EventType);
+        }
+        fixture.Publisher.PublishResults.Enqueue(new(SvixPublishOutcome.Created, "msg_trace", null));
+
+        await fixture.Processor.ProcessDueAsync("worker-trace", 1, CancellationToken.None);
+
+        string[] required =
+        [
+            "webhook.enqueue",
+            "webhook.process",
+            "webhook.svix.publish",
+            "webhook.transition",
+            "webhook.audit"
+        ];
+        foreach (string name in required)
+        {
+            await Assert.That(activities.Any(item =>
+                item.OperationName == name
+                && item.TraceId == traceId
+                && Equals(
+                    item.GetTagItem("webhook.correlation_id"),
+                    fixture.Publication.CorrelationId))).IsTrue();
+        }
+        await Assert.That(fixture.AuditWriter.Entries.Single().CorrelationId)
+            .IsEqualTo(fixture.Publication.CorrelationId);
+    }
+
     private sealed class ProcessorFixture
     {
-        public ProcessorFixture()
+        public ProcessorFixture(string? traceParent = null)
         {
             Publication = OutboundWebhookPublication.Create(
                 Guid.CreateVersion7(),
@@ -218,6 +452,8 @@ public sealed class OutboundWebhookPublicationProcessorTests
                 1,
                 new string('a', 64),
                 2,
+                "correlation-processor",
+                traceParent,
                 Now);
             Repository = new PublicationRepository(Publication, "{}"u8.ToArray());
             UnitOfWork = new TrackingUnitOfWork();
@@ -251,7 +487,11 @@ public sealed class OutboundWebhookPublicationProcessorTests
         OutboundWebhookPublication publication,
         byte[] payload) : IOutboundWebhookPublicationRepository
     {
+        private byte[]? _payload = payload;
+
         public OutboundWebhookPublication Current { get; private set; } = publication;
+        public byte[]? Payload => _payload;
+        public OutboundWebhookPublication? OrdinaryDue { get; set; }
         public int GetByIdCallCount { get; private set; }
 
         public Task<OutboundWebhookPublication?> GetByIdAsync(Guid id, CancellationToken cancellationToken)
@@ -267,14 +507,38 @@ public sealed class OutboundWebhookPublicationProcessorTests
             CancellationToken cancellationToken) => Task.FromResult<OutboundWebhookPublication?>(Current);
 
         public Task<byte[]?> GetCanonicalPayloadAsync(Guid id, CancellationToken cancellationToken) =>
-            Task.FromResult<byte[]?>(Current.Id == id ? payload : null);
+            Task.FromResult(Current.Id == id ? _payload : null);
+
+        public Task<IReadOnlyList<OutboundWebhookPublication>> ListPayloadRetentionDueAsync(
+            DateTimeOffset terminalAtOrBefore,
+            int maximumCount,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<OutboundWebhookPublication>>(
+                Current.PayloadPurgedAt is null
+                && (Current.Status == OutboundWebhookPublicationStatus.Published
+                        && Current.PublishedAt <= terminalAtOrBefore
+                    || Current.Status == OutboundWebhookPublicationStatus.DeadLettered
+                        && Current.ResolvedAt is not null
+                        && Current.ResolvedAt <= terminalAtOrBefore)
+                    ? [Current]
+                    : []);
+
+        public void ClearCanonicalPayload(OutboundWebhookPublication publication)
+        {
+            if (publication.Id == Current.Id)
+            {
+                _payload = null;
+            }
+        }
 
         public Task<IReadOnlyList<OutboundWebhookPublication>> ListDueAsync(
             DateTimeOffset dueAt,
             int maximumCount,
             CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<OutboundWebhookPublication>>(
-                Current.Status == OutboundWebhookPublicationStatus.Pending
+                OrdinaryDue is not null
+                    ? [OrdinaryDue]
+                    : Current.Status == OutboundWebhookPublicationStatus.Pending
                     || Current.Status == OutboundWebhookPublicationStatus.Claimed
                         && Current.ClaimExpiresAt <= dueAt
                     || Current.Status == OutboundWebhookPublicationStatus.RetryScheduled
@@ -299,7 +563,7 @@ public sealed class OutboundWebhookPublicationProcessorTests
             TimeSpan leaseDuration,
             CancellationToken cancellationToken) =>
             Task.FromResult<OutboundWebhookPublication?>(
-                Current.TryClaim(claimOwner, claimedAt, leaseDuration) ? Current : null);
+                Current.Id == id && Current.TryClaim(claimOwner, claimedAt, leaseDuration) ? Current : null);
 
         public Task AddAsync(
             OutboundWebhookPublication item,
@@ -390,6 +654,8 @@ public sealed class OutboundWebhookPublicationProcessorTests
         public bool ThrowOnReconcile { get; set; }
         public bool MarkerWasCommittedBeforePublish { get; private set; }
         public Func<SvixPublishRequest, CancellationToken, Task<SvixPublishResult>>? PublishOverride { get; set; }
+        public Func<SvixReconcileRequest, CancellationToken, Task<SvixReconciliationResult>>?
+            ReconcileOverride { get; set; }
 
         public Task<SvixPublishResult> PublishAsync(SvixPublishRequest request, CancellationToken cancellationToken)
         {
@@ -409,6 +675,7 @@ public sealed class OutboundWebhookPublicationProcessorTests
             CalledInsideTransaction |= unitOfWork.IsInTransaction;
             ReconcileRequests.Add(request);
             if (ThrowOnReconcile) throw new InvalidOperationException("reconcile-interrupted");
+            if (ReconcileOverride is not null) return ReconcileOverride(request, cancellationToken);
             return Task.FromResult(ReconcileResults.Dequeue());
         }
 

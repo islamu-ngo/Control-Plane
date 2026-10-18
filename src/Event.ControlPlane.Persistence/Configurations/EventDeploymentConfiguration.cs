@@ -61,6 +61,12 @@ public sealed class EventDeploymentConfiguration : IEntityTypeConfiguration<Even
                     .HasConversion<string>()
                     .HasMaxLength(30)
                     .IsRequired();
+                specification.Property(value => value.LocationPrivacyErasureDurabilityMode)
+                    .HasColumnName("desired_location_privacy_erasure_durability_mode")
+                    .HasConversion<string>()
+                    .HasMaxLength(30)
+                    .HasDefaultValue(LocationPrivacyErasureDurabilityMode.ApplicationDatabase)
+                    .IsRequired();
                 specification.OwnsOne<EventDomainSettings>(
                     value => value.Domains,
                     domains =>
@@ -155,6 +161,9 @@ public sealed class EventDeploymentConfiguration : IEntityTypeConfiguration<Even
                         secrets.Property(value => value.Redis)
                             .HasColumnName("desired_redis_secret_ref")
                             .HasMaxLength(500);
+                        secrets.Property(value => value.LocationPrivacyAuthority)
+                            .HasColumnName("desired_location_privacy_authority_secret_ref")
+                            .HasMaxLength(500);
                     });
             });
         builder.HasOne<CustomerAccount>()
@@ -167,8 +176,14 @@ public sealed class EventDeploymentConfiguration : IEntityTypeConfiguration<Even
             .OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(entity => new { entity.CustomerAccountId, entity.DisplayName }).IsUnique();
         builder.HasIndex(entity => new { entity.InfrastructureConnectionId, entity.Status });
-        builder.ToTable(table => table.HasCheckConstraint(
-            "ck_event_deployments_desired_state_version",
-            "desired_state_version > 0"));
+        builder.ToTable(table =>
+        {
+            table.HasCheckConstraint(
+                "ck_event_deployments_desired_state_version",
+                "desired_state_version > 0");
+            table.HasCheckConstraint(
+                "ck_event_deployments_erasure_durability",
+                "(desired_location_privacy_erasure_durability_mode = 'ApplicationDatabase' AND desired_location_privacy_authority_secret_ref IS NULL) OR (desired_location_privacy_erasure_durability_mode = 'RetainedAuthority' AND desired_location_privacy_authority_secret_ref IS NOT NULL)");
+        });
     }
 }

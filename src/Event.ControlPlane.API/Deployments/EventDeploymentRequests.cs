@@ -60,6 +60,8 @@ public sealed class EventDeploymentSpecificationRequest
     public int? SmtpPort { get; init; }
     public required EventBackupProfile BackupProfile { get; init; }
     public required EventSecretReferencesRequest? Secrets { get; init; }
+    public LocationPrivacyErasureDurabilityMode LocationPrivacyErasureDurabilityMode { get; init; } =
+        LocationPrivacyErasureDurabilityMode.ApplicationDatabase;
 
     public EventDeploymentSpecificationInput ToInput() =>
         new(
@@ -83,7 +85,8 @@ public sealed class EventDeploymentSpecificationRequest
             SmtpHost,
             SmtpPort,
             BackupProfile,
-            Secrets?.ToInput());
+            Secrets?.ToInput(),
+            LocationPrivacyErasureDurabilityMode);
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -97,6 +100,7 @@ public sealed class EventSecretReferencesRequest
     public string? ObjectStorage { get; init; }
     public string? Smtp { get; init; }
     public string? Redis { get; init; }
+    public string? LocationPrivacyAuthority { get; init; }
 
     public EventSecretReferencesInput ToInput() =>
         new(
@@ -107,5 +111,6 @@ public sealed class EventSecretReferencesRequest
             KeycloakDatabase,
             ObjectStorage,
             Smtp,
-            Redis);
+            Redis,
+            LocationPrivacyAuthority);
 }

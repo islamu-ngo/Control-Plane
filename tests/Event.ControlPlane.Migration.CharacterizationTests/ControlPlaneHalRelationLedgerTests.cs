@@ -8,7 +8,7 @@ namespace Event.ControlPlane.Blazor;
 
 public sealed partial class ControlPlaneHalRelationLedgerTests
 {
-    private static readonly HalScenario[] CurrentBaseline =
+    internal static readonly HalScenario[] CurrentBaseline =
     [
         new("Connections/ControlPlaneConnectionsPage|Create", ControlPlaneLinkRelations.Create, "POST", "/api/infrastructure-connections/coolify"),
         new("Connections/ControlPlaneConnectionsPage|Disable", ControlPlaneLinkRelations.Disable, "POST", "/api/infrastructure-connections/coolify/01980b25-6400-7000-8000-000000000501/disable"),
@@ -27,9 +27,11 @@ public sealed partial class ControlPlaneHalRelationLedgerTests
         new("Deployments/ControlPlaneDeploymentsPage|Approve", ControlPlaneLinkRelations.Approve, "POST", "/api/event-deployments/01980b25-6400-7000-8000-000000000503/revisions/7/approve"),
         new("Deployments/ControlPlaneDeploymentsPage|Cancel", ControlPlaneLinkRelations.Cancel, "POST", "/api/operations/01980b25-6400-7000-8000-000000000504/cancel"),
         new("Deployments/ControlPlaneDeploymentsPage|CreatePreview", ControlPlaneLinkRelations.CreatePreview, "POST", "/api/event-deployments/preview"),
+        new("Deployments/ControlPlaneDeploymentsPage|LatestOperation", ControlPlaneLinkRelations.LatestOperation, "GET", "/api/event-deployments/01980b25-6400-7000-8000-000000000503/operations/latest"),
         new("Deployments/ControlPlaneDeploymentsPage|LatestRevision", ControlPlaneLinkRelations.LatestRevision, "GET", "/api/event-deployments/01980b25-6400-7000-8000-000000000503/revisions/latest"),
         new("Deployments/ControlPlaneDeploymentsPage|Preview", ControlPlaneLinkRelations.Preview, "POST", "/api/event-deployments/01980b25-6400-7000-8000-000000000503/preview"),
         new("Deployments/ControlPlaneDeploymentsPage|Provision", ControlPlaneLinkRelations.Provision, "POST", "/api/event-deployments/01980b25-6400-7000-8000-000000000503/revisions/7/provision"),
+        new("Deployments/ControlPlaneDeploymentsPage|Self", ControlPlaneLinkRelations.Self, "GET", "/api/operations/01980b25-6400-7000-8000-000000000504"),
         new("Fleet/ControlPlaneFleetPage|Bootstrap", ControlPlaneLinkRelations.Bootstrap, "POST", "/api/partners/bootstrap"),
         new("Fleet/ControlPlaneFleetPage|UpdateCapacity", ControlPlaneLinkRelations.UpdateCapacity, "POST", "/api/partners/capacity-policy"),
         new("Overview/ControlPlaneOverviewPage|IssueRegistrationChallenge", ControlPlaneLinkRelations.IssueRegistrationChallenge, "POST", "/api/managed-event-instances/01980b25-6400-7000-8000-000000000505/registration-challenges"),
@@ -37,7 +39,9 @@ public sealed partial class ControlPlaneHalRelationLedgerTests
         new("Overview/ControlPlaneOverviewPage|RefreshStatus", ControlPlaneLinkRelations.RefreshStatus, "POST", "/api/managed-event-instances/01980b25-6400-7000-8000-000000000505/status:refresh"),
         new("Overview/ControlPlaneOverviewPage|Restart", ControlPlaneLinkRelations.Restart, "POST", "/api/managed-event-instances/01980b25-6400-7000-8000-000000000505/restart"),
         new("Overview/ControlPlaneOverviewPage|RunningDeployments", ControlPlaneLinkRelations.RunningDeployments, "GET", "/api/infrastructure-connections/coolify/01980b25-6400-7000-8000-000000000501/running-deployments"),
-        new("Overview/ControlPlaneOverviewPage|Servers", ControlPlaneLinkRelations.Servers, "GET", "/api/infrastructure-connections/coolify/01980b25-6400-7000-8000-000000000501/servers")
+        new("Overview/ControlPlaneOverviewPage|Servers", ControlPlaneLinkRelations.Servers, "GET", "/api/infrastructure-connections/coolify/01980b25-6400-7000-8000-000000000501/servers"),
+        new("Webhooks/ControlPlaneWebhookPublicationsPage|Resolve", ControlPlaneLinkRelations.Resolve, "POST", "/api/webhooks/publications/01980b25-6400-7000-8000-000000000506/resolve"),
+        new("Webhooks/ControlPlaneWebhookPublicationsPage|Retry", ControlPlaneLinkRelations.Retry, "POST", "/api/webhooks/publications/01980b25-6400-7000-8000-000000000506/retry")
     ];
 
     [Test]
@@ -239,13 +243,14 @@ public sealed partial class ControlPlaneHalRelationLedgerTests
     [GeneratedRegex("\\\"(?:GET|POST|PUT|PATCH|DELETE)\\\"")]
     private static partial Regex HttpMethodLiteralPattern();
 
-    private static ControlPlaneHalTarget? ResolveProductionTarget(HalScenario scenario)
+    internal static ControlPlaneHalTarget? ResolveProductionTarget(HalScenario scenario)
     {
         var connectionId = Guid.Parse("01980b25-6400-7000-8000-000000000501");
         var customerId = Guid.Parse("01980b25-6400-7000-8000-000000000502");
         var deploymentId = Guid.Parse("01980b25-6400-7000-8000-000000000503");
         var operationId = Guid.Parse("01980b25-6400-7000-8000-000000000504");
         var instanceId = Guid.Parse("01980b25-6400-7000-8000-000000000505");
+        var publicationId = Guid.Parse("01980b25-6400-7000-8000-000000000506");
 
         if (scenario.Pair.StartsWith("Connections/", StringComparison.Ordinal))
         {
@@ -270,11 +275,12 @@ public sealed partial class ControlPlaneHalRelationLedgerTests
             {
                 ControlPlaneLinkRelations.CreatePreview =>
                     ControlPlanePageHalTargets.DeploymentsCollection(scenario.Relation),
-                ControlPlaneLinkRelations.Preview or ControlPlaneLinkRelations.LatestRevision =>
+                ControlPlaneLinkRelations.Preview or ControlPlaneLinkRelations.LatestRevision
+                    or ControlPlaneLinkRelations.LatestOperation =>
                     ControlPlanePageHalTargets.Deployment(deploymentId, scenario.Relation),
                 ControlPlaneLinkRelations.Approve or ControlPlaneLinkRelations.Provision =>
                     ControlPlanePageHalTargets.Revision(deploymentId, 7, scenario.Relation),
-                ControlPlaneLinkRelations.Cancel =>
+                ControlPlaneLinkRelations.Cancel or ControlPlaneLinkRelations.Self =>
                     ControlPlanePageHalTargets.Operation(operationId, scenario.Relation),
                 _ => null
             };
@@ -291,6 +297,11 @@ public sealed partial class ControlPlaneHalRelationLedgerTests
                 or ControlPlaneLinkRelations.Servers
                     ? ControlPlanePageHalTargets.Connection(connectionId, scenario.Relation)
                     : ControlPlanePageHalTargets.ManagedInstance(instanceId, scenario.Relation);
+        }
+
+        if (scenario.Pair.StartsWith("Webhooks/", StringComparison.Ordinal))
+        {
+            return ControlPlanePageHalTargets.WebhookPublication(publicationId, scenario.Relation);
         }
 
         return null;
@@ -321,11 +332,12 @@ public sealed partial class ControlPlaneHalRelationLedgerTests
             {
                 ControlPlaneLinkRelations.CreatePreview =>
                     nameof(ControlPlanePageHalTargets.DeploymentsCollection),
-                ControlPlaneLinkRelations.Preview or ControlPlaneLinkRelations.LatestRevision =>
+                ControlPlaneLinkRelations.Preview or ControlPlaneLinkRelations.LatestRevision
+                    or ControlPlaneLinkRelations.LatestOperation =>
                     nameof(ControlPlanePageHalTargets.Deployment),
                 ControlPlaneLinkRelations.Approve or ControlPlaneLinkRelations.Provision =>
                     nameof(ControlPlanePageHalTargets.Revision),
-                ControlPlaneLinkRelations.Cancel =>
+                ControlPlaneLinkRelations.Cancel or ControlPlaneLinkRelations.Self =>
                     nameof(ControlPlanePageHalTargets.Operation),
                 _ => string.Empty
             };
@@ -336,13 +348,18 @@ public sealed partial class ControlPlaneHalRelationLedgerTests
             return nameof(ControlPlanePageHalTargets.Fleet);
         }
 
+        if (scenario.Pair.StartsWith("Webhooks/", StringComparison.Ordinal))
+        {
+            return nameof(ControlPlanePageHalTargets.WebhookPublication);
+        }
+
         return scenario.Relation is ControlPlaneLinkRelations.RunningDeployments
             or ControlPlaneLinkRelations.Servers
                 ? nameof(ControlPlanePageHalTargets.Connection)
                 : nameof(ControlPlanePageHalTargets.ManagedInstance);
     }
 
-    private sealed record HalScenario(
+    internal sealed record HalScenario(
         string Pair,
         string Relation,
         string Method,

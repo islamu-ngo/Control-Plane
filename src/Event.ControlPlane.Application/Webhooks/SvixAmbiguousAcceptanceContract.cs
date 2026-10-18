@@ -18,6 +18,10 @@ public sealed record SvixAmbiguousReconciliationDecision(
 public static class SvixAmbiguousAcceptanceContract
 {
     public static readonly TimeSpan MaximumAutomatedReconciliationAge = TimeSpan.FromHours(12);
+    public static readonly TimeSpan MaximumProviderCallDuration = TimeSpan.FromSeconds(30);
+    public const int MaximumProviderCallsPerClaim = 2;
+    public static readonly TimeSpan ClaimLease = TimeSpan.FromTicks(
+        MaximumProviderCallDuration.Ticks * MaximumProviderCallsPerClaim * 2);
 
     public static DateTimeOffset GetReconcileUntil(DateTimeOffset ambiguousAt)
     {
@@ -35,13 +39,17 @@ public static class SvixAmbiguousAcceptanceContract
         RequireUtc(checkedAt, nameof(checkedAt));
         RequireUtc(reconcileUntil, nameof(reconcileUntil));
 
+        if (checkedAt >= reconcileUntil)
+        {
+            return new(SvixAmbiguousReconciliationAction.DeadLetter, null);
+        }
+
         if (outcome == SvixReconciliationOutcome.Found)
         {
             return new(SvixAmbiguousReconciliationAction.MarkPublished, null);
         }
 
-        if (outcome == SvixReconciliationOutcome.PermanentFailure
-            || checkedAt >= reconcileUntil)
+        if (outcome == SvixReconciliationOutcome.PermanentFailure)
         {
             return new(SvixAmbiguousReconciliationAction.DeadLetter, null);
         }

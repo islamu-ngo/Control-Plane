@@ -119,8 +119,7 @@ public sealed class Task9InfrastructureRegistrationCharacterizationTests
                     [typeof(ICerbosDecisionClient)] = ServiceLifetime.Singleton,
                     [typeof(ISvixMessagePublisher)] = ServiceLifetime.Singleton,
                     [typeof(CoolifyProviderTelemetryHandler)] = ServiceLifetime.Transient,
-                    [typeof(EventManagementProviderTelemetryHandler)] = ServiceLifetime.Transient,
-                    [typeof(CallbackProviderTelemetryHandler)] = ServiceLifetime.Transient
+                    [typeof(EventManagementProviderTelemetryHandler)] = ServiceLifetime.Transient
                 };
             foreach ((Type serviceType, ServiceLifetime lifetime) in registrations)
             {
@@ -156,10 +155,52 @@ public sealed class Task9InfrastructureRegistrationCharacterizationTests
         }
     }
 
+    [Test]
+    public async Task SvixTimeout_CannotOutliveTheClosedTwoCallClaimContract()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"control-plane-task-10-{Guid.NewGuid():N}");
+        try
+        {
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddControlPlaneInfrastructure(Configuration(
+                root,
+                includeProviderEndpoints: true,
+                svixRequestTimeout: "00:00:30"));
+            await using ServiceProvider provider = services.BuildServiceProvider();
+
+            SvixOptions options = provider.GetRequiredService<IOptions<SvixOptions>>().Value;
+            int maximumProviderCalls = SvixAmbiguousAcceptanceContract.MaximumProviderCallsPerClaim;
+            await Assert.That(options.RequestTimeout)
+                .IsEqualTo(SvixAmbiguousAcceptanceContract.MaximumProviderCallDuration);
+            await Assert.That(maximumProviderCalls).IsEqualTo(2);
+            await Assert.That(SvixAmbiguousAcceptanceContract.ClaimLease)
+                .IsEqualTo(TimeSpan.FromMinutes(2));
+
+            var invalidServices = new ServiceCollection();
+            invalidServices.AddLogging();
+            invalidServices.AddControlPlaneInfrastructure(Configuration(
+                root,
+                includeProviderEndpoints: true,
+                svixRequestTimeout: "00:00:30.001"));
+            await using ServiceProvider invalidProvider = invalidServices.BuildServiceProvider();
+            await Assert.That(() => invalidProvider.GetRequiredService<IOptions<SvixOptions>>().Value)
+                .Throws<OptionsValidationException>();
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
     private static IConfiguration Configuration(
         string root,
         bool includeProviderEndpoints,
-        bool includeAuthToken = true)
+        bool includeAuthToken = true,
+        string? svixRequestTimeout = null)
     {
         var values = new Dictionary<string, string?>
         {
@@ -176,6 +217,11 @@ public sealed class Task9InfrastructureRegistrationCharacterizationTests
             values["Svix:Endpoint"] = "https://svix.invalid";
             values["Cerbos:Endpoint"] = "http://cerbos.invalid";
             values["Cerbos:PolicyBundleVersion"] = "task_9";
+        }
+
+        if (svixRequestTimeout is not null)
+        {
+            values["Svix:RequestTimeout"] = svixRequestTimeout;
         }
 
         return new ConfigurationBuilder().AddInMemoryCollection(values).Build();

@@ -364,7 +364,7 @@ public sealed class AuthorizationCatalogTests
                 StringComparison.Ordinal))
             .ToArray();
 
-        await Assert.That(mutationControllerFiles.Length).IsEqualTo(15);
+        await Assert.That(mutationControllerFiles.Length).IsEqualTo(16);
         foreach (string path in mutationControllerFiles)
         {
             string source = await File.ReadAllTextAsync(path);
@@ -461,7 +461,7 @@ public sealed class AuthorizationCatalogTests
         Require(documents, violations, "production", "Cerbos authorization");
         Require(documents, violations, "contributor", "## Ownership and review boundary");
         Require(documents, violations, "contributor", "## Reproducible contribution workflow");
-        Require(documents, violations, "contributor", "scripts/check-cerbos-policies.sh");
+        Require(documents, violations, "contributor", "CerbosPolicyTests");
         Require(documents, violations, "contributor", "BUNDLE_VERSION");
         Require(documents, violations, "contributor", "expectedPolicyBundleVersion");
         Require(documents, violations, "contributor", "loadedPolicyBundleVersion");

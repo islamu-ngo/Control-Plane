@@ -60,13 +60,15 @@ public static class InfrastructureServicesRegistration
                 "Svix:Endpoint must be an absolute HTTPS URI without credentials, query, or fragment.")
             .Validate(
                 value => value.RequestTimeout >= TimeSpan.FromMilliseconds(100)
-                    && value.RequestTimeout <= TimeSpan.FromSeconds(30),
+                    && value.RequestTimeout
+                        <= SvixAmbiguousAcceptanceContract.MaximumProviderCallDuration,
                 "Svix:RequestTimeout must be between 100 milliseconds and thirty seconds.")
             .Validate(
                 value => value.MaximumResponseBytes is >= 256 and <= 65_536,
                 "Svix:MaximumResponseBytes must be between 256 bytes and 64 KiB.")
             .ValidateOnStart();
         services.AddHttpClient(SvixMessagePublisher.HttpClientName)
+            .RemoveAllLoggers()
             .ConfigureHttpClient((serviceProvider, client) =>
             {
                 SvixOptions options = serviceProvider.GetRequiredService<IOptions<SvixOptions>>().Value;
@@ -177,7 +179,6 @@ public static class InfrastructureServicesRegistration
         services.AddTransient<CoolifyResponseLimitHandler>();
         services.AddTransient<CoolifyProviderTelemetryHandler>();
         services.AddTransient<EventManagementProviderTelemetryHandler>();
-        services.AddTransient<CallbackProviderTelemetryHandler>();
         services.AddHttpClient(CoolifyClient.HttpClientName)
             .ConfigureHttpClient((serviceProvider, client) =>
             {

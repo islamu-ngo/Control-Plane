@@ -29,6 +29,9 @@ public sealed record EventDeploymentResource(
             ["self"] = new($"/api/event-deployments/{deployment.Id}", "GET"),
             ["latest-revision"] = new(
                 $"/api/event-deployments/{deployment.Id}/revisions/latest",
+                "GET"),
+            ["latest-operation"] = new(
+                $"/api/event-deployments/{deployment.Id}/operations/latest",
                 "GET")
         };
         if (deployment.Status != EventDeploymentStatus.Archived)

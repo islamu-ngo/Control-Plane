@@ -2,10 +2,12 @@
 @* ABOUTME: Renders every mutation only from exact collection, deployment, or revision HAL links. *@
 
 @page "/admin/instance/deployments"
+@implements IDisposable
 @inject IControlPlaneDeploymentService DeploymentService
 @inject IControlPlaneCustomerService CustomerService
 @inject IControlPlaneInfrastructureService InfrastructureService
 @inject IDialogService Dialogs
+@inject TimeProvider TimeProvider
 
 <PageTitle>Control Plane Deployments</PageTitle>
 
@@ -32,14 +34,9 @@
         </ActionsContent>
     </ControlPlanePageHeader>
 
-    @if (_operationMessage is not null)
-    {
-        <div class="control-plane-deployments__notice"
-             role="@(_operationFailed ? "alert" : "status")"
-             aria-live="@(_operationFailed ? "assertive" : "polite")"
-             tabindex="-1"
-             @ref="_operationStatus">@_operationMessage</div>
-    }
+    <ControlPlaneCommandStatus Loading="@(IsBusy && _deploymentsResult is not null)"
+                               Failed="@_operationFailed"
+                               Message="@_operationMessage" />
 
     @if (_showCreate && CanCreatePreview)
     {
@@ -181,7 +178,8 @@
 
     @if (CurrentDeployment is not null)
     {
-        <ControlPlanePanel Title="@CurrentDeployment.DisplayName">
+        <ControlPlanePanel Title="@CurrentDeployment.DisplayName"
+                           Class="@DetailsPanelClass">
             <ActionsContent>
                 @if (CanRepreview)
                 {
@@ -259,6 +257,7 @@
                         <div><dt>SMTP host</dt><dd>@Display(CurrentDeployment.Specification.SmtpHost)</dd></div>
                         <div><dt>SMTP port</dt><dd>@Display(CurrentDeployment.Specification.SmtpPort)</dd></div>
                         <div><dt>Backup</dt><dd>@FormatEnum(CurrentDeployment.Specification.BackupProfile)</dd></div>
+                        <div><dt>Erasure durability</dt><dd>@FormatEnum(CurrentDeployment.Specification.LocationPrivacyErasureDurabilityMode)</dd></div>
                     </dl>
                     <dl class="control-plane-deployments__facts control-plane-deployments__facts--secrets">
                         <div><dt>Database credentials</dt><dd>@Configured(CurrentDeployment.Specification.Secrets.DatabaseCredentials)</dd></div>
@@ -269,6 +268,7 @@
                         <div><dt>Object storage</dt><dd>@Configured(CurrentDeployment.Specification.Secrets.ObjectStorage)</dd></div>
                         <div><dt>SMTP credentials</dt><dd>@Configured(CurrentDeployment.Specification.Secrets.Smtp)</dd></div>
                         <div><dt>Redis</dt><dd>@Configured(CurrentDeployment.Specification.Secrets.Redis)</dd></div>
+                        <div><dt>Retained authority</dt><dd>@(CurrentDeployment.Specification.LocationPrivacyErasureDurabilityMode == ControlPlaneLocationPrivacyErasureDurabilityMode.RetainedAuthority ? "Configured" : "Not configured")</dd></div>
                     </dl>
                     </section>
                 }
@@ -425,6 +425,7 @@
 </div>
 
 @code {
+    private static readonly TimeSpan OperationPollingInterval = TimeSpan.FromSeconds(2);
     private ControlPlaneResult<ControlPlanePage<ControlPlaneDeployment>>? _deploymentsResult;
     private ControlPlaneResult<ControlPlanePage<ControlPlaneCustomer>>? _customersResult;
     private ControlPlaneResult<ControlPlanePage<ControlPlaneCoolifyConnection>>? _connectionsResult;
@@ -442,8 +443,9 @@
     private string? _provisionIdempotencyKey;
     private int _pageNumber = 1;
     private bool _operationFailed;
-    private bool _focusOperationStatus;
-    private ElementReference _operationStatus;
+    private CancellationTokenSource? _operationPollingCancellation;
+    private long _operationPollingGeneration;
+    private bool _disposed;
 
     private static ControlPlanePage<T> EmptyPage<T>() =>
         new([], 1, 50, 0, 0, ControlPlaneHal.EmptyLinks);
@@ -473,6 +475,9 @@
         && CurrentRevision is { DeploymentId: var deploymentId } revision
         && deploymentId == deployment.Id
         && HasRevisionLink(revision, ControlPlaneLinkRelations.Provision);
+    private string? DetailsPanelClass => CanRepreview || CanApprove || CanProvision
+        ? null
+        : "control-plane-panel--single-compact-action";
     private bool CanCancelOperation => CurrentDeployment is { } deployment
         && CurrentOperation is { DeploymentId: var deploymentId } operation
         && deploymentId == deployment.Id
@@ -488,15 +493,6 @@
         : $"{Deployments.TotalCount} deployments";
 
     protected override Task OnInitializedAsync() => ReloadAsync();
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (_focusOperationStatus)
-        {
-            _focusOperationStatus = false;
-            await _operationStatus.FocusAsync();
-        }
-    }
 
     private async Task ReloadAsync()
     {
@@ -564,6 +560,7 @@
                 && preview.Revision.Id != Guid.Empty
                 && preview.Revision.DeploymentId == preview.Deployment.Id)
             {
+                StopOperationPolling();
                 _selectedDeploymentResult = ControlPlaneResult.Success(preview.Deployment);
                 _revisionResult = ControlPlaneResult.Success(preview.Revision);
                 _provisioningOperationResult = null;
@@ -592,6 +589,7 @@
 
     private async Task SelectDeploymentAsync(ControlPlaneDeployment deployment)
     {
+        StopOperationPolling();
         bool wasBusy = IsBusy;
         _busyDeploymentId = deployment.Id;
         _operationMessage = null;
@@ -633,7 +631,23 @@
                     "The latest deployment revision is not available."));
         }
 
+        if (deploymentResult.IsSuccess
+            && deploymentResult.Value is { } operationDeployment
+            && HasDeploymentLink(operationDeployment, ControlPlaneLinkRelations.LatestOperation))
+        {
+            var operationResult = await DispatchDeploymentAsync(
+                operationDeployment,
+                ControlPlaneLinkRelations.LatestOperation,
+                wasBusy,
+                () => DeploymentService.GetLatestOperationAsync(operationDeployment.Id));
+            _provisioningOperationResult = operationResult is { IsSuccess: true, Value: { } operation }
+                && !IsDirectDeploymentOperation(operationDeployment.Id, operation)
+                    ? IdentityMismatch<ControlPlaneProvisioningOperation>()
+                    : operationResult;
+        }
+
         _busyDeploymentId = null;
+        StartOperationPolling(CurrentOperation);
     }
 
     private async Task ProvisionAsync()
@@ -664,6 +678,7 @@
         }
 
         bool wasBusy = IsBusy;
+        StopOperationPolling();
         _busyDeploymentId = deployment.Id;
         _provisionIdempotencyKey ??= Guid.NewGuid().ToString("N");
         try
@@ -708,6 +723,7 @@
         finally
         {
             _busyDeploymentId = null;
+            StartOperationPolling(CurrentOperation);
         }
     }
 
@@ -719,15 +735,36 @@
         }
 
         var operation = CurrentOperation;
+        var deploymentId = CurrentDeployment?.Id;
+        bool wasBusy = IsBusy;
+        StopOperationPolling();
         _isBusy = true;
-        var result = await DeploymentService.GetOperationAsync(operation.Id);
-        _provisioningOperationResult = result.IsSuccess
-            && result.Value is { } returnedOperation
-            && (returnedOperation.Id != operation.Id
-                || returnedOperation.DeploymentId != operation.DeploymentId)
-                ? IdentityMismatch<ControlPlaneProvisioningOperation>()
-                : result;
-        _isBusy = false;
+        try
+        {
+            var result = await DispatchOperationAsync(
+                operation,
+                ControlPlaneLinkRelations.Self,
+                wasBusy,
+                () => DeploymentService.GetOperationAsync(operation.Id));
+            if (result is null
+                || CurrentDeployment?.Id != deploymentId
+                || CurrentOperation?.Id != operation.Id)
+            {
+                return;
+            }
+
+            _provisioningOperationResult = result.IsSuccess
+                && result.Value is { } returnedOperation
+                && (returnedOperation.Id != operation.Id
+                    || !IsDirectDeploymentOperation(deploymentId, returnedOperation))
+                    ? IdentityMismatch<ControlPlaneProvisioningOperation>()
+                    : result;
+        }
+        finally
+        {
+            _isBusy = false;
+            StartOperationPolling(CurrentOperation);
+        }
     }
 
     private async Task CancelOperationAsync()
@@ -751,6 +788,7 @@
         }
 
         bool wasBusy = IsBusy;
+        StopOperationPolling();
         _isBusy = true;
         try
         {
@@ -784,6 +822,7 @@
         finally
         {
             _isBusy = false;
+            StartOperationPolling(CurrentOperation);
         }
     }
 
@@ -931,6 +970,7 @@
 
     private void CloseDetails()
     {
+        StopOperationPolling();
         _selectedDeploymentResult = null;
         _revisionResult = null;
         _provisioningOperationResult = null;
@@ -973,7 +1013,6 @@
             message,
             "The deployment action could not be completed.");
         _operationFailed = failed;
-        _focusOperationStatus = true;
     }
 
     private static string Display(object? value) => value switch
@@ -1076,5 +1115,128 @@
         return ControlPlanePageHalTargets.Operation(operation.Id, relation) is { } target
             ? ControlPlaneHal.DispatchAsync(operation, target, busy, dispatch)
             : Task.FromResult<ControlPlaneResult<T>?>(null);
+    }
+
+    private void StartOperationPolling(ControlPlaneProvisioningOperation? operation)
+    {
+        StopOperationPolling();
+        if (_disposed
+            || CurrentDeployment is not { } deployment
+            || operation is null
+            || !IsDirectDeploymentOperation(deployment.Id, operation)
+            || IsTerminalOperation(operation)
+            || !HasOperationLink(operation, ControlPlaneLinkRelations.Self))
+        {
+            return;
+        }
+
+        var cancellation = new CancellationTokenSource();
+        _operationPollingCancellation = cancellation;
+        long generation = _operationPollingGeneration;
+        _ = PollOperationAsync(
+            deployment.Id,
+            operation,
+            generation,
+            cancellation.Token);
+    }
+
+    private async Task PollOperationAsync(
+        Guid deploymentId,
+        ControlPlaneProvisioningOperation operation,
+        long generation,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!IsTerminalOperation(operation)
+                && HasOperationLink(operation, ControlPlaneLinkRelations.Self))
+            {
+                await Task.Delay(
+                    OperationPollingInterval,
+                    TimeProvider,
+                    cancellationToken);
+                if (!IsCurrentPollingOperation(generation, deploymentId, operation.Id))
+                {
+                    return;
+                }
+
+                if (IsBusy)
+                {
+                    continue;
+                }
+
+                var result = await DispatchOperationAsync(
+                    operation,
+                    ControlPlaneLinkRelations.Self,
+                    busy: false,
+                    () => DeploymentService.GetOperationAsync(operation.Id, cancellationToken));
+                if (result is null
+                    || !IsCurrentPollingOperation(generation, deploymentId, operation.Id))
+                {
+                    return;
+                }
+
+                if (!result.IsSuccess || result.Value is null)
+                {
+                    continue;
+                }
+
+                var returnedOperation = result.Value;
+                if (returnedOperation.Id != operation.Id
+                    || !IsDirectDeploymentOperation(deploymentId, returnedOperation))
+                {
+                    _provisioningOperationResult = IdentityMismatch<ControlPlaneProvisioningOperation>();
+                    StateHasChanged();
+                    return;
+                }
+
+                operation = returnedOperation;
+                _provisioningOperationResult = result;
+                StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    private bool IsCurrentPollingOperation(long generation, Guid deploymentId, Guid operationId) =>
+        !_disposed
+        && generation == _operationPollingGeneration
+        && CurrentDeployment?.Id == deploymentId
+        && CurrentOperation?.Id == operationId;
+
+    private void StopOperationPolling()
+    {
+        _operationPollingGeneration++;
+        var cancellation = _operationPollingCancellation;
+        _operationPollingCancellation = null;
+        if (cancellation is null)
+        {
+            return;
+        }
+
+        cancellation.Cancel();
+        cancellation.Dispose();
+    }
+
+    private static bool IsTerminalOperation(ControlPlaneProvisioningOperation operation) =>
+        operation.Status is ControlPlaneProvisioningOperationStatus.Succeeded
+            or ControlPlaneProvisioningOperationStatus.Failed
+            or ControlPlaneProvisioningOperationStatus.Cancelled;
+
+    private static bool IsDirectDeploymentOperation(
+        Guid? deploymentId,
+        ControlPlaneProvisioningOperation operation) =>
+        deploymentId is not null
+        && operation.Id != Guid.Empty
+        && operation.DeploymentId == deploymentId
+        && operation.ManagedEventInstanceId is null
+        && operation.Kind == ControlPlaneProvisioningOperationKind.Provision;
+
+    public void Dispose()
+    {
+        _disposed = true;
+        StopOperationPolling();
     }
 }

@@ -133,6 +133,11 @@ public static class ControlPlaneAuthorizationCatalog
         PartnerMachine<RetryClientOnboardingCommand>("client_onboarding_order", "retry", "retry", PartnerCustomerEntityWithStatus),
         PartnerMachine<CreateWebhookPortalAccessCommand>("partner_account", "manage_webhooks", "manage-webhooks", Partner),
 
+        Human<ListOutboundWebhookPublicationsQuery>("outbound_webhook_publication", "list", resource: Partner),
+        Human<GetOutboundWebhookPublicationQuery>("outbound_webhook_publication", "read", resource: PartnerEntityWithStatus),
+        Human<RetryOutboundWebhookPublicationCommand>("outbound_webhook_publication", "retry", "retry", PartnerEntityWithStatus),
+        Human<ResolveOutboundWebhookPublicationCommand>("outbound_webhook_publication", "resolve", "resolve", PartnerEntityWithStatus),
+
         Human<CreateEventDeploymentPreviewCommand>("event_deployment_preview", "create_preview", "create-preview", Customer),
         Human<UpdateEventDeploymentPreviewCommand>("event_deployment_preview", "preview", "preview", CustomerEntity),
         Human<ApproveEventDeploymentRevisionCommand>("event_deployment_revision", "approve", "approve", CustomerEntityWithStatus),
@@ -140,6 +145,7 @@ public static class ControlPlaneAuthorizationCatalog
         Human<GetEventDeploymentRevisionQuery>("event_deployment_revision", "read", resource: CustomerEntity),
         Human<GetLatestEventDeploymentRevisionQuery>("event_deployment_revision", "read_latest", resource: CustomerEntity),
         Human<ProvisionApprovedRevisionCommand>("event_deployment_revision", "provision", "provision", CustomerEntityWithStatus),
+        Human<GetLatestDeploymentProvisioningOperationQuery>("provisioning_operation", "read_latest", resource: EntityWithStatus),
         Human<GetProvisioningOperationQuery>("provisioning_operation", "read", resource: EntityWithStatus, supportGrant: true),
         Human<RequestProvisioningOperationCancellationCommand>("provisioning_operation", "cancel", "cancel", EntityWithStatus),
         Human<ListEventDeploymentsQuery>("event_deployment", "list", resource: Partner),

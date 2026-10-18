@@ -14,6 +14,7 @@ public static class ServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IControlPlaneRouteCatalog, ControlPlaneRouteCatalog>();
         services.TryAddScoped<UnconfiguredFleetClient>();
         services.TryAddScoped<IControlPlanePartnerService>(provider =>
@@ -27,6 +28,8 @@ public static class ServiceCollectionExtensions
         services.TryAddScoped<IControlPlaneManagedInstanceService>(provider =>
             provider.GetRequiredService<UnconfiguredFleetClient>());
         services.TryAddScoped<IControlPlaneFleetOperationsService>(provider =>
+            provider.GetRequiredService<UnconfiguredFleetClient>());
+        services.TryAddScoped<IControlPlaneWebhookPublicationService>(provider =>
             provider.GetRequiredService<UnconfiguredFleetClient>());
         return services;
     }

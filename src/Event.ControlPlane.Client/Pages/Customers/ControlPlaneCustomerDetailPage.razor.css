@@ -2,6 +2,7 @@
 /* ABOUTME: Uses stable responsive tracks and existing Control Plane design tokens. */
 
 .control-plane-customer-detail {
+    container-type: inline-size;
     display: grid;
     gap: var(--isl-space-4);
     inline-size: min(100%, 80rem);
@@ -22,16 +23,6 @@
 .control-plane-customer-detail__back:focus-visible { color: var(--cp-accent); }
 
 .control-plane-customer-detail__message { margin: 0; color: var(--cp-muted); }
-
-.control-plane-customer-detail__operation {
-    margin: 0;
-    padding: var(--isl-space-3) var(--isl-space-4);
-    border: 1px solid var(--cp-success);
-    border-radius: 8px;
-    color: var(--cp-success);
-}
-
-.control-plane-customer-detail__operation--error { border-color: var(--cp-error); color: var(--cp-error); }
 
 .control-plane-customer-detail__facts,
 .control-plane-customer-detail__metrics {

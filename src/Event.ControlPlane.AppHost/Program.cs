@@ -8,6 +8,37 @@ using Aspire.Hosting.ApplicationModel;
 using Microsoft.Extensions.Configuration;
 
 var builder = DistributedApplication.CreateBuilder(args);
+bool securityContractFullGraph = builder.Configuration.GetValue<bool>("SecurityContractFullGraph");
+string? securityContractStateRoot = builder.Configuration["SecurityContractStateRoot"];
+string? securityContractApiProxyUrl = builder.Configuration["SecurityContractApiProxyUrl"];
+if (securityContractFullGraph
+    && (string.IsNullOrWhiteSpace(securityContractStateRoot)
+        || !Path.IsPathRooted(securityContractStateRoot)))
+{
+    throw new InvalidOperationException(
+        "SecurityContractStateRoot must be an absolute path for the full security contract graph.");
+}
+
+if (!string.IsNullOrWhiteSpace(securityContractApiProxyUrl)
+    && (!securityContractFullGraph
+        || !Uri.TryCreate(securityContractApiProxyUrl, UriKind.Absolute, out Uri? proxyUri)
+        || proxyUri.Scheme != Uri.UriSchemeHttp
+        || !proxyUri.IsLoopback
+        || !string.IsNullOrEmpty(proxyUri.UserInfo)
+        || proxyUri.Port <= 0
+        || proxyUri.AbsolutePath != "/"
+        || !string.IsNullOrEmpty(proxyUri.Query)
+        || !string.IsNullOrEmpty(proxyUri.Fragment)))
+{
+    throw new InvalidOperationException(
+        "SecurityContractApiProxyUrl requires the full security graph and an absolute loopback HTTP URL.");
+}
+
+if (securityContractFullGraph && string.IsNullOrWhiteSpace(securityContractApiProxyUrl))
+{
+    throw new InvalidOperationException(
+        "SecurityContractApiProxyUrl is required for the full security contract graph.");
+}
 
 const string KeycloakApiClientId = "event-control-plane-api";
 const string KeycloakBlazorClientId = "islamu-event-control-plane";
@@ -35,8 +66,14 @@ var keycloak = builder.AddContainer("keycloak", "quay.io/keycloak/keycloak", "26
         keycloakImportDirectory,
         "/opt/keycloak/data/import",
         isReadOnly: true)
-    .WithHttpEndpoint(targetPort: 8080, port: 8180, name: "http")
-    .WithHttpEndpoint(targetPort: 9000, port: 9100, name: "management")
+    .WithHttpEndpoint(
+        targetPort: 8080,
+        port: securityContractFullGraph ? null : 8180,
+        name: "http")
+    .WithHttpEndpoint(
+        targetPort: 9000,
+        port: securityContractFullGraph ? null : 9100,
+        name: "management")
     .WithHttpHealthCheck("/health/ready", endpointName: "management");
 var keycloakAuthority = ReferenceExpression.Create(
     $"{keycloak.GetEndpoint("http").Property(EndpointProperty.Url)}/realms/ISLAMU-Control-Plane-Admin");
@@ -85,13 +122,46 @@ var svix = builder
     .WaitFor(svixPostgres);
 if (builder.Configuration.GetValue<bool>("PlatformDependenciesOnly"))
 {
+    string repositoryRoot = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "..", ".."));
+    builder.AddDockerfile(
+            "svix-receiver",
+            repositoryRoot,
+            "tests/Event.ControlPlane.PlatformDependencies.IntegrationTests/SvixReceiver/Dockerfile")
+        .WithHttpEndpoint(targetPort: 8080, name: "http")
+        .WithHttpHealthCheck("/health", endpointName: "http");
     svix.WithEnvironment(
-            "SVIX_WHITELIST_SUBNETS",
-            "[\"172.16.0.0/12\",\"fc00::/7\"]")
-        .WithContainerRuntimeArgs("--add-host=host.docker.internal:host-gateway");
+        "SVIX_WHITELIST_SUBNETS",
+        "[\"172.16.0.0/12\",\"fc00::/7\"]");
     builder.Build().Run();
     return;
 }
+
+if (securityContractFullGraph)
+{
+    string repositoryRoot = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "..", ".."));
+    builder.AddDockerfile(
+            "svix-receiver",
+            repositoryRoot,
+            "tests/Event.ControlPlane.PlatformDependencies.IntegrationTests/SvixReceiver/Dockerfile")
+        .WithHttpEndpoint(targetPort: 8080, name: "http")
+        .WithHttpHealthCheck("/health", endpointName: "http");
+    svix.WithEnvironment(
+        "SVIX_WHITELIST_SUBNETS",
+        "[\"172.16.0.0/12\",\"fc00::/7\"]");
+}
+
+var localStateDirectory = securityContractFullGraph
+    ? Path.Combine(Path.GetFullPath(securityContractStateRoot!), "runtime")
+    : Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "Event.ControlPlane",
+        "Development");
+string migrationKeyDirectory = securityContractFullGraph
+    ? Path.Combine(localStateDirectory, "migration-data-protection-keys")
+    : "/tmp/control-plane-migration-keys";
+string migrationCredentialDirectory = securityContractFullGraph
+    ? Path.Combine(localStateDirectory, "migration-credentials")
+    : "/tmp/control-plane-migration-credentials";
 
 var migrationService = builder.AddProject<Projects.Event_ControlPlane_MigrationService>(
         "control-plane-migrationservice")
@@ -102,20 +172,19 @@ var migrationService = builder.AddProject<Projects.Event_ControlPlane_MigrationS
     .WithEnvironment(
         "PartnerBootstrap__DisplayName",
         "Local Development Partner")
-    .WithEnvironment("CredentialProtection__KeyDirectory", "/tmp/control-plane-migration-keys")
-    .WithEnvironment("CredentialProtection__CredentialDirectory", "/tmp/control-plane-migration-credentials")
+    .WithEnvironment("CredentialProtection__KeyDirectory", migrationKeyDirectory)
+    .WithEnvironment("CredentialProtection__CredentialDirectory", migrationCredentialDirectory)
     .WithEnvironment("Svix__Endpoint", svix.GetEndpoint("http"))
     .WithEnvironment("Svix__AuthToken", svixAuthToken)
     .WithEnvironment("Svix__AllowInsecureLocalHttp", "true")
     .WaitFor(database)
     .WaitFor(svix);
-var localStateDirectory = Path.Combine(
-    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-    "Event.ControlPlane",
-    "Development");
 var api = builder.AddProject<Projects.Event_ControlPlane_API>("control-plane-api")
-    .WithHttpEndpoint(port: 7101, name: "http")
-    .WithHttpEndpoint(targetPort: 9090, port: 7103, name: "management")
+    .WithHttpEndpoint(port: securityContractFullGraph ? null : 7101, name: "http")
+    .WithHttpEndpoint(
+        targetPort: 9090,
+        port: securityContractFullGraph ? null : 7103,
+        name: "management")
     .WithEnvironment("DOTNET_ENVIRONMENT", "Development")
     .WithEnvironment("ApiJwt__Authority", keycloakAuthority)
     .WithEnvironment("ApiJwt__Audience", KeycloakApiClientId)
@@ -144,19 +213,28 @@ var api = builder.AddProject<Projects.Event_ControlPlane_API>("control-plane-api
     .WaitFor(svix);
 api.WithEnvironment("EventStack__ControlPlanePublicUrl", api.GetEndpoint("http"));
 
-builder.AddProject<Projects.Event_ControlPlane_Blazor>("control-plane-blazor")
-    .WithHttpEndpoint(port: 7102, name: "http")
+var blazor = builder.AddProject<Projects.Event_ControlPlane_Blazor>("control-plane-blazor")
+    .WithHttpEndpoint(port: securityContractFullGraph ? null : 7102, name: "http")
     .WithEnvironment("DOTNET_ENVIRONMENT", "Development")
     .WithEnvironment("BlazorOidc__Authority", keycloakAuthority)
     .WithEnvironment("BlazorOidc__ClientId", KeycloakBlazorClientId)
     .WithEnvironment("BlazorOidc__ClientSecret", KeycloakBlazorClientSecret)
-    .WithEnvironment("ControlPlaneApi__BaseUrl", api.GetEndpoint("http"))
     .WithEnvironment(
         "BffSession__KeyDirectory",
         Path.Combine(localStateDirectory, "bff-data-protection-keys"))
     .WithEnvironment(
         "BffSession__SessionDirectory",
-        Path.Combine(localStateDirectory, "bff-sessions"))
+        Path.Combine(localStateDirectory, "bff-sessions"));
+if (securityContractFullGraph)
+{
+    blazor.WithEnvironment("ControlPlaneApi__BaseUrl", securityContractApiProxyUrl);
+}
+else
+{
+    blazor.WithEnvironment("ControlPlaneApi__BaseUrl", api.GetEndpoint("http"));
+}
+
+blazor
     .WithReference(api)
     .WaitFor(keycloak)
     .WaitFor(api);
@@ -170,7 +248,6 @@ static string CreateSvixAuthToken(string secret)
     byte[] payloadBytes = JsonSerializer.SerializeToUtf8Bytes(new
     {
         iat = now,
-        exp = now + 3_600,
         nbf = now - 5,
         iss = "svix-server",
         sub = "org_control_plane_development"

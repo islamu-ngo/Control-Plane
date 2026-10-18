@@ -14,7 +14,9 @@ public sealed class DeploymentSpecificationCanonicalizer
 {
     private static readonly JsonSerializerOptions ReadOptions = new(JsonSerializerDefaults.Web)
     {
-        Converters = { new JsonStringEnumConverter() }
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        AllowDuplicateProperties = false,
+        Converters = { new JsonStringEnumConverter(allowIntegerValues: false) }
     };
 
     public (string Json, string Hash) CanonicalizeSpecification(
@@ -33,6 +35,60 @@ public sealed class DeploymentSpecificationCanonicalizer
     public DeploymentPreviewDocument ReadPreview(string canonicalJson) =>
         JsonSerializer.Deserialize<DeploymentPreviewDocument>(canonicalJson, ReadOptions)
         ?? throw new InvalidOperationException("The stored deployment preview is invalid.");
+
+    public EventDeploymentSpecification ReadSpecification(string canonicalJson)
+    {
+        var persisted = JsonSerializer.Deserialize<PersistedDeploymentSpecification>(
+                canonicalJson,
+                ReadOptions)
+            ?? throw new InvalidOperationException("The stored deployment specification is invalid.");
+        var mode = persisted.SchemaVersion switch
+        {
+            2 when persisted.LocationPrivacyErasureDurabilityMode is null
+                && persisted.Secrets.LocationPrivacyAuthority is null =>
+                LocationPrivacyErasureDurabilityMode.ApplicationDatabase,
+            3 when persisted.LocationPrivacyErasureDurabilityMode is { } configured => configured,
+            _ => throw new InvalidOperationException(
+                "The stored deployment specification schema is invalid or unsupported.")
+        };
+
+        return EventDeploymentSpecification.RestorePersisted(
+            persisted.SchemaVersion,
+            persisted.EventDeploymentMode,
+            persisted.InfrastructurePlacement,
+            persisted.ReleaseChannel,
+            persisted.EventVersion,
+            EventDomainSettings.Create(
+                persisted.Domains.PublicBaseUri,
+                persisted.Domains.TenantHostname,
+                persisted.Domains.AdminHostname),
+            persisted.TargetServerUuid,
+            persisted.ExistingProjectUuid,
+            persisted.ResourceProfile,
+            EventIdentitySettings.Create(
+                persisted.Identity.Mode,
+                persisted.Identity.ExternalEndpoint,
+                persisted.Identity.ExternalRealm),
+            EventStorageSettings.Create(
+                persisted.Storage.Mode,
+                persisted.Storage.ExternalEndpoint),
+            EventEmailSettings.Create(
+                persisted.Email.Mode,
+                persisted.Email.Host,
+                persisted.Email.Port),
+            persisted.BackupProfile,
+            EventSecretReferences.Create(
+                persisted.Secrets.DatabaseCredentials,
+                persisted.Secrets.SetupToken,
+                persisted.Secrets.KeycloakClientSecret,
+                persisted.Secrets.KeycloakAdmin,
+                persisted.Secrets.KeycloakDatabase,
+                persisted.Secrets.ObjectStorage,
+                persisted.Secrets.Smtp,
+                persisted.Secrets.Redis,
+                persisted.Secrets.LocationPrivacyAuthority),
+            mode);
+    }
 
     private static (string Json, string Hash) Write(Action<Utf8JsonWriter> write)
     {
@@ -93,6 +149,13 @@ public sealed class DeploymentSpecificationCanonicalizer
 
         writer.WriteEndObject();
         writer.WriteString("backupProfile", specification.BackupProfile.ToString());
+        if (specification.SchemaVersion >= 3)
+        {
+            writer.WriteString(
+                "locationPrivacyErasureDurabilityMode",
+                specification.LocationPrivacyErasureDurabilityMode.ToString());
+        }
+
         writer.WritePropertyName("secrets");
         writer.WriteStartObject();
         writer.WriteString("databaseCredentials", specification.Secrets.DatabaseCredentials);
@@ -103,6 +166,14 @@ public sealed class DeploymentSpecificationCanonicalizer
         WriteOptional(writer, "objectStorage", specification.Secrets.ObjectStorage);
         WriteOptional(writer, "smtp", specification.Secrets.Smtp);
         WriteOptional(writer, "redis", specification.Secrets.Redis);
+        if (specification.SchemaVersion >= 3)
+        {
+            WriteOptional(
+                writer,
+                "locationPrivacyAuthority",
+                specification.Secrets.LocationPrivacyAuthority);
+        }
+
         writer.WriteEndObject();
         writer.WriteEndObject();
     }
@@ -196,4 +267,51 @@ public sealed class DeploymentSpecificationCanonicalizer
             writer.WriteString(propertyName, value);
         }
     }
+
+    private sealed record PersistedDeploymentSpecification(
+        int SchemaVersion,
+        EventDeploymentMode EventDeploymentMode,
+        InfrastructurePlacement InfrastructurePlacement,
+        EventReleaseChannel ReleaseChannel,
+        string EventVersion,
+        PersistedDomainSettings Domains,
+        string TargetServerUuid,
+        string? ExistingProjectUuid,
+        EventResourceProfile ResourceProfile,
+        PersistedIdentitySettings Identity,
+        PersistedStorageSettings Storage,
+        PersistedEmailSettings Email,
+        EventBackupProfile BackupProfile,
+        LocationPrivacyErasureDurabilityMode? LocationPrivacyErasureDurabilityMode,
+        PersistedSecretReferences Secrets);
+
+    private sealed record PersistedDomainSettings(
+        Uri PublicBaseUri,
+        string TenantHostname,
+        string? AdminHostname);
+
+    private sealed record PersistedIdentitySettings(
+        EventKeycloakMode Mode,
+        Uri? ExternalEndpoint,
+        string? ExternalRealm);
+
+    private sealed record PersistedStorageSettings(
+        EventStorageMode Mode,
+        Uri? ExternalEndpoint);
+
+    private sealed record PersistedEmailSettings(
+        EventEmailMode Mode,
+        string? Host,
+        int? Port);
+
+    private sealed record PersistedSecretReferences(
+        string DatabaseCredentials,
+        string SetupToken,
+        string KeycloakClientSecret,
+        string? KeycloakAdmin,
+        string? KeycloakDatabase,
+        string? ObjectStorage,
+        string? Smtp,
+        string? Redis,
+        string? LocationPrivacyAuthority);
 }

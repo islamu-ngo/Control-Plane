@@ -138,6 +138,8 @@ builder.Services.AddScoped<IControlPlaneManagedInstanceService>(provider =>
     provider.GetRequiredService<FleetControlPlaneApiAdapter>());
 builder.Services.AddScoped<IControlPlaneFleetOperationsService>(provider =>
     provider.GetRequiredService<FleetControlPlaneApiAdapter>());
+builder.Services.AddScoped<IControlPlaneWebhookPublicationService>(provider =>
+    provider.GetRequiredService<FleetControlPlaneApiAdapter>());
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();

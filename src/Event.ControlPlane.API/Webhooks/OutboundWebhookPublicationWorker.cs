@@ -82,9 +82,15 @@ internal sealed class OutboundWebhookPublicationHostedService(
                     settings.PollInterval,
                     succeeded: true,
                     inFlight: true);
-                processed = await scope.ServiceProvider
-                    .GetRequiredService<OutboundWebhookPublicationProcessor>()
-                    .ProcessDueAsync(claimOwner, settings.BatchSize, stoppingToken);
+                var processor = scope.ServiceProvider
+                    .GetRequiredService<OutboundWebhookPublicationProcessor>();
+                processed = await processor.ProcessDueAsync(
+                    claimOwner,
+                    settings.BatchSize,
+                    stoppingToken);
+                processed += await processor.PurgeTerminalPayloadsAsync(
+                    settings.BatchSize,
+                    stoppingToken);
                 workerState.Report(
                     ControlPlaneWorkerState.WebhookPublications,
                     enabled: true,

@@ -12,14 +12,15 @@ public sealed class MandatoryFailureMatrixTests
     {
         string root = FindRepositoryRoot();
         string matrixPath = Path.Combine(root, "deploy/operations/mandatory-failure-matrix.json");
-        string checkerPath = Path.Combine(root, "scripts/check-mandatory-failure-matrix.sh");
 
         await Assert.That(File.Exists(matrixPath)).IsTrue();
-        await Assert.That(File.Exists(checkerPath)).IsTrue();
 
         using JsonDocument document = JsonDocument.Parse(await File.ReadAllTextAsync(matrixPath));
         JsonElement matrix = document.RootElement;
         await Assert.That(matrix.GetProperty("schemaVersion").GetInt32()).IsEqualTo(1);
+        await Assert.That(matrix.GetProperty("contract").GetString()).IsEqualTo("mandatory-v1");
+        await Assert.That(matrix.GetProperty("prohibitedBehavior").EnumerateArray().Select(item => item.GetString()!).ToArray())
+            .IsEquivalentTo(["cached-success", "local-decision-downgrade", "new-identity-retry", "provider-substitution", "secret-bearing-log"]);
         string[] dependencies = matrix.GetProperty("dependencies")
             .EnumerateObject().Select(item => item.Name).Order(StringComparer.Ordinal).ToArray();
         await Assert.That(dependencies).IsEquivalentTo([
@@ -35,12 +36,7 @@ public sealed class MandatoryFailureMatrixTests
             await Assert.That(value.GetProperty("failureMode").GetString()).IsNotEmpty();
         }
 
-        string checker = await File.ReadAllTextAsync(checkerPath);
-        await Assert.That(checker).Contains("Event.ControlPlane.API.IntegrationTests.csproj");
-        await Assert.That(checker).Contains("Event.ControlPlane.Infrastructure.IntegrationTests.csproj");
-        await Assert.That(checker).Contains("Event.ControlPlane.PlatformDependencies.IntegrationTests.csproj");
-
-        string all = await File.ReadAllTextAsync(matrixPath) + checker;
+        string all = await File.ReadAllTextAsync(matrixPath);
         await Assert.That(all).Contains("stale-policy-version");
         await Assert.That(all).Contains("lost-response-ambiguous");
         await Assert.That(all).Contains("same-process-recovery");

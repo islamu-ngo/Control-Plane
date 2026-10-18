@@ -8,6 +8,8 @@ namespace Event.ControlPlane.Persistence;
 public sealed class ControlPlaneExclusiveOperationLock(string connectionString)
 {
     private const long AdvisoryLockKey = 0x43504F46464C494E;
+    private const int CommandTimeoutSeconds = 5;
+    private const int CancellationTimeoutMilliseconds = 2_000;
 
     public Task<ControlPlaneOperationLease?> TryAcquireRuntimeLeaseAsync(
         CancellationToken cancellationToken) =>
@@ -21,7 +23,13 @@ public sealed class ControlPlaneExclusiveOperationLock(string connectionString)
         bool shared,
         CancellationToken cancellationToken)
     {
-        var connection = new NpgsqlConnection(connectionString);
+        var settings = new NpgsqlConnectionStringBuilder(connectionString)
+        {
+            Pooling = false,
+            CommandTimeout = CommandTimeoutSeconds,
+            CancellationTimeout = CancellationTimeoutMilliseconds
+        };
+        var connection = new NpgsqlConnection(settings.ConnectionString);
         try
         {
             await connection.OpenAsync(cancellationToken);
@@ -53,16 +61,15 @@ public sealed class ControlPlaneOperationLease(
     long advisoryLockKey,
     bool shared) : IAsyncDisposable
 {
-    private bool _disposed;
+    private int _released;
 
-    public async ValueTask DisposeAsync()
+    public async ValueTask ReleaseAsync(CancellationToken cancellationToken)
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _released, 1) != 0)
         {
             return;
         }
 
-        _disposed = true;
         try
         {
             await using var command = connection.CreateCommand();
@@ -70,11 +77,24 @@ public sealed class ControlPlaneOperationLease(
                 ? "SELECT pg_advisory_unlock_shared($1)"
                 : "SELECT pg_advisory_unlock($1)";
             command.Parameters.AddWithValue(advisoryLockKey);
-            await command.ExecuteScalarAsync();
+            if (await command.ExecuteScalarAsync(cancellationToken) is not true)
+            {
+                throw new InvalidOperationException(
+                    "PostgreSQL did not release the Control Plane operation lease.");
+            }
         }
         finally
         {
-            await connection.DisposeAsync();
+            try
+            {
+                await connection.CloseAsync();
+            }
+            finally
+            {
+                await connection.DisposeAsync();
+            }
         }
     }
+
+    public ValueTask DisposeAsync() => ReleaseAsync(CancellationToken.None);
 }

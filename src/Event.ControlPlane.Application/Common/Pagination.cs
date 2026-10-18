@@ -23,13 +23,22 @@ public sealed record PageRequest
                 $"Page size must be between 1 and {MaximumPageSize}.");
         }
 
+        long offset = (long)(pageNumber - 1) * pageSize;
+        if (offset > int.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(pageNumber),
+                "The requested page is outside the supported result range.");
+        }
+
         PageNumber = pageNumber;
         PageSize = pageSize;
+        Offset = (int)offset;
     }
 
     public int PageNumber { get; }
     public int PageSize { get; }
-    public int Offset => checked((PageNumber - 1) * PageSize);
+    public int Offset { get; }
 }
 
 public sealed record PaginatedResult<T>

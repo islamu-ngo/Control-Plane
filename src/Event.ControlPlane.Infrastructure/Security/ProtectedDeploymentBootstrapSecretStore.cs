@@ -129,6 +129,7 @@ internal sealed class ProtectedDeploymentBootstrapSecretStore : IDeploymentBoots
         }
 
         var path = PathFor(reference);
+        DeleteInitializationTemps();
         if (File.Exists(path))
         {
             return;

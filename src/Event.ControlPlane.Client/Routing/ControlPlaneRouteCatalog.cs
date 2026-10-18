@@ -12,7 +12,8 @@ public sealed class ControlPlaneRouteCatalog : IControlPlaneRouteCatalog
         new(ControlPlaneRouteKeys.Customers, ControlPlaneRoutes.Customers),
         new(ControlPlaneRouteKeys.CustomerDetail, ControlPlaneRoutes.CustomerDetail),
         new(ControlPlaneRouteKeys.Connections, ControlPlaneRoutes.Connections),
-        new(ControlPlaneRouteKeys.Deployments, ControlPlaneRoutes.Deployments)
+        new(ControlPlaneRouteKeys.Deployments, ControlPlaneRoutes.Deployments),
+        new(ControlPlaneRouteKeys.Webhooks, ControlPlaneRoutes.Webhooks)
     ];
 
     private static readonly ControlPlaneRouteDescriptor[] NavigationRoutes =
@@ -21,7 +22,8 @@ public sealed class ControlPlaneRouteCatalog : IControlPlaneRouteCatalog
         new(ControlPlaneRouteKeys.Fleet, ControlPlaneRoutes.Fleet),
         new(ControlPlaneRouteKeys.Customers, ControlPlaneRoutes.Customers),
         new(ControlPlaneRouteKeys.Connections, ControlPlaneRoutes.Connections),
-        new(ControlPlaneRouteKeys.Deployments, ControlPlaneRoutes.Deployments)
+        new(ControlPlaneRouteKeys.Deployments, ControlPlaneRoutes.Deployments),
+        new(ControlPlaneRouteKeys.Webhooks, ControlPlaneRoutes.Webhooks)
     ];
 
     private static readonly ControlPlaneRouteDescriptor[] TenantNavigationRoutes = [];

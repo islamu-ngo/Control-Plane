@@ -1,10 +1,7 @@
 // ABOUTME: Defines Interactive Server readiness for its API, protected session storage, and shutdown state.
 // ABOUTME: Keeps external dependencies out of liveness while returning secret-free readiness failures.
 
-using System.Security.Claims;
 using Event.ControlPlane.Blazor.Authentication;
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace Event.ControlPlane.Blazor.Health;
@@ -52,48 +49,16 @@ internal sealed class ProtectedTicketStoreHealthCheck(
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(Timeout);
-        string? key = null;
-
         try
         {
-            var properties = new AuthenticationProperties
-            {
-                IssuedUtc = DateTimeOffset.UtcNow,
-                ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(1)
-            };
-            var ticket = new AuthenticationTicket(
-                new ClaimsPrincipal(new ClaimsIdentity("health")),
-                properties,
-                CookieAuthenticationDefaults.AuthenticationScheme);
-            key = await store.StoreAsync(ticket, timeout.Token);
-            AuthenticationTicket? stored = await store.RetrieveAsync(key, timeout.Token);
-            if (stored is null)
-            {
-                return Unavailable();
-            }
-
-            await store.RemoveAsync(key, timeout.Token);
-            key = null;
-            return HealthCheckResult.Healthy();
+            return await store.CheckReadinessAsync(timeout.Token)
+                ? HealthCheckResult.Healthy()
+                : Unavailable();
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
+            logger.LogWarning("Protected ticket readiness failed.");
             return Unavailable();
-        }
-        finally
-        {
-            if (key is not null)
-            {
-                try
-                {
-                    using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-                    await store.RemoveAsync(key, cleanup.Token);
-                }
-                catch (Exception)
-                {
-                    logger.LogWarning("Protected ticket readiness cleanup failed.");
-                }
-            }
         }
     }
 

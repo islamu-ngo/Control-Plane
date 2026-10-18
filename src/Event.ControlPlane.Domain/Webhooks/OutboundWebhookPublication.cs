@@ -1,6 +1,7 @@
 // ABOUTME: Models durable outbound webhook publication identity, claims, ambiguity, and terminal evidence.
 // ABOUTME: Stores only bounded business fingerprints and opaque provider references without transport secrets.
 
+using System.Diagnostics;
 using Event.ControlPlane.Domain.Common;
 
 namespace Event.ControlPlane.Domain.Webhooks;
@@ -21,6 +22,9 @@ public sealed class OutboundWebhookPublication
     public const int MaximumClaimOwnerLength = 200;
     public const int MaximumFailureCodeLength = 100;
     public const int MaximumProviderReferenceLength = 200;
+    public const int MaximumResolutionReasonLength = 500;
+    public const int MaximumCorrelationIdLength = 200;
+    public const int MaximumTraceParentLength = 55;
 
     private OutboundWebhookPublication()
     {
@@ -28,6 +32,7 @@ public sealed class OutboundWebhookPublication
         IdempotencyKey = null!;
         EventType = null!;
         PayloadHash = null!;
+        CorrelationId = null!;
     }
 
     private OutboundWebhookPublication(
@@ -41,6 +46,8 @@ public sealed class OutboundWebhookPublication
         int schemaVersion,
         string payloadHash,
         int payloadLength,
+        string correlationId,
+        string? traceParent,
         DateTimeOffset occurredAt)
     {
         Id = DomainIdentity.RequireVersion7(eventId, nameof(eventId));
@@ -67,6 +74,11 @@ public sealed class OutboundWebhookPublication
         }
 
         PayloadLength = payloadLength;
+        CorrelationId = DomainGuard.Required(
+            correlationId,
+            MaximumCorrelationIdLength,
+            nameof(correlationId));
+        TraceParent = NormalizeTraceParent(traceParent);
         OccurredAt = UtcTime.Require(occurredAt, nameof(occurredAt));
         CreatedAt = OccurredAt;
         Status = OutboundWebhookPublicationStatus.Pending;
@@ -83,6 +95,8 @@ public sealed class OutboundWebhookPublication
     public int SchemaVersion { get; }
     public string PayloadHash { get; }
     public int PayloadLength { get; }
+    public string CorrelationId { get; }
+    public string? TraceParent { get; }
     public OutboundWebhookPublicationStatus Status { get; private set; }
     public int AttemptCount { get; private set; }
     public string? ClaimOwner { get; private set; }
@@ -99,6 +113,10 @@ public sealed class OutboundWebhookPublication
     public string? FailureCode { get; private set; }
     public DateTimeOffset? PublishedAt { get; private set; }
     public DateTimeOffset? DeadLetteredAt { get; private set; }
+    public Guid? ResolvedByOperatorAccountId { get; private set; }
+    public string? ResolutionReason { get; private set; }
+    public DateTimeOffset? ResolvedAt { get; private set; }
+    public DateTimeOffset? PayloadPurgedAt { get; private set; }
 
     public static OutboundWebhookPublication Create(
         Guid eventId,
@@ -111,6 +129,8 @@ public sealed class OutboundWebhookPublication
         int schemaVersion,
         string payloadHash,
         int payloadLength,
+        string correlationId,
+        string? traceParent,
         DateTimeOffset occurredAt) =>
         new(
             eventId,
@@ -123,6 +143,8 @@ public sealed class OutboundWebhookPublication
             schemaVersion,
             payloadHash,
             payloadLength,
+            correlationId,
+            traceParent,
             occurredAt);
 
     public bool TryClaim(
@@ -212,6 +234,8 @@ public sealed class OutboundWebhookPublication
             nameof(failureCode));
         Status = OutboundWebhookPublicationStatus.RetryScheduled;
         NextAttemptAt = retryAt;
+        AmbiguousSinceAt = null;
+        ReconcileUntil = null;
         ClearClaim();
     }
 
@@ -226,7 +250,7 @@ public sealed class OutboundWebhookPublication
         EnsureAttemptOwner(claimOwner, ambiguousAt);
         UtcTime.RequireNotBefore(nextReconcileAt, ambiguousAt, nameof(nextReconcileAt));
         UtcTime.RequireNotBefore(reconcileUntil, nextReconcileAt, nameof(reconcileUntil));
-        if (nextReconcileAt == ambiguousAt || reconcileUntil == nextReconcileAt)
+        if (nextReconcileAt == ambiguousAt)
         {
             throw new ArgumentOutOfRangeException(nameof(nextReconcileAt));
         }
@@ -314,6 +338,82 @@ public sealed class OutboundWebhookPublication
         ClearClaim();
     }
 
+    public void RequestOperatorRetry(
+        DateTimeOffset requestedAt,
+        DateTimeOffset reconcileUntil)
+    {
+        UtcTime.RequireNotBefore(requestedAt, DeadLetteredAt ?? CreatedAt, nameof(requestedAt));
+        UtcTime.RequireNotBefore(reconcileUntil, requestedAt, nameof(reconcileUntil));
+        if (reconcileUntil == requestedAt)
+        {
+            throw new ArgumentOutOfRangeException(nameof(reconcileUntil));
+        }
+
+        if (Status != OutboundWebhookPublicationStatus.DeadLettered
+            || ResolvedAt is not null
+            || PayloadPurgedAt is not null
+            || ProviderApplicationReference is null)
+        {
+            throw new InvalidOperationException(
+                "Only an unresolved dead-letter publication with retained payload identity can be retried.");
+        }
+
+        Status = OutboundWebhookPublicationStatus.Ambiguous;
+        AmbiguousSinceAt = requestedAt;
+        ReconcileUntil = reconcileUntil;
+        NextAttemptAt = requestedAt;
+        ClearClaim();
+    }
+
+    public void Resolve(
+        Guid operatorAccountId,
+        string reason,
+        DateTimeOffset resolvedAt)
+    {
+        var actorId = DomainIdentity.RequireVersion7(operatorAccountId, nameof(operatorAccountId));
+        var boundedReason = DomainGuard.Required(
+            reason,
+            MaximumResolutionReasonLength,
+            nameof(reason));
+        UtcTime.RequireNotBefore(resolvedAt, DeadLetteredAt ?? CreatedAt, nameof(resolvedAt));
+        if (Status != OutboundWebhookPublicationStatus.DeadLettered || ResolvedAt is not null)
+        {
+            throw new InvalidOperationException("Only an unresolved dead-letter publication can be resolved.");
+        }
+
+        ResolvedByOperatorAccountId = actorId;
+        ResolutionReason = boundedReason;
+        ResolvedAt = resolvedAt;
+    }
+
+    public bool TryMarkPayloadPurged(DateTimeOffset purgedAt, TimeSpan retention)
+    {
+        UtcTime.Require(purgedAt, nameof(purgedAt));
+        if (retention <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(retention));
+        }
+
+        if (PayloadPurgedAt is not null)
+        {
+            return false;
+        }
+
+        DateTimeOffset? terminalAt = Status switch
+        {
+            OutboundWebhookPublicationStatus.Published => PublishedAt,
+            OutboundWebhookPublicationStatus.DeadLettered when ResolvedAt is not null => ResolvedAt,
+            _ => null
+        };
+        if (terminalAt is null || terminalAt.Value.Add(retention) > purgedAt)
+        {
+            return false;
+        }
+
+        PayloadPurgedAt = purgedAt;
+        return true;
+    }
+
     private void EnsureClaimOwner(string claimOwner, DateTimeOffset changedAt)
     {
         UtcTime.RequireNotBefore(changedAt, ClaimedAt ?? CreatedAt, nameof(changedAt));
@@ -350,6 +450,23 @@ public sealed class OutboundWebhookPublication
 
     private static string ProviderReference(string value, string parameterName) =>
         DomainGuard.Required(value, MaximumProviderReferenceLength, parameterName);
+
+    private static string? NormalizeTraceParent(string? traceParent)
+    {
+        if (traceParent is null)
+        {
+            return null;
+        }
+
+        if (traceParent.Length > MaximumTraceParentLength
+            || !traceParent.StartsWith("00-", StringComparison.Ordinal)
+            || !ActivityContext.TryParse(traceParent, null, true, out _))
+        {
+            throw new ArgumentException("A valid W3C trace parent is required.", nameof(traceParent));
+        }
+
+        return traceParent;
+    }
 
     private void ClearClaim()
     {
