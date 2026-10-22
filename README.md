@@ -5,7 +5,7 @@
 
 Last Updated: 2026-07-10 Europe/Brussels
 
-Event Control Plane is the private operator platform for ISLAMU Event. It provides a confidential Keycloak BFF, private operator authority, partner automation, managed deployment workflows, and durable operational evidence while keeping the public Event repository independently self-hostable.
+Event Control Plane is the private operator platform and fleet intelligence console for ISLAMU Event. It transcends basic infrastructure orchestration (Coolify, Dokploy, etc.) by providing multi-instance fleet governance, service plan and storage quota management (e.g., 5GB vs 500GB vs 5TB), a subsidized tenancy program for verified non-profit organizations, consolidated cross-instance analytics, centralized community moderation, and a Bring-Your-Own-Cloud (BYOC) offering — all while maintaining confidential Keycloak BFF security, fail-closed Cerbos authorization, durable operational evidence, and preserving the public Event repository as an independently self-hostable product.
 
 ## Current state
 
@@ -29,6 +29,12 @@ The public ISLAMU Event repository remains independently self-hostable and may n
 |---|---|
 | `AGENTS.md` | Agent and maintainer rules for this private repository. |
 | `NOTICE.md` | Factual license/provenance notice for the planned import. |
+| `docs/PRODUCT_VISION.md` | Authoritative product vision, 6-layer architecture, and fleet operating profiles. |
+| `docs/FLEET_MANAGEMENT.md` | Multi-instance fleet topologies, registration trust, provider abstraction, and reconciliation. |
+| `docs/PLANS_AND_QUOTAS.md` | Service plan catalog, quota dimensions (5GB vs 5TB), and non-profit eligibility governance. |
+| `docs/FLEET_ANALYTICS.md` | Consolidated cross-instance analytics, ethical zero-spyware telemetry, and dashboards. |
+| `docs/BYOC_ARCHITECTURE.md` | Bring Your Own Cloud (BYOC) managed architecture, connection models, and shared responsibility. |
+| `docs/CROSS_INSTANCE_MODERATION.md` | Cross-instance community moderation, abuse reporting, action dispatch, and Islamic due process. |
 | `docs/ARCHITECTURE.md` | Product boundary and target architecture guardrails. |
 | `docs/SECURITY.md` | Security and provenance controls for the private Control Plane. |
 | `docs/API.md` | Inbound authentication, operator/bootstrap HTTP contracts, HAL, and stable errors. |

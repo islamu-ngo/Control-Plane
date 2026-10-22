@@ -23,6 +23,14 @@ Code proposed for the public Event repository is an external public contribution
 
 Private implementation work does not authorize relicensing, public source mutation, or bypass of the public contribution workflow. If a reusable change is proposed publicly, submit the smallest independently reviewed public implementation after the separate extraction/contribution decision.
 
+## Fleet governance and product separation
+
+The product boundary maintains strict functional separation between the open-source application and the private fleet control plane:
+
+- **Public Event (AGPL-3.0-or-later):** The independent, self-hostable event discovery, registration, and management application. It owns single-instance operations, local tenant settings, local branding, and event-day execution. It never requires the Control Plane to build, deploy, or run.
+- **Event Control Plane (Private):** The operator platform governing multi-instance fleets, infrastructure provider automation (Coolify/Dokploy), consolidated analytics, service plans (e.g., 5GB vs 500GB vs 5TB quotas), subsidized non-profit tenancy programs, centralized community moderation, and BYOC enterprise connectivity.
+- **Integration Boundary:** All communication between the Control Plane and Event instances occurs exclusively over authenticated HTTP management contracts (`/api/management/*`). The Control Plane never accesses instance databases directly or introduces private code into public repositories.
+
 ## Verification
 
 Run from the private repository:

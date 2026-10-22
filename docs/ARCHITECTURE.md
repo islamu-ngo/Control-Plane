@@ -141,3 +141,50 @@ Until a later plan changes it explicitly:
 1. Public Event remains buildable and self-hostable without this repository.
 2. Private Control Plane may consume public Event APIs/contracts through explicit references.
 3. Public Event must not reference private Control Plane projects, packages, or paths.
+
+## Multi-instance fleet topology & operating profiles
+
+The Control Plane manages a distributed fleet of ISLAMU Event instances rather than a single deployment. The fleet topology spans four distinct operating profiles:
+
+1. **Main Production (Islamic Events):** Dedicated single-tenant instance on dedicated servers, multi-terabyte storage allocation, and retained erasure authority.
+2. **Non-Profit Community Fleet:** High-density multi-tenant instance hosting verified mosques, charities, and Islamic centers with individual storage quotas (5GB to 50GB) and subsidized tenancy.
+3. **Demo Sandboxes:** Ephemeral instances with 500MB caps, nightly resets, and disabled backups for risk-free evaluation.
+4. **BYOC (Bring Your Own Cloud) Nodes:** Customer-operated servers in external clouds (Hetzner, AWS, GCP, on-premise) connected to the Control Plane for managed updates, security patching, and observability.
+
+See [`docs/FLEET_MANAGEMENT.md`](FLEET_MANAGEMENT.md) and [`docs/PRODUCT_VISION.md`](PRODUCT_VISION.md) for detailed fleet lifecycle and operational models.
+
+## Provider abstraction architecture
+
+Infrastructure orchestration is decoupled from Coolify through the `IInfrastructureProvider` Application port. The Control Plane acts as the policy, governance, and decision engine ("the brain"), while infrastructure providers (Coolify, Dokploy, Kamal, or bare Docker engines) act as execution drivers ("the hands"):
+
+- Every infrastructure operation (deploy, restart, stop, observe, backup) is dispatched through provider-neutral abstractions.
+- Provider state changes are claimed via distributed leases and executed at-most-once.
+- Health completion requires subsequent authenticated readback from the target instance's Event Management API; provider container status alone never asserts application health.
+
+## Fleet plan, quota & non-profit governance
+
+While public Event owns tenant settings within an instance, the Control Plane owns fleet-wide resource governance:
+
+- **Service Plans:** Defines storage caps (5GB vs 500GB vs 5TB), monthly event velocity limits, tenant density ceilings, and allowed feature modules.
+- **Quota Enforcement:** Monitors usage via periodic management reads, supporting advisory (80%), soft grace-period (100-110%), and hard write-lock (>110%) enforcement.
+- **Non-Profit Tenancy Program:** Provides verified Islamic charities and community organizations with 100% subsidized tenancy on the multi-tenant fleet, backed by annual cryptographic re-verification.
+
+See [`docs/PLANS_AND_QUOTAS.md`](PLANS_AND_QUOTAS.md) for the complete plan catalog and governance lifecycle.
+
+## Consolidated fleet analytics
+
+The Control Plane provides fleet-wide observability without invasive attendee tracking or database access:
+
+- Metric reads query authenticated instance `/api/management/telemetry/summary` endpoints for coarse integer counters (events, attendees, tenants, storage bytes).
+- Zero direct database access, zero IP scraping, and zero attendee PII ingestion.
+- Delivers an executive fleet dashboard, storage capacity forecasting, version matrix vulnerability tracking, and a fleet backup freshness matrix.
+
+See [`docs/FLEET_ANALYTICS.md`](FLEET_ANALYTICS.md) for telemetry schemas and capacity projection models.
+
+## Bring Your Own Cloud (BYOC) & community safety
+
+The platform supports sovereign community deployments and fleet-wide content safety:
+
+- **BYOC Architecture:** Allows external organizations to retain complete data sovereignty on their own cloud infrastructure while delegating lifecycle management, automated updates, and backup monitoring to ECP. See [`docs/BYOC_ARCHITECTURE.md`](BYOC_ARCHITECTURE.md).
+- **Cross-Instance Moderation:** Provides a centralized queue for abuse reports flagged across instances, enabling human operators to dispatch signed moderation actions (quarantine, suspension, blocklists) while upholding Islamic procedural due process (**Adl**). See [`docs/CROSS_INSTANCE_MODERATION.md`](CROSS_INSTANCE_MODERATION.md).
+
