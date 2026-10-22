@@ -14,6 +14,7 @@ using Event.ControlPlane.Domain.Operations;
 
 namespace Event.ControlPlane.Application.UnitTests;
 
+[Category("EventCompatibilityRefusal")]
 public sealed class LatestDeploymentProvisioningOperationTests
 {
     private static readonly DateTimeOffset Now =

@@ -66,14 +66,6 @@ public sealed class ProvisionApprovedRevisionCommandHandler(
                 "An archived customer cannot schedule deployment operations."));
         }
 
-        var capabilityError = ActivePartnerDeploymentAccess.EnsureProvisionable(
-            context.Value.Connection,
-            context.Value.Deployment.DesiredState);
-        if (capabilityError is not null)
-        {
-            return Failed(capabilityError);
-        }
-
         var revision = await revisions.GetAsync(request.DeploymentId, request.Revision, cancellationToken);
         var latest = await revisions.GetLatestAsync(request.DeploymentId, cancellationToken);
         if (revision is null || latest?.Id != revision.Id)
@@ -148,9 +140,6 @@ public sealed class ProvisionApprovedRevisionCommandHandler(
                     || deployment.CustomerAccountId != customer.Id
                     || deployment.Status == EventDeploymentStatus.Archived
                     || connection is null
-                    || ActivePartnerDeploymentAccess.EnsureProvisionable(
-                        connection,
-                        deployment.DesiredState) is not null
                     || revision is null
                     || latest?.Id != revision.Id
                     || revision.Status != EventDeploymentRevisionStatus.Approved
@@ -178,6 +167,15 @@ public sealed class ProvisionApprovedRevisionCommandHandler(
                         stateError.Code,
                         transactionCancellationToken);
                     return Failed(stateError);
+                }
+
+                var capabilityError = ActivePartnerDeploymentAccess.EnsureProvisionable(
+                    connection!, deployment!.DesiredState);
+                if (capabilityError is not null)
+                {
+                    await FailIdempotencyAsync(decision.RecordId, capabilityError.Code,
+                        transactionCancellationToken);
+                    return Failed(capabilityError);
                 }
 
                 var capacityError = await capacity.CheckOperationCapacityAsync(

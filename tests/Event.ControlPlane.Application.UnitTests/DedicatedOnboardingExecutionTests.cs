@@ -31,6 +31,127 @@ public sealed class DedicatedOnboardingExecutionTests
     private static readonly DateTimeOffset Now = new(2026, 7, 12, 20, 0, 0, TimeSpan.Zero);
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Category("EventCompatibilityRefusal")]
+    public async Task DedicatedAdmission_RefusesNewPreviewAndPreviouslyApprovedPreview(bool create)
+    {
+        var fixture = CreateFixture();
+        if (create)
+        {
+            var result = await fixture.OnboardingHandler.Handle(
+                new CreateClientOnboardingCommand(fixture.Request, "dedicated-create"), CancellationToken.None);
+            await Assert.That(result.IsSuccess).IsFalse();
+            await Assert.That(result.Error!.Code).IsEqualTo("dedicated_onboarding_execution_binding_stale");
+        }
+        else
+        {
+            var result = await fixture.OnboardingHandler.Handle(
+                new PreviewClientOnboardingCommand(
+                    fixture.Request with { PreviewId = null, ExpectedPreviewHash = null },
+                    "dedicated-preview"), CancellationToken.None);
+            await Assert.That(result.IsSuccess).IsFalse();
+            await Assert.That(result.Error!.Code).IsEqualTo("event_compatibility_unproven");
+        }
+
+        await Assert.That(fixture.Operations.Values).IsEmpty();
+        await Assert.That(fixture.SecretStore.CreateCount).IsEqualTo(0);
+        await Assert.That(fixture.Revision.Status).IsEqualTo(EventDeploymentRevisionStatus.Approved);
+    }
+
+    [Test]
+    [Category("EventCompatibilityRefusal")]
+    public async Task QueuedApprovedDedicatedOnboarding_RefusesBeforePreparingSecretsOrInstances()
+    {
+        var fixture = CreateFixture();
+        var desiredState = fixture.Deployment.DesiredState;
+
+        await fixture.ProcessAsync();
+
+        await Assert.That(fixture.Operation.Status).IsEqualTo(ProvisioningOperationStatus.Failed);
+        await Assert.That(fixture.Order.State).IsEqualTo(ClientOnboardingOrderState.Failed);
+        await Assert.That(fixture.Instances.Value).IsNull();
+        await Assert.That(fixture.SecretStore.CreateCount).IsEqualTo(0);
+        await Assert.That(fixture.Operations.Values).IsEmpty();
+        await Assert.That(fixture.Bindings.Values).IsEmpty();
+        await Assert.That(fixture.Deployment.DesiredState).IsEqualTo(desiredState);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Category("EventCompatibilityRefusal")]
+    public async Task ApprovedQueuedProvision_RefusesDirectAndInternalChildBeforeAnyProviderCall(bool internalProvision)
+    {
+        var fixture = CreateFixture(internalProvision: internalProvision);
+        fixture.Resources.Seed(fixture.Deployment, fixture.Connection, fixture.Operation);
+        var retained = await fixture.Resources.ListByDeploymentAsync(fixture.Deployment.Id, CancellationToken.None);
+
+        await fixture.ProcessAsync();
+
+        await Assert.That(fixture.Operation.Status).IsEqualTo(ProvisioningOperationStatus.Failed);
+        await Assert.That(fixture.Operation.TerminalErrorCode).IsEqualTo("event_compatibility_unproven");
+        await Assert.That(fixture.Operation.Attempts).IsEmpty();
+        await Assert.That(fixture.Revision.Status).IsEqualTo(EventDeploymentRevisionStatus.Approved);
+        await Assert.That(await fixture.Resources.ListByDeploymentAsync(fixture.Deployment.Id, CancellationToken.None))
+            .IsEquivalentTo(retained);
+        await Assert.That(fixture.SecretStore.CreateCount).IsEqualTo(0);
+        await Assert.That(fixture.Operations.Values).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Category("EventCompatibilityRefusal")]
+    public async Task ProvisionAdmission_RefusesUnprovenReleaseAfterNonDisclosingOwnerCheck(bool wrongOwner)
+    {
+        var fixture = CreateFixture(wrongOwner: wrongOwner);
+        var result = await fixture.ProvisionHandler.Handle(new ProvisionApprovedRevisionCommand(
+            fixture.Deployment.Id, fixture.Revision.Revision, fixture.Revision.SpecificationHash,
+            fixture.Revision.PreviewHash, "compatibility-refusal"), CancellationToken.None);
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Error!.Code)
+            .IsEqualTo(wrongOwner ? "deployment_not_found" : "event_compatibility_unproven");
+        await Assert.That(fixture.Operations.Values).IsEmpty();
+        await Assert.That(fixture.Revision.Status).IsEqualTo(EventDeploymentRevisionStatus.Approved);
+    }
+
+    [Test]
+    [Category("EventCompatibilityRefusal")]
+    public async Task ProvisionAdmission_ReplaysPreviouslyAcceptedReceiptWithoutAuthorizingNewEffect()
+    {
+        var fixture = CreateFixture(internalProvision: false);
+        var request = new ProvisionApprovedRevisionCommand(fixture.Deployment.Id, fixture.Revision.Revision,
+            fixture.Revision.SpecificationHash, fixture.Revision.PreviewHash, "previously-accepted");
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n',
+            fixture.Deployment.Id.ToString("D"),
+            fixture.Revision.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            fixture.Revision.SpecificationHash, fixture.Revision.PreviewHash)));
+        var receipt = IdempotencyRecord.CreateSha256(fixture.Operation.IdempotencyRecordId!.Value,
+            "event-deployment.provision", "partner-machine", request.IdempotencyKey, hash, Now,
+            Now.AddHours(24));
+        receipt.Complete(202, System.Text.Json.JsonSerializer.Serialize(new
+        {
+            OperationId = fixture.Operation.Id,
+            ErrorCode = (string?)null
+        }), Now);
+        await fixture.Receipts.TryAddAsync(receipt, CancellationToken.None);
+
+        var first = await fixture.ProvisionHandler.Handle(request, CancellationToken.None);
+        var replay = await fixture.ProvisionHandler.Handle(request, CancellationToken.None);
+
+        await Assert.That(first.IsSuccess).IsTrue();
+        await Assert.That(replay.IsSuccess).IsTrue();
+        await Assert.That(first.Value!.Id).IsEqualTo(fixture.Operation.Id);
+        await Assert.That(replay.Value!.Id).IsEqualTo(fixture.Operation.Id);
+        await Assert.That(fixture.Operations.Values).IsEmpty();
+        await Assert.That(fixture.SecretStore.CreateCount).IsEqualTo(0);
+        await Assert.That(fixture.Operation.Attempts).IsEmpty();
+        await Assert.That(fixture.Operation.Status).IsEqualTo(ProvisioningOperationStatus.Pending);
+    }
+
+    [Test]
     public async Task CleanupCompletion_PreservesReasonChangedWhileTheFileWasBeingDeleted()
     {
         var challenge = RegistrationChallenge.CreateSha256(
@@ -70,20 +191,30 @@ public sealed class DedicatedOnboardingExecutionTests
     }
 
     [Test]
-    public async Task Coordinator_ReusesOneSecretAndCompletesExactSingleTenantInstance()
+    [Category("EventCompatibilityRefusal")]
+    public async Task Coordinator_ReconcilesPreviouslyAcceptedChildWithoutRedispatchOrSecretReplacement()
     {
         var fixture = CreateFixture();
 
-        await fixture.ProcessAsync();
-        await Assert.That(fixture.Operation.CurrentStep)
-            .IsEqualTo(ProvisioningOperationSteps.PrepareDedicatedRegistration);
-
-        await fixture.ProcessAsync();
+        await fixture.SeedPreparedRegistrationAsync();
+        var child = ProvisioningOperation.CreateInternalProvision(
+            Guid.CreateVersion7(), fixture.Deployment.Id, fixture.Deployment.DesiredStateVersion,
+            fixture.Revision.Revision, fixture.Revision.SpecificationHash, fixture.Revision.PreviewHash,
+            "accepted-child", Now);
+        await fixture.Operations.AddAsync(child, CancellationToken.None);
+        fixture.Order.RecordEventDeploymentProvisioningOperation(child.Id, Now);
+        fixture.Order.WaitForProvider(Now);
+        fixture.Operation.AcquireLease("historical-worker", Now, TimeSpan.FromMinutes(1));
+        var preparationAttempt = Guid.CreateVersion7();
+        fixture.Operation.StartAttempt(preparationAttempt, fixture.Operation.CurrentStep, "historical-worker", Now);
+        fixture.Operation.CompleteAttempt(preparationAttempt, "historical-worker", true, null, null, null, Now);
+        fixture.Operation.AdvanceStep("historical-worker", fixture.Operation.CurrentStep,
+            ProvisioningOperationSteps.WaitForDedicatedProvisioning, Now);
+        fixture.Operation.ReleaseLease("historical-worker", Now);
         await Assert.That(fixture.SecretStore.CreateCount).IsEqualTo(1);
         await Assert.That(fixture.Operations.Values.Count).IsEqualTo(1);
         await Assert.That(fixture.Order.State).IsEqualTo(ClientOnboardingOrderState.WaitingForProvider);
 
-        var child = fixture.Operations.Values.Single();
         child.AcquireLease("child", fixture.Clock.UtcNow, TimeSpan.FromMinutes(1));
         var childAttempt = Guid.CreateVersion7();
         child.StartAttempt(childAttempt, child.CurrentStep, "child", fixture.Clock.UtcNow);
@@ -131,32 +262,29 @@ public sealed class DedicatedOnboardingExecutionTests
     }
 
     [Test]
-    public async Task Coordinator_RetryAfterSecretCreationReusesChallengeAndSchedulesOneChild()
+    [Category("EventCompatibilityRefusal")]
+    public async Task Coordinator_PreparedSecretCannotBypassRefusalAndIsCleanedWithoutSchedulingChild()
     {
-        var fixture = CreateFixture(failFirstSecretUse: true);
-
-        await fixture.ProcessAsync();
-        await fixture.ProcessAsync();
-        await Assert.That(fixture.Operation.Status).IsEqualTo(ProvisioningOperationStatus.Pending);
-        await Assert.That(fixture.Operations.Values).IsEmpty();
-
+        var fixture = CreateFixture();
+        await fixture.SeedPreparedRegistrationAsync();
         await fixture.ProcessAsync();
 
+        await Assert.That(fixture.Operation.Status).IsEqualTo(ProvisioningOperationStatus.Failed);
         await Assert.That(fixture.SecretStore.CreateCount).IsEqualTo(1);
+        await Assert.That(fixture.SecretStore.Revoked).IsTrue();
         await Assert.That(fixture.Challenges.Value).IsNotNull();
-        await Assert.That(fixture.Operations.Values).HasSingleItem();
-        await Assert.That(fixture.Operation.CurrentStep)
-            .IsEqualTo(ProvisioningOperationSteps.WaitForDedicatedProvisioning);
+        await Assert.That(fixture.Operations.Values).IsEmpty();
     }
 
-    private static Fixture CreateFixture(bool failFirstSecretUse = false)
+    private static Fixture CreateFixture(bool failFirstSecretUse = false, bool? internalProvision = null,
+        bool wrongOwner = false)
     {
         var partnerId = Guid.CreateVersion7();
         var customerId = Guid.CreateVersion7();
         var partner = PartnerAccount.Create(partnerId, "Partner", Now);
         var customer = CustomerAccount.Create(
             customerId,
-            partnerId,
+            wrongOwner ? Guid.CreateVersion7() : partnerId,
             "Customer",
             "customer-1",
             "partner-reference",
@@ -270,7 +398,24 @@ public sealed class DedicatedOnboardingExecutionTests
             false,
             Now);
         revision.Approve(revision.SpecificationHash, revision.PreviewHash, Now);
-        var requestHash = new string('3', 64);
+        var request = new ClientOnboardingRequestInput(customerId, "erp", "customer-1",
+            profileRevision.Revision, profileRevision.ProfileHash, ClientFulfillmentMode.DedicatedInstance,
+            EventDeploymentMode.SingleTenant, InfrastructurePlacement.DedicatedServer, null,
+            DedicatedDeploymentId: deployment.Id);
+        var requestHash = Convert.ToHexStringLower(SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            customerAccountId = customerId,
+            externalSource = "erp",
+            externalReference = "customer-1",
+            profileRevision = profileRevision.Revision,
+            expectedProfileHash = profileRevision.ProfileHash,
+            fulfillmentMode = "DedicatedInstance",
+            eventDeploymentMode = "SingleTenant",
+            infrastructurePlacement = "DedicatedServer",
+            targetManagedInstanceId = (Guid?)null,
+            dedicatedDeploymentId = deployment.Id,
+            tenant = (object?)null
+        })));
         var previewHash = new string('4', 64);
         var preview = ClientOnboardingDedicatedPreview.Create(
             Guid.CreateVersion7(),
@@ -325,6 +470,16 @@ public sealed class DedicatedOnboardingExecutionTests
             "correlation",
             Now);
         order.StartExecution(operation.Id, Now);
+        if (internalProvision is { } child)
+        {
+            operation = child
+                ? ProvisioningOperation.CreateInternalProvision(Guid.CreateVersion7(), deployment.Id,
+                    deployment.DesiredStateVersion, revision.Revision, revision.SpecificationHash,
+                    revision.PreviewHash, "queued-child", Now)
+                : ProvisioningOperation.CreateProvision(Guid.CreateVersion7(), deployment.Id,
+                    deployment.DesiredStateVersion, revision.Revision, revision.SpecificationHash,
+                    revision.PreviewHash, Guid.CreateVersion7(), "queued-direct", Now);
+        }
 
         var clock = new MutableClock(Now);
         var instances = new InstanceRepository();
@@ -393,8 +548,30 @@ public sealed class DedicatedOnboardingExecutionTests
             commercialAttributions: new InMemoryCommercialAttributionRepository(),
             partnerAccounts: partnerRepository,
             capacity: capacity);
+        var receipts = new IdempotencyRepository();
+        var handler = new ProvisionApprovedRevisionCommandHandler(
+            new ActivePartnerDeploymentAccess(partnerRepository, customerRepository,
+                new ConnectionRepository(connection), deploymentRepository),
+            partnerRepository, customerRepository, deploymentRepository, new ConnectionRepository(connection),
+            new RevisionRepository(revision), operations, capacity, canonicalizer,
+            new IdempotencyService(receipts, clock, uuidGenerator),
+            unitOfWork, auditWriter, new PartnerActor(partnerId), Throwing<IRequestContext>(), uuidGenerator, clock);
+        var onboardingHandler = new ClientOnboardingHandler(partnerRepository, customerRepository,
+            profileRepository, instances, orderRepository, operations, capacity,
+            new IdempotencyService(Throwing<IIdempotencyRepository>(), clock, uuidGenerator),
+            unitOfWork, auditWriter, new PartnerActor(partnerId), Throwing<IRequestContext>(),
+            uuidGenerator, clock, new ClientOnboardingRequestCanonicalizer(),
+            WebhookPublicationTestFactory.CreateEnqueuer(),
+            dedicatedPreviews: new DedicatedPreviewRepository(preview), eventDeployments: deploymentRepository,
+            deploymentRevisions: new RevisionRepository(revision),
+            infrastructureConnections: new ConnectionRepository(connection), deploymentCanonicalizer: canonicalizer);
         return new(
             processor,
+            handler,
+            receipts,
+            onboardingHandler,
+            request with { PreviewId = preview.Id, ExpectedPreviewHash = preview.PreviewHash },
+            revision,
             operation,
             order,
             deployment,
@@ -413,6 +590,11 @@ public sealed class DedicatedOnboardingExecutionTests
 
     private sealed record Fixture(
         ProvisioningOperationProcessor Processor,
+        ProvisionApprovedRevisionCommandHandler ProvisionHandler,
+        IdempotencyRepository Receipts,
+        ClientOnboardingHandler OnboardingHandler,
+        ClientOnboardingRequestInput Request,
+        EventDeploymentRevision Revision,
         ProvisioningOperation Operation,
         ClientOnboardingOrder Order,
         EventDeployment Deployment,
@@ -428,6 +610,29 @@ public sealed class DedicatedOnboardingExecutionTests
         RegistrationSecretStore SecretStore,
         EventManagementProxy EventClient)
     {
+        public async Task SeedPreparedRegistrationAsync()
+        {
+            var instance = ManagedEventInstance.CreatePendingProvisioned(Guid.CreateVersion7(),
+                Deployment.CustomerAccountId, Deployment.Id, Deployment.DisplayName,
+                EventDeploymentMode.SingleTenant, ManagedEventEnvironment.Production,
+                Deployment.DesiredState.Domains.PublicBaseUri, Now);
+            await Instances.AddAsync(instance, CancellationToken.None);
+            var challengeId = Guid.CreateVersion7();
+            Order.PrepareDedicatedExecution(instance.Id, challengeId, Now);
+            await Challenges.AddAsync(RegistrationChallenge.CreateSha256(challengeId, null, instance.Id,
+                SHA256.HashData(Encoding.UTF8.GetBytes(SecretStore.Token)),
+                RegistrationChallenge.MaximumAttempts, Now, Now.Add(RegistrationChallenge.MaximumLifetime)),
+                CancellationToken.None);
+            await SecretStore.UseOrCreateAsync(challengeId, (_, _) => Task.FromResult(true), CancellationToken.None);
+            Operation.AcquireLease("historical-worker", Now, TimeSpan.FromMinutes(1));
+            var attemptId = Guid.CreateVersion7();
+            Operation.StartAttempt(attemptId, Operation.CurrentStep, "historical-worker", Now);
+            Operation.CompleteAttempt(attemptId, "historical-worker", true, null, null, null, Now);
+            Operation.AdvanceStep("historical-worker", Operation.CurrentStep,
+                ProvisioningOperationSteps.PrepareDedicatedRegistration, Now);
+            Operation.ReleaseLease("historical-worker", Now);
+        }
+
         public async Task ProcessAsync()
         {
             if (Operation.NextAttemptAt is { } next && next > Clock.UtcNow)
@@ -907,6 +1112,45 @@ public sealed class DedicatedOnboardingExecutionTests
     {
         public DateTimeOffset Value { get; set; } = value;
         public DateTimeOffset UtcNow => Value;
+    }
+
+    private sealed class IdempotencyRepository : IIdempotencyRepository
+    {
+        private readonly List<IdempotencyRecord> records = [];
+        public Task<IdempotencyRecord?> GetAsync(string route, string actorId, string key,
+            CancellationToken cancellationToken) => Task.FromResult(records.SingleOrDefault(record =>
+                record.Route == route && record.ActorId == actorId && record.Key == key));
+
+        public Task<bool> TryAddAsync(IdempotencyRecord record, CancellationToken cancellationToken)
+        {
+            records.Add(record);
+            return Task.FromResult(true);
+        }
+
+        public Task<bool> CompleteAsync(Guid id, int statusCode, string? result,
+            DateTimeOffset completedAt, CancellationToken cancellationToken)
+        {
+            records.Single(record => record.Id == id).Complete(statusCode, result, completedAt);
+            return Task.FromResult(true);
+        }
+
+        public Task<bool> FailAsync(Guid id, int statusCode, string? result,
+            DateTimeOffset completedAt, CancellationToken cancellationToken)
+        {
+            records.Single(record => record.Id == id).Fail(statusCode, result, completedAt);
+            return Task.FromResult(true);
+        }
+    }
+
+    private sealed class PartnerActor(Guid partnerId) : ICurrentActor
+    {
+        public bool IsAuthenticated => true;
+        public CurrentActorKind Kind => CurrentActorKind.PartnerMachine;
+        public string Subject => "partner-machine";
+        public Guid? PartnerAccountId => partnerId;
+        public IReadOnlySet<string> Roles { get; } = new HashSet<string>();
+        public IReadOnlySet<string> Scopes { get; } = new HashSet<string>();
+        public Guid? SupportGrantId => null;
     }
 
     private sealed class UuidGenerator : IUuidGenerator

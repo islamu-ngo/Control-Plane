@@ -7,6 +7,7 @@ using System.Text.Json;
 using Event.ControlPlane.Application.Abstractions;
 using Event.ControlPlane.Application.Authorization;
 using Event.ControlPlane.Application.Common;
+using Event.ControlPlane.Application.Features.Deployments;
 using Event.ControlPlane.Application.Features.ManagedInstances;
 using Event.ControlPlane.Application.Features.Partners;
 using Event.ControlPlane.Application.Infrastructure;
@@ -207,6 +208,18 @@ public sealed class ManagedEventInstanceOperationCommandHandler(
                     return Failed(Conflict(
                         code,
                         "The customer, instance, provider binding, or connection changed; reload before retrying."));
+                }
+
+                var compatibilityError = operationContract.Kind == ProvisioningOperationKind.Redeploy
+                    ? EventCompatibilityPolicy.Evaluate()
+                    : null;
+                if (compatibilityError is not null)
+                {
+                    await FailIdempotencyAsync(
+                        decision.RecordId,
+                        compatibilityError.Code,
+                        transactionCancellationToken);
+                    return Failed(compatibilityError);
                 }
 
                 var capacityError = await capacity.CheckOperationCapacityAsync(

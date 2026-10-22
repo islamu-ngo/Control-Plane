@@ -348,9 +348,9 @@ public sealed partial class ProvisioningOperationProcessor(
                 "The Coolify connection is unavailable.");
         }
 
-        var capabilityError = ActivePartnerDeploymentAccess.EnsureProvisionable(
-            connection,
-            deployment.DesiredState);
+        var capabilityError = operation.CurrentStep == ProvisioningOperationSteps.ReconcileObservedState
+            ? ActivePartnerDeploymentAccess.EnsureReconcilable(connection)
+            : ActivePartnerDeploymentAccess.EnsureProvisionable(connection, deployment.DesiredState);
         if (capabilityError is not null)
         {
             return ContextFailed(

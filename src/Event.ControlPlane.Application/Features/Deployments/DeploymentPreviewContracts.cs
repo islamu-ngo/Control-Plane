@@ -69,7 +69,8 @@ public sealed record DeploymentPreviewDocument(
     IReadOnlyList<DeploymentPreviewStep> Steps,
     IReadOnlyList<string> RollbackNotes)
 {
-    public bool HasBlockedSteps => Steps.Any(step => step.Action == DeploymentPreviewAction.Blocked);
+    public bool HasBlockedSteps => Steps.Any(step => step.Action == DeploymentPreviewAction.Blocked)
+        || Compatibility.Any(item => item.State == DeploymentCompatibilityState.Blocked);
 }
 
 public sealed record EventDeploymentView(

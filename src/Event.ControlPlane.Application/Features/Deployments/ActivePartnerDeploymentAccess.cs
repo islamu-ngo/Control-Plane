@@ -178,7 +178,7 @@ public sealed class ActivePartnerDeploymentAccess(
                 CoolifyCapabilityNames.ResourcesStartStop
             ];
         return CoolifyConnectionCapabilityPolicy.Supports(connection, requiredCapabilities)
-            ? null
+            ? EventCompatibilityPolicy.Evaluate()
             : new ApplicationError(
                 "coolify_provisioning_capability_unavailable",
                 ApplicationErrorCategory.Conflict,

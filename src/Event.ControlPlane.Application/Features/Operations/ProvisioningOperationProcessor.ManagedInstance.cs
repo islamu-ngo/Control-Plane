@@ -2,6 +2,7 @@
 // ABOUTME: Treats abandoned or dependency-ambiguous attempts as terminal instead of repeating provider effects.
 
 using Event.ControlPlane.Application.Common;
+using Event.ControlPlane.Application.Features.Deployments;
 using Event.ControlPlane.Application.Infrastructure;
 using Event.ControlPlane.Application.Observability;
 using Event.ControlPlane.Application.Security;
@@ -80,6 +81,21 @@ public sealed partial class ProvisioningOperationProcessor
                 operation,
                 leaseOwner,
                 context.Error!.Code,
+                operationContract.FailedAction,
+                null,
+                cancellationToken);
+            return;
+        }
+
+        var compatibilityError = operation.Kind == ProvisioningOperationKind.Redeploy
+            ? EventCompatibilityPolicy.Evaluate()
+            : null;
+        if (compatibilityError is not null)
+        {
+            await FailManagedOperationAsync(
+                operation,
+                leaseOwner,
+                compatibilityError.Code,
                 operationContract.FailedAction,
                 null,
                 cancellationToken);

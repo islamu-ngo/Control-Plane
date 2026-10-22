@@ -147,14 +147,14 @@ public sealed class EventDeploymentPreviewBuilder
             SecretPurposes(specification),
             stackExists ? "restore_previous_owned_configuration" : "remove_owned_configuration"));
 
-        compatibility.Add(new(
-            "event-release",
-            DeploymentCompatibilityState.Compatible,
-            $"event_{specification.ReleaseChannel.ToString().ToLowerInvariant()}_release"));
-        compatibility.Add(new(
-            "event-deployment-mode",
-            DeploymentCompatibilityState.Compatible,
-            $"event_{specification.EventDeploymentMode.ToString().ToLowerInvariant()}_mode"));
+        var compatibilityError = EventCompatibilityPolicy.Evaluate();
+        if (compatibilityError is not null)
+        {
+            compatibility.Add(new(
+                "event-release",
+                DeploymentCompatibilityState.Blocked,
+                compatibilityError.Code));
+        }
         compatibility.Add(new(
             "migration-ownership",
             DeploymentCompatibilityState.Warning,

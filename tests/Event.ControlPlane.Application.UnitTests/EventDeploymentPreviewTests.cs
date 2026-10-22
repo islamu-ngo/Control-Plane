@@ -309,7 +309,8 @@ public sealed class EventDeploymentPreviewTests
     }
 
     [Test]
-    public async Task ExistingEnvironmentWithoutOwnedStack_CanCreateService()
+    [Category("EventCompatibilityRefusal")]
+    public async Task ExistingEnvironmentWithoutOwnedStack_PlansServiceButCannotApproveUnprovenRelease()
     {
         var specification = CreateSpecification();
         var canonicalizer = new DeploymentSpecificationCanonicalizer();
@@ -327,7 +328,18 @@ public sealed class EventDeploymentPreviewTests
         await Assert.That(preview.Steps.Any(step =>
             step.ResourceKind == "coolify-service"
             && step.Action == DeploymentPreviewAction.Create)).IsTrue();
-        await Assert.That(preview.HasBlockedSteps).IsFalse();
+        await Assert.That(preview.HasBlockedSteps).IsTrue();
+        await Assert.That(preview.Compatibility.Any(item =>
+            item.Component == "event-release"
+            && item.State == DeploymentCompatibilityState.Blocked
+            && item.Code == "event_compatibility_unproven")).IsTrue();
+        var (previewJson, previewHash) = canonicalizer.CanonicalizePreview(preview);
+        var revision = EventDeploymentRevision.CreateDraft(
+            Guid.CreateVersion7(), DeploymentId, 1,
+            canonicalizer.CanonicalizeSpecification(specification).Json,
+            specificationHash, previewJson, previewHash, preview.HasBlockedSteps, Now);
+        await Assert.That(() => revision.Approve(specificationHash, previewHash, Now))
+            .Throws<InvalidOperationException>();
     }
 
     [Test]

@@ -116,6 +116,7 @@ public sealed class GetManagedEventInstanceQueryHandler(
                 CoolifyCapabilityNames.ServicesRestart,
                 cancellationToken)).IsSuccess;
         var canRedeploy = lifecycleReady
+            && EventCompatibilityPolicy.Evaluate() is null
             && (await access.GetConnectionWithCapabilityAsync(
                 serviceBindings[0].InfrastructureConnectionId,
                 context.Value.Partner.Id,

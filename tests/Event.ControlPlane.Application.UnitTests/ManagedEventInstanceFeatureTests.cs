@@ -240,7 +240,10 @@ public sealed class ManagedEventInstanceFeatureTests
     }
 
     [Test]
-    public async Task RedeployManagedInstance_ReplaysOneDurableOperationForTheSameIdempotencyKey()
+    [Arguments(false)]
+    [Arguments(true)]
+    [Category("EventCompatibilityRefusal")]
+    public async Task LifecycleScheduling_ReplaysRestartButRefusesUnprovenRedeploy(bool redeploy)
     {
         var partner = PartnerAccount.Create(PartnerId, "ISLAMU", Now);
         var customer = CustomerAccount.Create(CustomerId, PartnerId, "ISLAMU", null, null, Now);
@@ -341,25 +344,34 @@ public sealed class ManagedEventInstanceFeatureTests
             new ManagedInstanceLifecycleSafetyEvaluator(
                 operations,
                 new EmptyIncidentRepository()));
-        var command = new RedeployManagedEventInstanceCommand(InstanceId, "redeploy-key-1");
-
         var available = await query.Handle(
             new GetManagedEventInstanceQuery(InstanceId),
             CancellationToken.None);
-        var first = await handler.Handle(command, CancellationToken.None);
-        var replay = await handler.Handle(command, CancellationToken.None);
+        var first = await ScheduleAsync();
+        var replay = await ScheduleAsync();
+
+        await Assert.That(available.Value!.CanRedeploy).IsFalse();
+        await Assert.That(available.Value.CanRestart).IsTrue();
+        if (redeploy)
+        {
+            await Assert.That(first.IsSuccess).IsFalse();
+            await Assert.That(first.Error!.Code).IsEqualTo("event_compatibility_unproven");
+            await Assert.That(replay.Error!.Code).IsEqualTo(first.Error.Code);
+            await Assert.That(operations.Values).IsEmpty();
+            await Assert.That(audits.Entries).IsEmpty();
+            return;
+        }
+
         var queued = await query.Handle(
             new GetManagedEventInstanceQuery(InstanceId),
             CancellationToken.None);
         var blockedRestart = await handler.Handle(
-            new RestartManagedEventInstanceCommand(InstanceId, "restart-key-1"),
+            new RedeployManagedEventInstanceCommand(InstanceId, "redeploy-key-2"),
             CancellationToken.None);
         var blockedRestartReplay = await handler.Handle(
-            new RestartManagedEventInstanceCommand(InstanceId, "restart-key-1"),
+            new RedeployManagedEventInstanceCommand(InstanceId, "redeploy-key-2"),
             CancellationToken.None);
 
-        await Assert.That(available.Value!.CanRedeploy).IsTrue();
-        await Assert.That(available.Value.CanRestart).IsTrue();
         await Assert.That(first.IsSuccess).IsTrue();
         await Assert.That(replay.IsSuccess).IsTrue();
         await Assert.That(first.Value!.Id).IsEqualTo(replay.Value!.Id);
@@ -371,12 +383,17 @@ public sealed class ManagedEventInstanceFeatureTests
         await Assert.That(queued.Value.CanRestart).IsFalse();
         await Assert.That(blockedRestart.IsSuccess).IsFalse();
         await Assert.That(blockedRestart.Error!.Code)
-            .IsEqualTo("managed_instance_operation_in_progress");
+            .IsEqualTo("event_compatibility_unproven");
         await Assert.That(blockedRestartReplay.Error!.Code)
-            .IsEqualTo("managed_instance_operation_in_progress");
+            .IsEqualTo("event_compatibility_unproven");
+
+        Task<CommandResult<ProvisioningOperationView>> ScheduleAsync() => redeploy
+            ? handler.Handle(new RedeployManagedEventInstanceCommand(InstanceId, "lifecycle-key-1"), CancellationToken.None)
+            : handler.Handle(new RestartManagedEventInstanceCommand(InstanceId, "lifecycle-key-1"), CancellationToken.None);
     }
 
     [Test]
+    [Category("EventCompatibilityRefusal")]
     public async Task RedeployWorker_AfterRestartDoesNotRepeatAnAmbiguousProviderAttempt()
     {
         var operation = ProvisioningOperation.CreateManagedInstanceRedeploy(
@@ -431,7 +448,12 @@ public sealed class ManagedEventInstanceFeatureTests
     }
 
     [Test]
-    public async Task RestartWorker_DispatchesOneRestartAndCompletesTheOperation()
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    [Category("EventCompatibilityRefusal")]
+    public async Task LifecycleWorker_RefusesQueuedRedeployButPreservesRestartAndReadOnlyReconciliation(
+        bool redeploy, bool reconciliationOnly)
     {
         var instance = ManagedEventInstance.CreateAdopted(
             InstanceId,
@@ -460,7 +482,8 @@ public sealed class ManagedEventInstanceFeatureTests
         connection.RecordSuccessfulValidation(
             "4.1.2",
             CoolifyCapabilityNames.SnapshotVersion,
-            [CoolifyCapabilityNames.TeamRead, CoolifyCapabilityNames.ServicesRestart],
+            [CoolifyCapabilityNames.TeamRead, CoolifyCapabilityNames.ServicesRestart,
+                CoolifyCapabilityNames.ServicesRedeploy],
             Now.AddMinutes(1));
         var bindings = new StubBindingRepository();
         await bindings.AddAsync(
@@ -475,7 +498,10 @@ public sealed class ManagedEventInstanceFeatureTests
                 null,
                 Now.AddMinutes(1)),
             CancellationToken.None);
-        var operation = ProvisioningOperation.CreateManagedInstanceRestart(
+        var operation = redeploy
+            ? ProvisioningOperation.CreateManagedInstanceRedeploy(
+                Guid.CreateVersion7(), InstanceId, Guid.CreateVersion7(), "correlation-2", Now.AddMinutes(1))
+            : ProvisioningOperation.CreateManagedInstanceRestart(
             Guid.Parse("01980b25-6400-7000-8000-00000000002a"),
             InstanceId,
             Guid.Parse("01980b25-6400-7000-8000-00000000002b"),
@@ -484,6 +510,16 @@ public sealed class ManagedEventInstanceFeatureTests
         var coolify = new DiscoveryOnlyCoolifyClient(allowRestart: true);
         var audits = new RecordingAuditWriter();
         var clock = new MutableClock(Now.AddMinutes(2));
+        if (reconciliationOnly)
+        {
+            operation.AcquireLease("previous-worker", Now.AddMinutes(1), TimeSpan.FromMinutes(1));
+            var attemptId = Guid.CreateVersion7();
+            operation.StartAttempt(attemptId, operation.CurrentStep, "previous-worker", Now.AddMinutes(1));
+            operation.CompleteAttempt(attemptId, "previous-worker", true, null, null, null, Now.AddMinutes(1));
+            operation.AdvanceStep("previous-worker", operation.CurrentStep,
+                ProvisioningOperationSteps.ReconcileObservedState, Now.AddMinutes(1));
+            operation.ReleaseLease("previous-worker", Now.AddMinutes(1));
+        }
         var credentials = new RecordingMachineCredentialRepository();
         await credentials.AddAsync(
             MachineCredentialMetadata.Create(
@@ -538,22 +574,34 @@ public sealed class ManagedEventInstanceFeatureTests
             "restart-worker",
             settings,
             CancellationToken.None);
-        await Assert.That(operation.Status).IsEqualTo(ProvisioningOperationStatus.Pending);
-        await Assert.That(operation.CurrentStep)
-            .IsEqualTo(ProvisioningOperationSteps.ReconcileObservedState);
-        clock.Value = operation.NextAttemptAt!.Value.AddSeconds(1);
-        var reconciled = await processor.TryProcessNextAsync(
-            "restart-worker",
-            settings,
-            CancellationToken.None);
-
         await Assert.That(processed).IsTrue();
-        await Assert.That(reconciled).IsTrue();
+        if (redeploy && !reconciliationOnly)
+        {
+            await Assert.That(operation.Status).IsEqualTo(ProvisioningOperationStatus.Failed);
+            await Assert.That(operation.TerminalErrorCode).IsEqualTo("event_compatibility_unproven");
+            await Assert.That(operation.Attempts).IsEmpty();
+            await Assert.That(coolify.MutationCalls).IsEqualTo(0);
+            await Assert.That(snapshots.Values).IsEmpty();
+            return;
+        }
+
+        if (!reconciliationOnly)
+        {
+            await Assert.That(operation.Status).IsEqualTo(ProvisioningOperationStatus.Pending);
+            await Assert.That(operation.CurrentStep)
+                .IsEqualTo(ProvisioningOperationSteps.ReconcileObservedState);
+            clock.Value = operation.NextAttemptAt!.Value.AddSeconds(1);
+            var reconciled = await processor.TryProcessNextAsync(
+                "restart-worker",
+                settings,
+                CancellationToken.None);
+            await Assert.That(reconciled).IsTrue();
+        }
         await Assert.That(operation.Status).IsEqualTo(ProvisioningOperationStatus.Succeeded);
         await Assert.That(operation.CurrentStep).IsEqualTo(ProvisioningOperationSteps.Completed);
-        await Assert.That(coolify.RestartCalls).IsEqualTo(1);
-        await Assert.That(coolify.MutationCalls).IsEqualTo(1);
-        await Assert.That(audits.Entries.Count).IsEqualTo(2);
+        await Assert.That(coolify.RestartCalls).IsEqualTo(reconciliationOnly ? 0 : 1);
+        await Assert.That(coolify.MutationCalls).IsEqualTo(reconciliationOnly ? 0 : 1);
+        await Assert.That(audits.Entries.Count).IsEqualTo(reconciliationOnly ? 1 : 2);
         await Assert.That(snapshots.Values).HasSingleItem();
     }
 

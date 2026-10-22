@@ -215,7 +215,10 @@ public sealed partial class ProvisioningOperationProcessor
                 preview.TargetServerUuid,
                 StringComparison.Ordinal)
             || !ClientOnboardingDedicatedEvidence.MatchesProfile(profile.Profile, deployment.DesiredState)
-            || ActivePartnerDeploymentAccess.EnsureProvisionable(connection, deployment.DesiredState) is not null
+            || (operation.CurrentStep is ProvisioningOperationSteps.DispatchClientOnboarding
+                    or ProvisioningOperationSteps.PrepareDedicatedRegistration
+                ? ActivePartnerDeploymentAccess.EnsureProvisionable(connection, deployment.DesiredState)
+                : ActivePartnerDeploymentAccess.EnsureReconcilable(connection)) is not null
             || instance?.Id != order.PreparedManagedInstanceId)
         {
             return DedicatedContextFailed(
