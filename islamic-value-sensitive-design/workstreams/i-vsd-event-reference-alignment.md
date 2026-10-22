@@ -3,20 +3,20 @@
 
 # I-VSD — Event Reference Alignment
 
-Last Updated: 2026-10-16 Europe/Brussels
+Last Updated: 2026-10-19 Europe/Brussels
 
 ## Review Metadata
 
-- **Mode:** planning.
+- **Mode:** implementation review with bounded offline evidence; programme/runtime evidence incomplete.
 - **Subject:** private Event Control Plane deployment and managed-administration alignment with current public Event.
 - **Workstream:** `event-reference-alignment`.
 - **Report kind:** workstream provider-responsibility review.
 - **Report status:** `current`.
 - **Disposition:** `plan-aligned`.
-- **Reviewed input revision:** `ERA-2026-10-16-r1`.
-- **Evidence cutoff:** 2026-10-16; inspected local source commits/private working tree, not deployed installations.
+- **Reviewed input revision:** `ERA-2026-10-18-r3`; supersedes r1 mapping after the r2 split and full-programme approval.
+- **Evidence cutoff:** 2026-10-19; local source, native compilation/tests and attempted provider verification, not a proven deployed installation or supplied-byte restore.
 - **Supersedes:** none; historical technical work remains evidence of its own time, not this review's validation.
-- **Review owner:** implementation owner; user/CTO approval pending.
+- **Review owner:** implementation owner; user approved full implementation, observed Red/Green and isolated disposable runtime checks. No staging/commits/pushes, production or retained-volume mutation/reset. Approval does not close findings.
 - **Plan:** [implementation plan](../../dev/active/event-reference-alignment/event-reference-alignment-plan.md).
 - **Tasks:** [execution ledger](../../dev/active/event-reference-alignment/event-reference-alignment-tasks.md).
 - **Context:** [resume/evidence record](../../dev/active/event-reference-alignment/event-reference-alignment-context.md).
@@ -35,7 +35,9 @@ Excluded: religious rulings, certification, licensing adjudication, commercial r
 
 ## Claim Boundary
 
-This is a provider-controlled design/engineering review using trust (`amanah`), prevention of harm, justice/fairness, truthful representation, privacy/dignity and accountable consent as lenses. It is not a fatwa, legal opinion, security audit certification, proof of production readiness or declaration that the system is religiously compliant. Claims below are bounded by inspected source and the proposed plan. No live service, browser, actual backup restore, deployment or repository settings inspection was performed.
+This is a provider-controlled design/engineering review using trust (`amanah`), prevention of harm, justice/fairness, truthful representation, privacy/dignity and accountable consent as lenses. It is not a fatwa, legal opinion, security audit certification, proof of production readiness or declaration that the system is religiously compliant. Claims are bounded by inspected source and the active verification ledger. Native tests and isolated provider startup attempts ran; the full runtime gate failed/had skips. No successful deployed-installation, authenticated-browser, supplied-byte backup-restore or repository-settings proof exists.
+
+Partial mitigations now have offline evidence: P01 prevents unsupported effects while preserving readback; P08 removes ambiguous customer fingerprints; P02 narrows static database credential ownership; P09 enters fresh inbound read activity; P10 makes bounded later-page targets reachable and rejects stale selector completions; P12 documents real authorization-dependency failures; P13 corrects verification fixtures and two vulnerable dependency pins. These do not close any of the six broader findings. The remaining programme work includes unimplemented capabilities, not only missing external inputs.
 
 ## Findings
 
@@ -46,9 +48,9 @@ This is a provider-controlled design/engineering review using trust (`amanah`), 
 - **Principle / domain:** amanah, prevention of harm; data/identity authority and recovery.
 - **Affected stakeholders:** installation owners, tenants, people whose data or erasure state is held, operators relying on backups.
 - **Provider-controlled decision:** compile explicit supported authority topology and paired persistent inventory; refuse unsupported lineage and destructive reset without resource-bound authorization.
-- **Evidence and validation:** private manifest builder uses obsolete erasure settings; Event's current topology is explicit and may default embedded. The drill does not restore its argument. Source findings, not an observed data-loss incident.
-- **Mitigation:** IVSD-M001; S02/S06/S07/S23/S24; P03.1–P03.2, P14.1–P14.3, P21.1–P21.2, P22.1–P22.2.
-- **Owner / next validation:** deployment/recovery owner; prove topology and semantic backup contracts, then obtain the blocked restore-execution policy and matching restored-state evidence.
+- **Evidence and validation:** private manifest builder uses obsolete erasure settings; Event's current topology is explicit and may default embedded. Native Operations `RecoverySetTests` prove artifact integrity, not actual restoration. Source findings, not an observed data-loss incident.
+- **Mitigation:** IVSD-M001; S02/S06/S07/S23/S24; P01 partial refusal; P03/P14/P21/P22 retain authority, recovery and upgrade obligations. Managed Event recovery is distinct from CP recovery.
+- **Owner / next validation:** deployment/recovery owner; prove topology and semantic backup contracts, then restore supplied bytes into isolated disposable targets. Missing backup input remains a blocker; no retained-volume reset is authorized.
 - **Escalation:** user approval for any destructive target/reset; incident/data-protection expertise if real entrusted data is affected. No scholarly ruling asserted.
 
 The relevant harm is silent loss of an authority that looks ancillary to the main database. Honest default rejection is preferable to a convenient image upgrade or “successful” backup that cannot preserve obligations attached to the data.
@@ -60,8 +62,8 @@ The relevant harm is silent loss of an authority that looks ancillary to the mai
 - **Principle / domain:** amanah, justice, accountable consent; authorization and delegation.
 - **Affected stakeholders:** local administrators, tenants, directory identities, infrastructure owners and operators.
 - **Provider-controlled decision:** separate machine ingress, retain browser sanitization, use directional credentials and explicit capability/audience/instance/owner/expiry/consent binding. Preserve wrong-owner non-disclosure and current long-lived authority.
-- **Evidence and validation:** Event strips privileged browser headers; current registration/tenant DTOs differ; detached polling loses activity authority. API still fails closed; no demonstrated authorization bypass is claimed.
-- **Mitigation:** IVSD-M002; S03–S05/S13b/S17/S20–S22; P04.1–P05.2, P09.1–P09.2, P13.1–P13.2, P18.1–P20.2.
+- **Evidence and validation:** Event strips privileged browser headers; current registration/tenant DTOs still differ. P09 replaced detached polling with inbound read callbacks and passed component/module/protected-session tests; real browser proof is missing. API still fails closed; no demonstrated authorization bypass is claimed.
+- **Mitigation:** IVSD-M002; S03–S05/S13b/S17/S20–S22; P04/P05/P09/P13/P17–P20 with current-source activation manifests.
 - **Owner / next validation:** security/Application owner; negative owner/audience/replay/expiry/identity cases, crash-boundary rotation tests and explicit public capability publication.
 - **Escalation:** security review before expanding any privileged capability; installation-owner consent before changing external identity resources.
 
@@ -74,12 +76,12 @@ Delegation must be narrow even when both products share an owner today. The syst
 - **Principle / domain:** truthfulness, amanah; product claims, evidence and uncertainty.
 - **Affected stakeholders:** operators, customers making deployment decisions, incident responders.
 - **Provider-controlled decision:** distinct matching/drifted/unobservable and deployed/prepared/admin-verified/launched states; source/digest-bound proof; explicit blocked/unknown status; no certification-style badge.
-- **Evidence and validation:** current drill runs an independent fixture after checksum validation; domains always add indeterminate observation. Existing operations docs already acknowledge unexecuted release drills.
-- **Mitigation:** IVSD-M003; S07/S08/S13/S18/S25/S26; P06.1–P06.2, P13.1, P14.3, P16.1–P16.2, P23.1–P24.3.
+- **Evidence and validation:** native recovery integrity tests do not establish supplied-set restoration; domains always add indeterminate observation. Existing operations docs acknowledge unexecuted release drills.
+- **Mitigation:** IVSD-M003; S07/S08/S13/S18/S25/S26; P01 partial refusal with empty support set; P06/P13/P14/P15/P16/P23/P24 retain runtime evidence obligations.
 - **Owner / next validation:** operations/UI/CI owner; assertions reject unrelated artifacts, missing evidence and empty/skipped suites, with truthful rendered status.
 - **Escalation:** resolve skill/runtime-proof policy before any readiness claim; user explicitly approves any reduction in required proof.
 
-Unknown is a useful product result, not a defect to hide with optimism. The plan's own approval blocker is therefore visible in every active document and cannot be “completed” through offline parser tests.
+Unknown is a useful product result, not a defect to hide with optimism. Implementation permission is now granted, but missing or failed runtime evidence cannot be “completed” through offline parser tests.
 
 ### IVSD-F004 — Local ownership and exit must remain meaningful
 
@@ -89,7 +91,7 @@ Unknown is a useful product result, not a defect to hide with optimism. The plan
 - **Affected stakeholders:** self-hosting administrators, infrastructure owners, tenants and future maintainers.
 - **Provider-controlled decision:** Event-owned reviewed import semantics, expected revisions, explicit local consent, inspect/plan/apply/reconcile, portable manifests and complete recovery inventory. Never delete/reimport externally owned realms as repair.
 - **Evidence and validation:** current public Event has portability/import/ownership planning patterns; new private orchestration is a proposed feature, not current proven support.
-- **Mitigation:** IVSD-M004; S06/S19/S21/S23; P17.1–P17.2, P19.1–P19.2, P21.1–P21.2.
+- **Mitigation:** IVSD-M004; S06/S19/S21/S23; P17/P19/P21/P22.
 - **Owner / next validation:** managed-configuration/provider owner; conflicting local change, expired consent, stale preview and externally owned resource tests.
 - **Escalation:** local administrator approval for ownership transfer or destructive resources; architecture review if independent self-hosting is weakened.
 
@@ -102,8 +104,8 @@ Portability does not require copying private product logic into public Event. It
 - **Principle / domain:** justice/fairness, prevention of harm, dignity; accessibility and operator agency.
 - **Affected stakeholders:** keyboard/screen-reader users, operators with large fleets, mixed-direction identity users and people working through errors.
 - **Provider-controlled decision:** bounded searchable paging, structured error association, safe input retention, unsaved-work warnings, honest locale fallback and existing house component accessibility.
-- **Evidence and validation:** inspected pages cap initial selection; adapter flattens field paths and UI ignores the collection. Browser/a11y conformance was not tested.
-- **Mitigation:** IVSD-M005; S12/S15–S17/S27; P10.1–P11.2, P24.1–P24.3.
+- **Evidence and validation:** P10's shared selectors now reach beyond the former 20/50/100 limits with bounded reads and identity/cancellation/disposal fences; 12 selected cases and 91 characterization cases passed without skips. URL state and remaining page-level load behavior are unfinished. The adapter still flattens field paths and the UI ignores that collection. Browser/a11y conformance was not tested.
+- **Mitigation:** IVSD-M005; S12/S15–S17/S27; P10/P11/P24.
 - **Owner / next validation:** UI/accessibility owner; rendered behavior first, then separately approved real-browser/layout/assistive evidence. No claim of WCAG conformance from source review.
 - **Escalation:** accessibility specialist/user feedback where behavior is ambiguous; explicit scope review before advertising translations or unsupported modes.
 
@@ -117,7 +119,7 @@ These are not cosmetic preferences. An inaccessible or unreachable control affec
 - **Affected stakeholders:** identifiable users, administrators, credential owners, operators and incident responders.
 - **Provider-controlled decision:** bounded interaction references, low-cardinality metrics, exporter-level canaries, least-privileged CI, explicit artifact access/retention/deletion, job-scoped provisioning credentials and read-only diagnostics.
 - **Evidence and validation:** current provider telemetry already excludes URI/header/body/exception details and Svix instrumentation is substantial. No current secret leak is asserted. New workflows introduce additional evidence stores needing deliberate limits.
-- **Mitigation:** IVSD-M006; S13b/S22/S23/S26; P13.1–P13.2, P15.1–P15.3, P20.1–P21.2.
+- **Mitigation:** IVSD-M006; S13b/S22/S23/S26; P13/P15/P20/P21.
 - **Owner / next validation:** observability/security/recovery owner; whole exporter output and artifact ACL/retention tests, redacted doctor failure paths and sink-failure bounds.
 - **Escalation:** privacy/security review when adding categories of personal data or retention beyond the approved operational need.
 
@@ -148,11 +150,11 @@ Not introduced: finance/payment terms, religious-content rulings, AI classificat
 
 ## Validation Gaps
 
-No implementation change, .NET build/test, authenticated browser, actual restore, provider mutation, image boot/drain, live exporter/privacy canary, alert firing, deployed version or remote repository-rule inspection occurred. Roslyn/Razor diagnostics were unavailable. The old July test counts are historical only. The requested planning skill conflicts with runtime proof; execution stays blocked until explicitly resolved.
+At this review refresh no product verification result is claimed. Roslyn/Razor diagnostics were unavailable; July test counts are historical. User resolved the Red/runtime permission conflict. Fresh non-skipped tests and actual provider/browser/image/exporter/alert/supplied-set restore evidence remain necessary; approval supplies none of it.
 
 ## Escalation Needed
 
-User/CTO: approve the programme and resolve the validation policy conflict; user has not yet approved this plan. Security/installation authority: review new delegation/rotation/destructive operations before capability publication. Privacy/accessibility expertise: validate expanded evidence categories or complex assistive behavior. Qualified scholarly/legal review: only if future implementation introduces genuine disputed religious/legal decisions; none is being decided here. No licensing ruling or ownership certification is made.
+User approved the programme and isolated verification; destructive retained-resource actions remain excluded. Security/installation authority: review new delegation/rotation/destructive operations before capability publication. Privacy/accessibility expertise: validate expanded evidence categories or complex assistive behavior. Qualified scholarly/legal review only for genuine disputed decisions; no licensing ruling or ownership certification is made.
 
 ## Evidence Reviewed
 
@@ -180,10 +182,10 @@ Task-owned implementation commits, exact new public capability schemas/receipts,
 
 ## Review Lifecycle
 
-Created 2026-10-16 for the re-baselined triad. `current` means it reviews revision `ERA-2026-10-16-r1`; `plan-aligned` means all material findings have scenario/task mappings and explicit validation limits. Neither means findings are closed.
+Created 2026-10-16 for r1; refreshed 2026-10-18 for r3 activation. `current` means it reviews `ERA-2026-10-18-r3`; `plan-aligned` means material findings retain scenario/task mappings and explicit validation limits. All six findings remain open; refusal is not recovery/support/consent/accessibility certification.
 
 Mark stale and refresh when scope, authority, consent, deletion, ownership, data collection/retention, accessibility policy or a mapped mitigation changes. On implementation evidence, update each finding individually with observed outcome/limits; do not erase its stable ID. Retain supersession history. Before release, reconcile all open findings and the runtime-proof blocker against actual source-bound evidence.
 
 ## Planning Handoff
 
-Proceed with P01 only after approval and task-owned context reconciliation. Carry F001–F006/M001–M006 into the implementing review. Plan Section 9 and this report use the same scenario/task IDs; context/tasks repeat the same path, revision and disposition. The most consequential unresolved decision is proof policy: the provider must not claim entrusted state is recoverable or privileged UI safe without the actual corresponding evidence.
+Proceed through approved dependency-ready P01–P24 slices beginning with P01 refusal. Carry F001–F006/M001–M006 into implementation and update each only from its own evidence. The provider must not claim entrusted state is recoverable or privileged UI safe without actual corresponding evidence. No staging, commits/pushes or live-volume reset are authorized.
