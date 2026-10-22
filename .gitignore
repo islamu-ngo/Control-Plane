@@ -61,3 +61,6 @@ nunit-*.xml
 
 dev/archive/control-plane-blazor-v1/
 opencode.json
+dev/active/event-reference-alignment/
+dev/archive/
+dev/active/event-control-plane-production-readiness/

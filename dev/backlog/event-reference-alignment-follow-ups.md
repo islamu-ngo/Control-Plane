@@ -1,14 +1,21 @@
 # Event Reference Alignment — Required Follow-ups
 
-Last Updated: 2026-10-18 Europe/Brussels
+Last Updated: 2026-10-19 Europe/Brussels
 
 ## Status And Source Of Truth
 
-- **Disposition:** Required programme scope deferred by the senior CTO **Split Applied** decision, revision `ERA-2026-10-18-r2`. None of these outcomes is implemented, cancelled or accepted as a permanent risk by graduation.
-- **Active slice:** P01 unsupported-deployment refusal in the [plan](../active/event-reference-alignment/event-reference-alignment-plan.md), [tasks](../active/event-reference-alignment/event-reference-alignment-tasks.md) and [context](../active/event-reference-alignment/event-reference-alignment-context.md).
+- **Disposition:** Required programme scope retained by the senior CTO **Split Applied** decision and subsequently activated by user approval, revision `ERA-2026-10-18-r3`. Graduation itself completed nothing; observed implementations are distinguished below.
+- **Active record:** Exact owners and acceptance evidence are in the [plan](../active/event-reference-alignment/event-reference-alignment-plan.md), [tasks](../active/event-reference-alignment/event-reference-alignment-tasks.md) and [context](../active/event-reference-alignment/event-reference-alignment-context.md).
 - **Coverage:** all P02–P24 outcomes, all twenty original findings, and the previous eleven incomplete alignment tasks remain required. The plan retains full R01–R27/S01–S27 behavioral contracts; this receipt preserves activation boundaries and owners.
-- **Approval:** future implementation and public counterpart changes are not authorized by this planning review. I-VSD r1 mappings are stale for the split; refresh before implementation and again when authority/ownership/retention changes.
+- **Approval:** full P01–P24 implementation and necessary local public counterpart changes approved 2026-10-18 (`ERA-2026-10-18-r3`), including offline Red/Green and isolated disposable runtime checks. No staging, commits, pushes, production or retained-volume mutation/reset. Refine exact owners before dependency-ready slices. I-VSD refreshed for activation; approval is not completion or proof.
 - **Delivery:** activate one independently useful outcome at a time. P08, P09 and P13 need not wait for deployment feature completion. P13 CI/dependencies and P15 telemetry/doctor require distinct commit-sized slices.
+
+## Implementation Disposition — 2026-10-19
+
+- **Offline scope complete:** P01 unsupported-effect refusal and P08 unambiguous customer fingerprints; no supported runtime tuple enabled.
+- **Partial:** P02 static secret/database ownership; P09 inbound refresh implementation and component/module/BFF tests, not real browser proof; P10 bounded later-page selectors with identity/cancellation/stale-result tests, not URL state or all page-level load behavior; P12 authorization-unavailable response/schema parity, not full posture review; P13 protected-parent fixture corrections and targeted dependency security patches, not CI/provider/license completion.
+- **Unimplemented:** P03–P07, P11 and P14–P24. These require engineering as well as evidence; absence of runtime inputs is not the only remaining work.
+- **Evidence blocked/failed:** full nine-suite gate is not green; provider runtime failures and explicit opt-in skips remain. No supplied recovery bytes, immutable managed Event image tuple, successful Event startup/authority/registration/convergence or authenticated browser proof. See the active context for exact container-runtime limits. No production/existing volumes or unrelated containers were altered.
 
 ## Activation Contract
 
@@ -16,8 +23,8 @@ Before moving a row into executable tasks:
 
 1. Reinspect current source and real call relationships. Record exact owners, callers, tests, DI/policy/EF/generated/config/docs paths. Do not revive deleted runners or assume proposed public routes exist.
 2. Bound one user outcome; restate success/refusal/uncertain-effect scenarios and the worst destructive or authority failure. Preserve private MVC/MediatR/manual validation, focused repositories, durable operations, protected BFF and house UI patterns.
-3. Refresh affected I-VSD findings and obtain implementation approval. Resolve required Red execution and any browser/provider/restore permission separately; do not lower evidence requirements to fit a forbidden lane.
-4. Create a literal exact-path inspection/stage/Conventional Commit packet with breaking-change metadata, no guessed migration filenames or change-fragment IDs. Reconcile dirty-file ownership before editing.
+3. Refresh affected I-VSD findings. Full implementation, Red/Green and isolated disposable runtime checks are already approved; actual inputs/evidence are still required. Any production or retained-volume mutation/reset remains outside that approval.
+4. Record exact-path ownership and breaking contract effects before editing; no guessed migration filenames or change-fragment IDs. Preserve unrelated dirty state. User explicitly forbids staging/commits/pushes, so historical commit packets are documentary only.
 5. Retain an observed failing invariant before safety-critical production changes and nonempty/non-skipped Green evidence afterward. Use native [testing owners](../../docs/TESTING.md); operational validators stay in Operations.Tests/tools, not Application.
 6. For a public prerequisite, create a separately reviewed Event plan in its native CQRS patterns and public release conventions. Review/publish its scoped contract before private generated consumption. No public→private reference, private reference to `Explore.Application`, copied internal implementation or invented relicensing.
 
@@ -87,7 +94,7 @@ P24 also graduates durable knowledge into proposed `docs/internal/adr/ADR-001-ev
 | A16–A20 | P10; P09/P24; P16–P23; P15; P24 respectively |
 | Previous A.1/A.2/A.3 | P12; P05/P08/P12; P12 |
 | Previous B.1/B.2/B.3 | P11/P12; P11/P12; P11/P12 |
-| Previous C.1/C.2/C.3 | P09/P24, with real-browser proof explicitly approval-blocked |
+| Previous C.1/C.2/C.3 | P09/P24, with real-browser execution approved but successful proof still missing |
 | Previous D.1/D.2 | P13/P14/P15/P24; P24 |
 | IVSD-F001/M001 — entrusted data/authority | Active P01 partial refusal; P03/P14/P21/P22 remain open |
 | IVSD-F002/M002 — authority/secrets | P04/P05/P09/P13/P18–P20 remain open; P17 defines explicit consent |
