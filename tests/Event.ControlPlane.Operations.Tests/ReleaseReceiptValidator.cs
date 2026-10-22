@@ -49,6 +49,25 @@ internal static class ReleaseReceiptValidator
 
     internal static Policy LoadPolicy(string repositoryRoot) => Parse<Policy>(Read(repositoryRoot, "deploy/release/required-checks.json", ManifestLimit));
 
+    internal static Assessment? ValidateSupplied(string? root, bool required, Policy policy,
+        IReadOnlyDictionary<string, string?> environment, DateTimeOffset now)
+    {
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            Require(!required, "evidence", "required supplied directory missing");
+            return null;
+        }
+        string Value(string name) => environment.GetValueOrDefault(name) ?? "";
+        string sha = Value("GITHUB_SHA");
+        Require(Value("GITHUB_EVENT_NAME") == "workflow_dispatch" && Value("GITHUB_REF_PROTECTED") == "true"
+            && Value("CONTROL_PLANE_EXPECTED_SHA") == sha && Value("GITHUB_WORKFLOW_SHA") == sha,
+            "producer", "untrusted dispatch or source revision");
+        var producer = new Producer(Value("GITHUB_REPOSITORY"), Value("GITHUB_WORKFLOW_REF"), Value("GITHUB_REF"), sha,
+            Value("GITHUB_RUN_ID"), Value("GITHUB_RUN_ATTEMPT"), Value("CONTROL_PLANE_QUALIFICATION_ENVIRONMENT"));
+        // No external issuer is trusted until R14B establishes its independent access and retention contract.
+        return Validate(root, policy, producer, now);
+    }
+
     private static Assessment ValidateCore(string root, Policy policy, Producer trusted, DateTimeOffset now,
         IReadOnlyDictionary<string, string> trustedQualifications)
     {
@@ -165,6 +184,7 @@ internal static class ReleaseReceiptValidator
         var byId = definitions.ToDictionary(definition => Attr(definition, "id"), StringComparer.Ordinal);
         var entryById = entries.ToDictionary(entry => Attr(entry, "testId"), StringComparer.Ordinal);
         var observed = new HashSet<string>(StringComparer.Ordinal);
+        var executions = new HashSet<string>(StringComparer.Ordinal);
         int passed = 0, skipped = 0;
         foreach (XElement result in results)
         {
@@ -176,6 +196,7 @@ internal static class ReleaseReceiptValidator
                 && Path.GetFileName(Attr(method, "codeBase")) == check.Suite + ".dll", check.Id, "wrong suite identity");
             string identity = className + "." + name;
             observed.Add(identity);
+            Require(executions.Add(identity + "\n" + Attr(result, "testName")), check.Id, "duplicate case identity");
             Require(Attr(result, "executionId") == Attr(One(definition, "Execution"), "id")
                 && Attr(result, "executionId") == Attr(entryById[testId], "executionId")
                 && Attr(result, "testName") == Attr(definition, "name"), check.Id, "inconsistent case identity");

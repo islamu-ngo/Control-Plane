@@ -854,7 +854,7 @@
       "id": "Operations.Tests",
       "kind": "trx",
       "suite": "Event.ControlPlane.Operations.Tests",
-      "minimumCases": 11,
+      "minimumCases": 18,
       "requiredCases": [
         "Event.ControlPlane.Operations.Tests.CerbosPolicyTests.ReleaseBundle_CompilesAndPassesPolicyDecisions",
         "Event.ControlPlane.Operations.Tests.CredentialCrashRecoveryTests.KilledCredentialWorker_RetainsIntentAndSettlesPrivatelyAfterRestart",
@@ -866,7 +866,14 @@
         "Event.ControlPlane.Operations.Tests.ReleaseReceiptTests.CompleteSyntheticEvidenceIsReachableButDoesNotGrantRuntimeAuthority",
         "Event.ControlPlane.Operations.Tests.ReleaseReceiptTests.ExternalCasesAreExplicitlyPendingAndUnknownSkipsFail",
         "Event.ControlPlane.Operations.Tests.ReleaseReceiptTests.FreshFixturesCannotClaimRecoveryOrCurrentAuthority",
-        "Event.ControlPlane.Operations.Tests.ReleaseReceiptTests.HostileOrIncompleteEvidenceIsRejected"
+        "Event.ControlPlane.Operations.Tests.ReleaseReceiptTests.HostileOrIncompleteEvidenceIsRejected",
+        "Event.ControlPlane.Operations.Tests.ReleaseReceiptTests.IncompleteCandidateCanPassCodeChecksButCannotBeReady",
+        "Event.ControlPlane.Operations.Tests.ReleaseReceiptTests.NativeCommandEvidenceIsBoundToTheSuccessfulFixedCheck",
+        "Event.ControlPlane.Operations.Tests.ReleaseReceiptTests.NativeTrxFromInstalledReporterIsConsumedWithoutConsoleParsing",
+        "Event.ControlPlane.Operations.Tests.ReleaseReceiptTests.OptionalMissingInputIsNotQualificationAndSuppliedInputIsActuallyConsumed",
+        "Event.ControlPlane.Operations.Tests.ReleaseReceiptTests.RequiredSuppliedEvidenceCannotFallBackToFixtures",
+        "Event.ControlPlane.Operations.Tests.ReleaseReceiptTests.SuppliedAdapterDoesNotTrustSelfIssuedRecoveryEvenWithCorrectBytes",
+        "Event.ControlPlane.Operations.Tests.ReleaseReceiptTests.SuppliedAdapterRejectsForeignProducer"
       ],
       "externalCases": [
         "Event.ControlPlane.Operations.Tests.RecoverySetTests.SuppliedRecoverySet_IsIntegrityCheckedBeforeRestore"

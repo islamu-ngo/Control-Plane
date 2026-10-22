@@ -1,0 +1,158 @@
+# ABOUTME: Qualifies native code evidence from an exact protected source revision without admission authority.
+# ABOUTME: Verifies independent workflow identity and keeps absent operational evidence explicitly pending.
+name: Control plane candidate evidence
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Reviewed full main commit; must equal workflow and dispatch SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: control-plane-candidate
+  cancel-in-progress: false
+
+jobs:
+  verify-origin:
+    name: Verify protected candidate origin
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Verify source and qualification controls before checkout
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+          REF_PROTECTED: ${{ github.ref_protected }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_REPOSITORY -cne 'islamu-ngo/Event-Control-Plane' -or $env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or $env:GITHUB_REF -cne 'refs/heads/main' -or $env:REF_PROTECTED -cne 'true') { throw 'Unapproved candidate origin' }
+          if ($env:EXPECTED_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:EXPECTED_SHA -cne $env:GITHUB_SHA -or $env:WORKFLOW_SHA -cne $env:EXPECTED_SHA -or $env:WORKFLOW_REF -cne 'islamu-ngo/Event-Control-Plane/.github/workflows/control-plane-candidate.yml@refs/heads/main') { throw 'Reviewed source/workflow revision mismatch' }
+          $json = gh api "repos/$env:GITHUB_REPOSITORY/environments/control-plane-qualification"
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot verify qualification environment' }
+          $environment = $json | ConvertFrom-Json
+          if (-not ($environment.protection_rules | Where-Object { $_.type -eq 'required_reviewers' -and $_.prevent_self_review -eq $true -and $_.reviewers.Count -gt 0 })) { throw 'Independent qualification reviewer required' }
+          if ($environment.deployment_branch_policy.protected_branches -ne $true) { throw 'Protected qualification branch required' }
+          'Minimum origin/environment controls verified; complete repository required-check and Q08 evidence remains pending.' | Add-Content $env:GITHUB_STEP_SUMMARY
+
+  native-candidate:
+    name: Native candidate evidence (non-admitting)
+    needs: verify-origin
+    environment: control-plane-qualification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CONTROL_PLANE_EXPECTED_SHA: ${{ inputs.expected_sha }}
+      CONTROL_PLANE_QUALIFICATION_ENVIRONMENT: control-plane-qualification
+      CONTROL_PLANE_REQUIRE_CANDIDATE_EVIDENCE: 'true'
+      RestoreLockedMode: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.expected_sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Bind clean source then build once
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sha = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $sha -cne $env:CONTROL_PLANE_EXPECTED_SHA -or (git status --porcelain)) { throw 'Candidate checkout must be the exact clean reviewed commit' }
+          dotnet restore Event.ControlPlane.slnx --locked-mode
+          if ($LASTEXITCODE -ne 0) { throw 'Locked restore failed' }
+          dotnet build Event.ControlPlane.slnx --configuration Release --no-restore -m:1 --verbosity quiet
+          if ($LASTEXITCODE -ne 0) { throw 'Release build failed' }
+          if (git status --porcelain) { throw 'Build changed executable checkout' }
+      - name: Collect same-run native evidence
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP "candidate-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if (Test-Path $root) { throw 'Evidence directory already exists' }
+          New-Item -ItemType Directory $root | Out-Null
+          "CONTROL_PLANE_CANDIDATE_EVIDENCE=$root" | Add-Content $env:GITHUB_ENV
+          function Write-Json($path, $value) { $value | ConvertTo-Json -Depth 32 | Set-Content $path -Encoding utf8NoBOM }
+          function Hash($path) { (Get-FileHash $path -Algorithm SHA256).Hash.ToLowerInvariant() }
+          $candidate = Get-Content deploy/compatibility/event-candidate.json -Raw | ConvertFrom-Json
+          $candidate.controlPlaneCommit = $env:GITHUB_SHA
+          $locks = @(git ls-files '**/packages.lock.json' 'global.json' 'Directory.Packages.props' '.config/dotnet-tools.json' | Sort-Object -CaseSensitive | ForEach-Object { [ordered]@{ path = $_; sha256 = Hash $_ } })
+          Write-Json "$root/locks.json" $locks
+          $candidate.locksSha256 = Hash "$root/locks.json"
+          $policyFiles = @(git ls-files 'policies/cerbos/*' | Sort-Object -CaseSensitive | ForEach-Object { [ordered]@{ path = $_; sha256 = Hash $_ } })
+          Write-Json "$root/policy.json" $policyFiles
+          $candidate.policySha256 = Hash "$root/policy.json"
+          Write-Json "$root/candidate.json" $candidate
+          $identity = Hash "$root/candidate.json"
+          $policy = Get-Content deploy/release/required-checks.json -Raw | ConvertFrom-Json
+          # Contract tests rebuild only an isolated source copy, never the candidate output under test.
+          $operationsRoot = Join-Path $env:RUNNER_TEMP "contract-source-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          git worktree add --detach $operationsRoot $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Isolated contract checkout failed' }
+          foreach ($project in @('Event.ControlPlane.Operations.Tests', 'Event.ControlPlane.CredentialCrashHarness')) {
+            $target = Join-Path $operationsRoot "tests/$project/bin/Release"
+            New-Item -ItemType Directory -Force $target | Out-Null
+            Copy-Item "tests/$project/bin/Release/net10.0" $target -Recurse
+          }
+          $reports = @()
+          $failed = $false
+          foreach ($check in $policy.checks) {
+            $started = [DateTimeOffset]::UtcNow.ToString('O')
+            if ($check.kind -eq 'trx') {
+              $suite = $check.suite
+              dotnet "tests/$suite/bin/Release/net10.0/$suite.dll" --help | Out-File "$root/$suite-help.txt"
+              if ($LASTEXITCODE -ne 0) { throw 'Native reporter help failed' }
+              $path = "$suite.trx"
+              if ($suite -ceq 'Event.ControlPlane.Operations.Tests') {
+                dotnet "$operationsRoot/tests/$suite/bin/Release/net10.0/$suite.dll" --maximum-parallel-tests 1 --minimum-expected-tests ([Math]::Max(1, $check.minimumCases - $check.externalCases.Count)) --treenode-filter '/*/*/*/*[Category!=CandidateEvidence]' --report-trx --report-trx-filename $path --results-directory $root
+              } else {
+                dotnet test --project "tests/$suite/$suite.csproj" --configuration Release --no-build --maximum-parallel-tests 1 --minimum-expected-tests ([Math]::Max(1, $check.minimumCases - $check.externalCases.Count)) --treenode-filter '/*/*/*/*[Category!=CandidateEvidence]' --report-trx --report-trx-filename $path --results-directory $root
+              }
+              $exitCode = $LASTEXITCODE
+            } else {
+              if ($check.id -ceq 'javascript') { node --test tests/Event.ControlPlane.Migration.CharacterizationTests/operation-refresh.test.mjs }
+              elseif ($check.id -ceq 'boundary') { dotnet run --project tools/Event.ControlPlane.Boundary --configuration Release --no-build -- --root . }
+              else { throw 'Unknown command check' }
+              $exitCode = $LASTEXITCODE
+              $path = "$($check.id).json"
+              Write-Json "$root/$path" ([ordered]@{ schemaVersion = 1; id = $check.id; candidateSha256 = $identity; exitCode = $exitCode; cases = 1; passed = [int]($exitCode -eq 0) })
+            }
+            $completed = [DateTimeOffset]::UtcNow.ToString('O')
+            if ($exitCode -ne 0) { $failed = $true }
+            $reports += [ordered]@{ id = $check.id; path = $path; sha256 = Hash "$root/$path"; exitCode = $exitCode; startedAt = $started; completedAt = $completed }
+          }
+          $producer = [ordered]@{ repository = $env:GITHUB_REPOSITORY; workflow = $env:GITHUB_WORKFLOW_REF; ref = $env:GITHUB_REF; sha = $env:GITHUB_SHA; runId = $env:GITHUB_RUN_ID; runAttempt = $env:GITHUB_RUN_ATTEMPT; environment = $env:CONTROL_PLANE_QUALIFICATION_ENVIRONMENT }
+          Write-Json "$root/receipt.json" ([ordered]@{ schemaVersion = 1; candidateSha256 = $identity; producer = $producer; reports = $reports; qualifications = @() })
+          'NON-ADMITTING: exact native code reports only; incomplete Event/configuration/images/migration identity and Q01-Q08 remain pending. No external provider or production credentials supplied.' | Set-Content "$root/NON_ADMITTING.txt"
+          if (git status --porcelain) { throw 'Native checks changed the candidate checkout' }
+          if ($failed) { throw 'One or more native processes failed; evidence is not passing' }
+      - name: Validate actual supplied evidence (required)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet test --project tests/Event.ControlPlane.Operations.Tests/Event.ControlPlane.Operations.Tests.csproj --configuration Release --no-build --treenode-filter '/*/*/CandidateEvidenceTests/*' --minimum-expected-tests 1 --report-trx --report-trx-filename candidate-verifier.trx --results-directory "$env:CONTROL_PLANE_CANDIDATE_EVIDENCE/verifier"
+          if ($LASTEXITCODE -ne 0) { throw 'Required candidate evidence validation failed' }
+          'Native code evidence validated. Production admission is NO-GO; operational Q01-Q08, accountable owner decisions and complete candidate identity remain pending.' | Add-Content $env:GITHUB_STEP_SUMMARY
+      - name: Retain same-run non-admitting evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: non-admitting-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/candidate-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: error
+          retention-days: 7

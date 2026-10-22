@@ -47,7 +47,7 @@ jobs:
             $suite = $check.suite
             dotnet "tests/$suite/bin/Release/net10.0/$suite.dll" --help | Out-File "$root/$suite-help.txt"
             if ($LASTEXITCODE -ne 0) { throw 'Native reporter help failed' }
-            dotnet test --project "tests/$suite/$suite.csproj" --configuration Release --no-build --maximum-parallel-tests 1 --minimum-expected-tests $check.minimumCases --treenode-filter '/*/*/*/*[Category!=CandidateEvidence]' --report-trx --report-trx-filename "$suite.trx" --results-directory $root
+            dotnet test --project "tests/$suite/$suite.csproj" --configuration Release --no-build --maximum-parallel-tests 1 --minimum-expected-tests ([Math]::Max(1, $check.minimumCases - $check.externalCases.Count)) --treenode-filter '/*/*/*/*[Category!=CandidateEvidence]' --report-trx --report-trx-filename "$suite.trx" --results-directory $root
             $exitCode = $LASTEXITCODE
             @{ id = $check.id; exitCode = $exitCode } | ConvertTo-Json | Set-Content "$root/$suite-process.json" -Encoding utf8NoBOM
             if ($exitCode -ne 0) { $failed = $true }

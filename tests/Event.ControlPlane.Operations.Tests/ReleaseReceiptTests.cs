@@ -50,6 +50,11 @@ public sealed class ReleaseReceiptTests
     [Arguments("empty")]
     [Arguments("totals")]
     [Arguments("duplicate-case")]
+    [Arguments("aliased-case")]
+    [Arguments("overflow")]
+    [Arguments("schema-version")]
+    [Arguments("case-time")]
+    [Arguments("case-limit")]
     [Arguments("missing-case")]
     [Arguments("wrong-suite")]
     [Arguments("exit")]
@@ -103,6 +108,139 @@ public sealed class ReleaseReceiptTests
         await Assert.That(result.Pending.Contains("sample:external-cases")).IsTrue();
     }
 
+    [Test]
+    public async Task RequiredSuppliedEvidenceCannotFallBackToFixtures()
+    {
+        using var fixture = new EvidenceFixture();
+        bool rejected = false;
+        try { ReleaseReceiptValidator.ValidateSupplied(null, true, fixture.Policy, new Dictionary<string, string?>(), EvidenceFixture.Now); }
+        catch (InvalidDataException) { rejected = true; }
+        await Assert.That(rejected).IsTrue();
+    }
+
+    [Test]
+    public async Task OptionalMissingInputIsNotQualificationAndSuppliedInputIsActuallyConsumed()
+    {
+        using var fixture = new EvidenceFixture();
+        var environment = TrustedEnvironment(fixture.Trusted);
+        await Assert.That(ReleaseReceiptValidator.ValidateSupplied(null, false, fixture.Policy, environment, EvidenceFixture.Now) is null).IsTrue();
+        Assessment result = ReleaseReceiptValidator.ValidateSupplied(fixture.Root, true, fixture.Policy, environment, EvidenceFixture.Now)!;
+        await Assert.That(result.CandidateSha256).IsEqualTo(fixture.Receipt.CandidateSha256);
+        await Assert.That(result.CodeChecksComplete).IsTrue();
+        await Assert.That(result.ReadyForHumanAdmission).IsFalse();
+        await Assert.That(result.Pending.SequenceEqual(new[] { "Q02", "Q05" })).IsTrue();
+    }
+
+    [Test]
+    [Arguments("GITHUB_EVENT_NAME", "pull_request")]
+    [Arguments("GITHUB_REF_PROTECTED", "false")]
+    [Arguments("GITHUB_REPOSITORY", "attacker/fork")]
+    [Arguments("GITHUB_WORKFLOW_REF", "islamu-ngo/Event-Control-Plane/.github/workflows/control-plane-ci.yml@refs/heads/main")]
+    [Arguments("GITHUB_REF", "refs/pull/1/merge")]
+    [Arguments("GITHUB_SHA", "0000000000000000000000000000000000000000")]
+    [Arguments("GITHUB_WORKFLOW_SHA", "0000000000000000000000000000000000000000")]
+    [Arguments("CONTROL_PLANE_EXPECTED_SHA", "0000000000000000000000000000000000000000")]
+    [Arguments("GITHUB_RUN_ID", "124")]
+    [Arguments("GITHUB_RUN_ATTEMPT", "2")]
+    [Arguments("CONTROL_PLANE_QUALIFICATION_ENVIRONMENT", "production")]
+    public async Task SuppliedAdapterRejectsForeignProducer(string key, string value)
+    {
+        using var fixture = new EvidenceFixture();
+        var environment = TrustedEnvironment(fixture.Trusted);
+        environment[key] = value;
+        bool rejected = false;
+        try { ReleaseReceiptValidator.ValidateSupplied(fixture.Root, true, fixture.Policy, environment, EvidenceFixture.Now); }
+        catch (InvalidDataException exception) { rejected = exception.Message.Length <= 160; }
+        await Assert.That(rejected).IsTrue();
+    }
+
+    [Test]
+    public async Task SuppliedAdapterDoesNotTrustSelfIssuedRecoveryEvenWithCorrectBytes()
+    {
+        using var fixture = new EvidenceFixture();
+        fixture.AddQualification("Q02");
+        bool rejected = false;
+        try { ReleaseReceiptValidator.ValidateSupplied(fixture.Root, true, fixture.Policy, TrustedEnvironment(fixture.Trusted), EvidenceFixture.Now); }
+        catch (InvalidDataException exception) { rejected = exception.Message == "Q02: untrusted qualification producer"; }
+        await Assert.That(rejected).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task NativeTrxFromInstalledReporterIsConsumedWithoutConsoleParsing(bool includeExternalSkip)
+    {
+        using var fixture = new EvidenceFixture();
+        const string suite = "Event.ControlPlane.Operations.Tests";
+        string required = suite + ".ReleaseReceiptTests.FreshFixturesCannotClaimRecoveryOrCurrentAuthority";
+        string external = suite + ".RecoverySetTests.SuppliedRecoverySet_IsIntegrityCheckedBeforeRestore";
+        fixture.Policy = fixture.Policy with { Checks = [new("sample", "trx", suite, 1,
+            includeExternalSkip ? [suite + ".RecoverySetTests.RecoveryValidation_RejectsPartialCorruptAndHostileSets", external] : [required],
+            includeExternalSkip ? [external] : [])] };
+        DateTimeOffset start = DateTimeOffset.UtcNow;
+        await Repository.Run("dotnet", typeof(ReleaseReceiptTests).Assembly.Location,
+            "--treenode-filter", includeExternalSkip ? "/*/*/RecoverySetTests/*" : "/*/*/ReleaseReceiptTests/FreshFixturesCannotClaimRecoveryOrCurrentAuthority",
+            "--minimum-expected-tests", "1", "--report-trx", "--report-trx-filename", "native.trx", "--results-directory", fixture.Root);
+        DateTimeOffset completed = DateTimeOffset.UtcNow;
+        fixture.Receipt = fixture.Receipt with { Reports = [new("sample", "native.trx", fixture.Hash("native.trx"), 0, start, completed)] };
+        fixture.Save();
+        Assessment result = fixture.Validate(completed);
+        await Assert.That(result.Counts.Single().Passed).IsEqualTo(1);
+        await Assert.That(result.Counts.Single().Skipped).IsEqualTo(includeExternalSkip ? 1 : 0);
+        await Assert.That(result.ReadyForHumanAdmission).IsFalse();
+    }
+
+    private static Dictionary<string, string?> TrustedEnvironment(Producer producer) => new()
+    {
+        ["GITHUB_EVENT_NAME"] = "workflow_dispatch", ["GITHUB_REF_PROTECTED"] = "true",
+        ["GITHUB_REPOSITORY"] = producer.Repository, ["GITHUB_WORKFLOW_REF"] = producer.Workflow,
+        ["GITHUB_REF"] = producer.Ref, ["GITHUB_SHA"] = producer.Sha, ["GITHUB_WORKFLOW_SHA"] = producer.Sha,
+        ["CONTROL_PLANE_EXPECTED_SHA"] = producer.Sha, ["GITHUB_RUN_ID"] = producer.RunId,
+        ["GITHUB_RUN_ATTEMPT"] = producer.RunAttempt, ["CONTROL_PLANE_QUALIFICATION_ENVIRONMENT"] = producer.Environment
+    };
+
+    [Test]
+    [Arguments("valid")]
+    [Arguments("empty")]
+    [Arguments("failed")]
+    [Arguments("foreign-candidate")]
+    [Arguments("unknown-field")]
+    public async Task NativeCommandEvidenceIsBoundToTheSuccessfulFixedCheck(string scenario)
+    {
+        using var fixture = new EvidenceFixture();
+        fixture.Policy = fixture.Policy with { Checks = [new("boundary", "command", null, 0, [], [])] };
+        fixture.Write("command.json", new { schemaVersion = 1, id = "boundary", candidateSha256 = scenario == "foreign-candidate" ? new string('0', 64) : fixture.Receipt.CandidateSha256,
+            exitCode = scenario == "failed" ? 1 : 0, cases = scenario == "empty" ? 0 : 1, passed = scenario == "empty" ? 0 : 1 });
+        if (scenario == "unknown-field")
+        {
+            string path = Path.Combine(fixture.Root, "command.json");
+            File.WriteAllText(path, File.ReadAllText(path)[..^1] + ",\"approved\":true}");
+        }
+        fixture.Receipt = fixture.Receipt with { Reports = [new("boundary", "command.json", fixture.Hash("command.json"), 0,
+            EvidenceFixture.Now.AddMinutes(-2), EvidenceFixture.Now.AddMinutes(-1))] };
+        fixture.Save();
+        bool accepted = false;
+        try { accepted = fixture.Validate().CodeChecksComplete; }
+        catch (InvalidDataException) { }
+        await Assert.That(accepted).IsEqualTo(scenario == "valid");
+    }
+
+    [Test]
+    public async Task IncompleteCandidateCanPassCodeChecksButCannotBeReady()
+    {
+        using var fixture = new EvidenceFixture();
+        string path = Path.Combine(fixture.Root, "candidate.json");
+        using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+        Candidate candidate = JsonSerializer.Deserialize<Candidate>(document, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        fixture.Write("candidate.json", candidate with { Images = [], EventCommit = null, ConfigurationSha256 = null });
+        fixture.Receipt = fixture.Receipt with { CandidateSha256 = fixture.Hash("candidate.json") };
+        fixture.Save();
+        Assessment result = fixture.Validate();
+        await Assert.That(result.CodeChecksComplete).IsTrue();
+        await Assert.That(result.ReadyForHumanAdmission).IsFalse();
+        await Assert.That(result.Pending.Contains("candidate:incomplete")).IsTrue();
+    }
+
     internal sealed class EvidenceFixture : IDisposable
     {
         internal static readonly XNamespace Ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
@@ -134,7 +272,7 @@ public sealed class ReleaseReceiptTests
             Receipt = new(1, Hash("candidate.json"), Trusted, [ReportFor("sample", "sample.trx")], []);
             Save();
         }
-        internal Assessment Validate() => ReleaseReceiptValidator.Validate(Root, Policy, Trusted, Now, Qualifications);
+        internal Assessment Validate(DateTimeOffset? now = null) => ReleaseReceiptValidator.Validate(Root, Policy, Trusted, now ?? Now, Qualifications);
         internal void Save() => Write("receipt.json", Receipt);
         internal void Write<T>(string path, T value) => File.WriteAllText(Path.Combine(Root, path), JsonSerializer.Serialize(value, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
         internal string Hash(string path) => Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Path.Combine(Root, path))));
@@ -168,6 +306,8 @@ public sealed class ReleaseReceiptTests
                 case "duplicate": Receipt = Receipt with { Reports = [Receipt.Reports[0], Receipt.Reports[0]] }; break;
                 case "unknown": Receipt = Receipt with { Reports = [Receipt.Reports[0] with { Id = "other" }] }; break;
                 case "exit": Receipt = Receipt with { Reports = [Receipt.Reports[0] with { ExitCode = 1 }] }; break;
+                case "schema-version": Receipt = Receipt with { SchemaVersion = 2 }; break;
+                case "case-limit": Policy = Policy with { Checks = [Policy.Checks[0] with { MinimumCases = 250_001 }] }; break;
                 case "digest": Receipt = Receipt with { CandidateSha256 = "sha256:bad" }; break;
                 case "future": Receipt = Receipt with { Reports = [Receipt.Reports[0] with { CompletedAt = Now.AddDays(1) }] }; break;
                 case "inverted": Receipt = Receipt with { Reports = [Receipt.Reports[0] with { StartedAt = Now }] }; break;
@@ -189,7 +329,7 @@ public sealed class ReleaseReceiptTests
                 case "dtd": File.WriteAllText(Path.Combine(Root, "sample.trx"), "<!DOCTYPE TestRun [<!ENTITY x SYSTEM 'file:///SECRET-CANARY'>]><TestRun>&x;</TestRun>"); Receipt = Receipt with { Reports = [ReportFor("sample", "sample.trx")] }; break;
                 case "stale-recovery": case "other-candidate-recovery": case "fixture-recovery":
                     AddQualification("Q02");
-                    Write("Q02.json", new { candidateSha256 = scenario == "other-candidate-recovery" ? new string('0', 64) : Receipt.CandidateSha256, kind = scenario == "fixture-recovery" ? "fixture" : "operational", observedAt = Now.AddDays(-2), expiresAt = Now.AddDays(-1) });
+                    Write("Q02.json", new { candidateSha256 = scenario == "other-candidate-recovery" ? new string('0', 64) : Receipt.CandidateSha256, kind = scenario == "fixture-recovery" ? "fixture" : "operational", observedAt = scenario == "stale-recovery" ? Now.AddDays(-2) : Now.AddMinutes(-2), expiresAt = scenario == "stale-recovery" ? Now.AddDays(-1) : Now.AddDays(1) });
                     var report = ReportFor("Q02", "Q02.json"); Qualifications["Q02"] = report.Sha256; Receipt = Receipt with { Qualifications = [report] }; break;
                 default:
                     EditTrx(document => {
@@ -201,6 +341,13 @@ public sealed class ReleaseReceiptTests
                             case "empty": result.Remove(); break;
                             case "totals": document.Descendants(Ns + "Counters").Single().SetAttributeValue("total", 999); break;
                             case "duplicate-case": result.AddAfterSelf(new XElement(result)); break;
+                            case "aliased-case":
+                                var alias = new XElement(result); alias.SetAttributeValue("testId", "two"); alias.SetAttributeValue("executionId", "exec-two"); result.AddAfterSelf(alias);
+                                var definition = new XElement(document.Descendants(Ns + "UnitTest").Single()); definition.SetAttributeValue("id", "two"); definition.Element(Ns + "Execution")!.SetAttributeValue("id", "exec-two"); document.Descendants(Ns + "TestDefinitions").Single().Add(definition);
+                                document.Descendants(Ns + "TestEntries").Single().Add(new XElement(Ns + "TestEntry", new XAttribute("testId", "two"), new XAttribute("executionId", "exec-two")));
+                                document.Descendants(Ns + "Counters").Single().SetAttributeValue("total", 2); document.Descendants(Ns + "Counters").Single().SetAttributeValue("executed", 2); document.Descendants(Ns + "Counters").Single().SetAttributeValue("passed", 2); break;
+                            case "overflow": document.Descendants(Ns + "Counters").Single().SetAttributeValue("total", "99999999999999999999"); break;
+                            case "case-time": result.SetAttributeValue("endTime", Now.AddDays(1).ToString("O")); break;
                             case "missing-case": document.Descendants(Ns + "TestMethod").Single().SetAttributeValue("name", "Other"); break;
                             case "wrong-suite": document.Descendants(Ns + "TestMethod").Single().SetAttributeValue("className", "Attacker.Safety"); break;
                             default: throw new InvalidOperationException(scenario);
