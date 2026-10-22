@@ -13,6 +13,9 @@ namespace Event.ControlPlane.Architecture.Tests;
 [SupportedOSPlatform("linux")]
 public sealed class ProductionConfigurationBoundaryTests
 {
+    // The production parent-owner invariant needs Linux's root-owned sticky directory.
+    private const string SecretFixtureDirectory = "/tmp";
+
     [Test]
     public async Task ProductionValidator_AcceptsExactHostsPrivateNetworksAndReadableSecretFile()
     {
@@ -72,7 +75,7 @@ public sealed class ProductionConfigurationBoundaryTests
     {
         string target = await CreateDeploymentSecretsFileAsync();
         string link = Path.Combine(
-            Path.GetTempPath(),
+            SecretFixtureDirectory,
             $"control-plane-deployment-secrets-link-{Guid.NewGuid():N}.json");
         File.CreateSymbolicLink(link, target);
         try
@@ -95,7 +98,7 @@ public sealed class ProductionConfigurationBoundaryTests
     public async Task ProductionValidator_RejectsDeploymentSecretInUnprotectedParent()
     {
         string directory = Path.Combine(
-            Path.GetTempPath(),
+            SecretFixtureDirectory,
             $"control-plane-unprotected-secrets-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
         File.SetUnixFileMode(
@@ -128,9 +131,9 @@ public sealed class ProductionConfigurationBoundaryTests
     {
         string target = await CreateDeploymentSecretsFileAsync();
         string parentLink = Path.Combine(
-            Path.GetTempPath(),
+            SecretFixtureDirectory,
             $"control-plane-parent-link-{Guid.NewGuid():N}");
-        Directory.CreateSymbolicLink(parentLink, Path.GetTempPath());
+        Directory.CreateSymbolicLink(parentLink, SecretFixtureDirectory);
         string linkedPath = Path.Combine(parentLink, ".", Path.GetFileName(target));
         try
         {
@@ -565,7 +568,7 @@ public sealed class ProductionConfigurationBoundaryTests
     private static async Task<string> CreateDeploymentSecretsFileAsync(
         UnixFileMode mode = UnixFileMode.UserRead | UnixFileMode.GroupRead)
     {
-        string path = Path.Combine(Path.GetTempPath(), $"control-plane-deployment-secrets-{Guid.NewGuid():N}.json");
+        string path = Path.Combine(SecretFixtureDirectory, $"control-plane-deployment-secrets-{Guid.NewGuid():N}.json");
         await File.WriteAllTextAsync(
             path,
             """

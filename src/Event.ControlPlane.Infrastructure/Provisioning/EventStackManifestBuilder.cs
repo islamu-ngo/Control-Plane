@@ -31,11 +31,22 @@ internal sealed class EventStackManifestBuilder(
 
         var database = await ResolveAsync(
             specification.Secrets.DatabaseCredentials,
-            ["username", "password", "database"],
+            ["runtimeUsername", "runtimePassword", "migratorUsername", "migratorPassword", "database"],
             cancellationToken);
         if (!database.IsSuccess)
         {
             return Failed(database.Error!);
+        }
+
+        if (string.Equals(database.Value!["runtimeUsername"], database.Value["migratorUsername"],
+                StringComparison.OrdinalIgnoreCase)
+            || string.Equals(database.Value["runtimePassword"], database.Value["migratorPassword"],
+                StringComparison.Ordinal)
+            // Event trims these values, but PostgreSQL initializes them literally.
+            || database.Value.Values.Any(value => value.Contains('\0') || value != value.Trim()))
+        {
+            return Failed("deployment_database_roles_not_separated",
+                "Database runtime and migrator credentials must be valid and independently scoped.");
         }
 
         IReadOnlyDictionary<string, string>? authority = null;
@@ -74,9 +85,11 @@ internal sealed class EventStackManifestBuilder(
 
         var environment = new List<CoolifyServiceEnvironmentVariable>
         {
-            Secret("POSTGRESQL_USERNAME", database.Value!["username"]),
-            Secret("POSTGRESQL_PASSWORD", database.Value["password"]),
-            Secret("POSTGRESQL_DATABASE", database.Value["database"]),
+            Secret("DATABASE_RUNTIME_USERNAME", database.Value["runtimeUsername"]),
+            Secret("DATABASE_RUNTIME_PASSWORD", database.Value["runtimePassword"]),
+            Secret("DATABASE_MIGRATOR_USERNAME", database.Value["migratorUsername"]),
+            Secret("DATABASE_MIGRATOR_PASSWORD", database.Value["migratorPassword"]),
+            Secret("DATABASE_NAME", database.Value["database"]),
             Secret("SETUP_SECRET", setup.Value!["value"]),
             Secret("KEYCLOAK_BLAZOR_CLIENT_SECRET", keycloakClient.Value!["value"]),
             Plain("EVENT_VERSION", specification.EventVersion),
@@ -89,8 +102,6 @@ internal sealed class EventStackManifestBuilder(
             Plain("TENANT_HOSTNAME", specification.Domains.TenantHostname),
             Plain("KEYCLOAK_ENDPOINT", specification.Identity.ExternalEndpoint!.AbsoluteUri.TrimEnd('/')),
             Plain("KEYCLOAK_REALM", specification.Identity.ExternalRealm!),
-            Plain("POSTGRESQL_HOST", "postgres"),
-            Plain("POSTGRESQL_PORT", "5432"),
             Plain("REDIS_CONNECTION_STRING", "redis:6379"),
             Plain("API_ENDPOINT", "http://event-api:8080/"),
             Plain("SETUP_SECRET_REQUIRED", "true"),
@@ -234,9 +245,9 @@ internal sealed class EventStackManifestBuilder(
         builder.AppendLine("    image: postgres:18-alpine");
         builder.AppendLine("    restart: unless-stopped");
         builder.AppendLine("    environment:");
-        builder.AppendLine("      POSTGRES_USER: ${POSTGRESQL_USERNAME}");
-        builder.AppendLine("      POSTGRES_PASSWORD: ${POSTGRESQL_PASSWORD}");
-        builder.AppendLine("      POSTGRES_DB: ${POSTGRESQL_DATABASE}");
+        builder.AppendLine("      POSTGRES_USER: ${DATABASE_MIGRATOR_USERNAME}");
+        builder.AppendLine("      POSTGRES_PASSWORD: ${DATABASE_MIGRATOR_PASSWORD}");
+        builder.AppendLine("      POSTGRES_DB: ${DATABASE_NAME}");
         builder.AppendLine("    volumes:");
         builder.AppendLine("      - postgres-data:/var/lib/postgresql");
         builder.AppendLine("    healthcheck:");
@@ -293,7 +304,7 @@ internal sealed class EventStackManifestBuilder(
         builder.AppendLine("  event-migration:");
         builder.Append("    image: ").Append(settings.MigrationImageRepository).Append(':').AppendLine(version);
         builder.AppendLine("    restart: \"no\"");
-        AppendDatabaseEnvironment(builder);
+        AppendDatabaseEnvironment(builder, "Migrator", "MIGRATOR");
         AppendErasureDurabilityEnvironment(builder, specification);
         builder.AppendLine("    depends_on:");
         builder.AppendLine("      postgres:");
@@ -308,7 +319,7 @@ internal sealed class EventStackManifestBuilder(
         builder.AppendLine("  event-api:");
         builder.Append("    image: ").Append(settings.ApiImageRepository).Append(':').AppendLine(version);
         builder.AppendLine("    restart: unless-stopped");
-        AppendDatabaseEnvironment(builder);
+        AppendDatabaseEnvironment(builder, "Runtime", "RUNTIME");
         AppendErasureDurabilityEnvironment(builder, specification);
         builder.AppendLine("      ASPNETCORE_URLS: http://+:8080");
         builder.AppendLine("      ASPNETCORE_ENVIRONMENT: Production");
@@ -344,7 +355,8 @@ internal sealed class EventStackManifestBuilder(
         builder.AppendLine("  event-ui:");
         builder.Append("    image: ").Append(settings.BlazorImageRepository).Append(':').AppendLine(version);
         builder.AppendLine("    restart: unless-stopped");
-        AppendDatabaseEnvironment(builder);
+        builder.AppendLine("    environment:");
+        builder.AppendLine("      SecretProvider__Provider: Environment");
         builder.AppendLine("      ASPNETCORE_URLS: http://+:8080");
         builder.AppendLine("      ASPNETCORE_ENVIRONMENT: Production");
         builder.AppendLine("      API_ENDPOINT: ${API_ENDPOINT}");
@@ -389,14 +401,21 @@ internal sealed class EventStackManifestBuilder(
         return builder.ToString();
     }
 
-    private static void AppendDatabaseEnvironment(StringBuilder builder)
+    private static void AppendDatabaseEnvironment(StringBuilder builder, string role, string variablePrefix)
     {
         builder.AppendLine("    environment:");
-        builder.AppendLine("      POSTGRESQL_HOST: ${POSTGRESQL_HOST}");
-        builder.AppendLine("      POSTGRESQL_PORT: ${POSTGRESQL_PORT}");
-        builder.AppendLine("      POSTGRESQL_DATABASE: ${POSTGRESQL_DATABASE}");
-        builder.AppendLine("      POSTGRESQL_USERNAME: ${POSTGRESQL_USERNAME}");
-        builder.AppendLine("      POSTGRESQL_PASSWORD: ${POSTGRESQL_PASSWORD}");
+        builder.AppendLine("      SecretProvider__Provider: Environment");
+        builder.AppendLine("      Database__Provider: PostgreSql");
+        builder.AppendLine("      Database__Host: postgres");
+        builder.AppendLine("      Database__Port: 5432");
+        builder.AppendLine("      Database__Database: ${DATABASE_NAME}");
+        builder.AppendLine("      Database__Schema: islamu_event");
+        builder.AppendLine("      Database__TlsMode: Prefer");
+        builder.AppendLine("      Database__TrustServerCertificate: \"false\"");
+        builder.Append("      Database__").Append(role).Append("__Username: ${DATABASE_")
+            .Append(variablePrefix).AppendLine("_USERNAME}");
+        builder.Append("      Database__").Append(role).Append("__Password: ${DATABASE_")
+            .Append(variablePrefix).AppendLine("_PASSWORD}");
     }
 
     private static void AppendErasureDurabilityEnvironment(

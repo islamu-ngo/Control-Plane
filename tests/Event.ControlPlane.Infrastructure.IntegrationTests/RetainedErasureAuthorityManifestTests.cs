@@ -15,6 +15,49 @@ namespace Event.ControlPlane.Infrastructure.IntegrationTests;
 public sealed class RetainedErasureAuthorityManifestTests
 {
     [Test]
+    [Category("EventBootstrapConfiguration")]
+    public async Task PrimaryDatabaseConfiguration_IsRoleScopedAndNeverReachesTheUi()
+    {
+        EventStackManifest manifest = await BuildDefaultAsync();
+        ComposeGraph graph = ComposeGraph.Parse(manifest.DockerCompose);
+
+        await Assert.That(graph.Services["event-ui"].Environment.Keys.Any(key =>
+            key.StartsWith("Database__", StringComparison.Ordinal)
+            || key.StartsWith("POSTGRESQL_", StringComparison.Ordinal))).IsFalse();
+        foreach (string service in new[] { "event-migration", "event-api", "event-ui" })
+        {
+            await Assert.That(graph.Services[service].Environment["SecretProvider__Provider"])
+                .IsEqualTo("Environment");
+        }
+
+        await Assert.That(Owners(graph, "Database__Provider", "PostgreSql"))
+            .IsEquivalentTo(["event-api", "event-migration"]);
+        await Assert.That(Owners(graph, "Database__Runtime__Username", "${DATABASE_RUNTIME_USERNAME}"))
+            .IsEquivalentTo(["event-api"]);
+        await Assert.That(Owners(graph, "Database__Runtime__Password", "${DATABASE_RUNTIME_PASSWORD}"))
+            .IsEquivalentTo(["event-api"]);
+        await Assert.That(Owners(graph, "Database__Migrator__Username", "${DATABASE_MIGRATOR_USERNAME}"))
+            .IsEquivalentTo(["event-migration"]);
+        await Assert.That(Owners(graph, "Database__Migrator__Password", "${DATABASE_MIGRATOR_PASSWORD}"))
+            .IsEquivalentTo(["event-migration"]);
+        foreach (string service in new[] { "event-api", "event-migration" })
+        {
+            await Assert.That(graph.Services[service].Environment["Database__Host"]).IsEqualTo("postgres");
+            await Assert.That(graph.Services[service].Environment["Database__Database"])
+                .IsEqualTo("${DATABASE_NAME}");
+            await Assert.That(graph.Services[service].Environment["Database__Schema"]).IsEqualTo("islamu_event");
+            await Assert.That(graph.Services[service].Environment["Database__TlsMode"]).IsEqualTo("Prefer");
+        }
+
+        await Assert.That(manifest.EnvironmentVariables.Single(value =>
+            value.Key == "DATABASE_RUNTIME_PASSWORD").IsSecret).IsTrue();
+        await Assert.That(manifest.EnvironmentVariables.Single(value =>
+            value.Key == "DATABASE_MIGRATOR_PASSWORD").IsSecret).IsTrue();
+        await Assert.That(manifest.DockerCompose).DoesNotContain("runtime-password-canary");
+        await Assert.That(manifest.DockerCompose).DoesNotContain("application-password");
+    }
+
+    [Test]
     public async Task DefaultManifest_CharacterizesOneApplicationPostgresAndNoAuthorityResource()
     {
         EventStackManifest manifest = await BuildDefaultAsync();
@@ -236,8 +279,10 @@ public sealed class RetainedErasureAuthorityManifestTests
         var configuration = new ConfigurationManager();
         configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["DeploymentSecrets:database:primary:username"] = "event",
-            ["DeploymentSecrets:database:primary:password"] = "application-password",
+            ["DeploymentSecrets:database:primary:runtimeUsername"] = "event_runtime",
+            ["DeploymentSecrets:database:primary:runtimePassword"] = "runtime-password",
+            ["DeploymentSecrets:database:primary:migratorUsername"] = "event_migrator",
+            ["DeploymentSecrets:database:primary:migratorPassword"] = "application-password",
             ["DeploymentSecrets:database:primary:database"] = "event",
             ["DeploymentSecrets:setup:token:value"] = "setup",
             ["DeploymentSecrets:keycloak:client:value"] = "keycloak",
@@ -435,8 +480,10 @@ public sealed class RetainedErasureAuthorityManifestTests
             {
                 "secret://database/primary" => new Dictionary<string, string>
                 {
-                    ["username"] = "event",
-                    ["password"] = "application-password",
+                    ["runtimeUsername"] = "event_runtime",
+                    ["runtimePassword"] = "runtime-password-canary",
+                    ["migratorUsername"] = "event_migrator",
+                    ["migratorPassword"] = "application-password",
                     ["database"] = "event"
                 },
                 "secret://setup/token" => new Dictionary<string, string> { ["value"] = "setup" },

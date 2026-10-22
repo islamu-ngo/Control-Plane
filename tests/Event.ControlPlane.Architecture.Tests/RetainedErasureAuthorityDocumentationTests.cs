@@ -53,10 +53,10 @@ public sealed class RetainedErasureAuthorityDocumentationTests
             await Assert.That(security).Contains(required);
         }
 
+        await Assert.That(compatibility).Contains("Provisioning and redeploy are unavailable");
+        await Assert.That(compatibility).Contains("source/schema/immutable-image/migration-lineage");
         await Assert.That(compatibility)
-            .Contains("Public Event runtime support remains in progress");
-        await Assert.That(compatibility)
-            .Contains("select an Event release that actually ships this contract before enabling `RetainedAuthority`");
+            .Contains("Current `RetainedAuthority` manifest assumptions still require alignment");
 
         string recoverySet = await ReadAsync(root, "deploy/backup/control-plane-recovery-set.json");
         string topologies = await ReadAsync(root, "deploy/coolify/control-plane-topologies.json");

@@ -601,7 +601,7 @@ public sealed class ProductionIdentityConfigurationTests
         string? svixToken = null)
     {
         string deploymentSecretsFile = Path.Combine(
-            Path.GetTempPath(),
+            "/tmp", // The production validator requires a root-owned protected parent.
             $"control-plane-identity-validation-{Guid.NewGuid():N}.json");
         await File.WriteAllTextAsync(
             deploymentSecretsFile,

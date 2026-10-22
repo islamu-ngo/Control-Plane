@@ -6,11 +6,99 @@ using Event.ControlPlane.Domain.Infrastructure;
 using Event.ControlPlane.Infrastructure.Provisioning;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
+using System.Text.Json;
 
 namespace Event.ControlPlane.Infrastructure.IntegrationTests;
 
 public sealed class DeploymentSecretConfigurationTests
 {
+    [Test]
+    [Arguments("runtimeUsername", " event_runtime ")]
+    [Arguments("runtimePassword", " runtime-password ")]
+    [Arguments("migratorUsername", "event_migrator ")]
+    [Arguments("migratorPassword", " migrator-password")]
+    [Arguments("database", "event ")]
+    [Category("EventBootstrapConfiguration")]
+    public async Task DatabaseValuesChangedByEventBinding_AreRefusedBeforeSubmission(string field, string value)
+    {
+        var database = new Dictionary<string, string>
+        {
+            ["runtimeUsername"] = "event_runtime",
+            ["runtimePassword"] = "runtime-password",
+            ["migratorUsername"] = "event_migrator",
+            ["migratorPassword"] = "migrator-password",
+            ["database"] = "event"
+        };
+        database[field] = value;
+        string path = await WriteAsync(JsonSerializer.Serialize(new
+        {
+            DeploymentSecrets = new
+            {
+                database = new { primary = database },
+                setup = new { token = new { value = "setup" } },
+                keycloak = new { client = new { value = "keycloak" } }
+            }
+        }));
+        try
+        {
+            var configuration = new ConfigurationManager();
+            configuration["DeploymentSecrets:File"] = path;
+            configuration.AddControlPlaneDeploymentSecrets(required: true);
+            var builder = new EventStackManifestBuilder(new ConfigurationDeploymentSecretResolver(configuration),
+                Options.Create(new EventStackOptions()));
+
+            var result = await builder.BuildAsync(Specification(), "noncanonical-role-payload", CancellationToken.None);
+
+            await Assert.That(result.IsSuccess).IsFalse();
+            await Assert.That(result.Error!.Code).IsEqualTo("deployment_database_roles_not_separated");
+            await Assert.That(result.Error.RedactedMessage).DoesNotContain(value);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Category("EventBootstrapConfiguration")]
+    public async Task LegacyOrSharedDatabaseRolePayload_IsRefusedWithoutDisclosingValues(bool sharedRole)
+    {
+        const string canary = "database-role-secret-canary";
+        string rolePayload = sharedRole
+            ? $$"""
+              , "runtimeUsername":"event", "runtimePassword":"{{canary}}", "migratorUsername":"event", "migratorPassword":"different-{{canary}}"
+              """
+            : string.Empty;
+        string path = await WriteAsync($$$"""
+            {"DeploymentSecrets":{
+              "database":{"primary":{"username":"event","password":"{{{canary}}}","database":"event"{{{rolePayload}}}}},
+              "setup":{"token":{"value":"setup"}},
+              "keycloak":{"client":{"value":"keycloak"}}
+            }}
+            """);
+        try
+        {
+            var configuration = new ConfigurationManager();
+            configuration["DeploymentSecrets:File"] = path;
+            configuration.AddControlPlaneDeploymentSecrets(required: true);
+            var builder = new EventStackManifestBuilder(new ConfigurationDeploymentSecretResolver(configuration),
+                Options.Create(new EventStackOptions()));
+
+            var result = await builder.BuildAsync(Specification(), "invalid-role-payload", CancellationToken.None);
+
+            await Assert.That(result.IsSuccess).IsFalse();
+            await Assert.That(result.Error!.Code).IsEqualTo(sharedRole
+                ? "deployment_database_roles_not_separated" : "deployment_secret_payload_incomplete");
+            await Assert.That(result.Error.RedactedMessage).DoesNotContain(canary);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Test]
     public async Task ComposeJsonFile_ResolvesThroughTheExistingManifestBuilder()
     {
@@ -18,7 +106,11 @@ public sealed class DeploymentSecretConfigurationTests
         string path = await WriteAsync($$"""
             {
               "DeploymentSecrets": {
-                "database": { "primary": { "username": "event", "password": "{{password}}", "database": "event" } },
+                "database": { "primary": {
+                  "runtimeUsername": "event_runtime", "runtimePassword": "{{password}}",
+                  "migratorUsername": "event_migrator", "migratorPassword": "migrator-password-canary",
+                  "database": "event"
+                } },
                 "setup": { "token": { "value": "setup-token-canary" } },
                 "keycloak": { "client": { "value": "keycloak-client-canary" } }
               }
@@ -42,9 +134,10 @@ public sealed class DeploymentSecretConfigurationTests
             await Assert.That(result.IsSuccess).IsTrue();
             await Assert.That(result.Value!.DockerCompose).DoesNotContain(password);
             await Assert.That(result.Value.EnvironmentVariables.Single(value =>
-                value.Key == "POSTGRESQL_PASSWORD").Value).IsEqualTo(password);
+                value.Key == "DATABASE_RUNTIME_PASSWORD").Value).IsEqualTo(password);
             await Assert.That(result.Value.EnvironmentVariables.Where(value =>
-                value.Key is "POSTGRESQL_PASSWORD" or "SETUP_SECRET" or "KEYCLOAK_BLAZOR_CLIENT_SECRET")
+                value.Key is "DATABASE_RUNTIME_PASSWORD" or "DATABASE_MIGRATOR_PASSWORD"
+                    or "SETUP_SECRET" or "KEYCLOAK_BLAZOR_CLIENT_SECRET")
                 .All(value => value.IsSecret)).IsTrue();
         }
         finally
