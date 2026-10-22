@@ -1,0 +1,82 @@
+# ABOUTME: Runs repository-native pull request checks with no provider or deployment authority.
+# ABOUTME: Retains non-release native results and rejects every unexplained skipped test.
+name: Control plane CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: control-plane-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-checks:
+    name: Native checks (non-release)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Locked restore and serialized Release build
+        run: |
+          dotnet restore Event.ControlPlane.slnx --locked-mode
+          dotnet build Event.ControlPlane.slnx --configuration Release --no-restore -m:1 --verbosity quiet
+      - name: Run serial native test modules and inspect skips
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP "pr-checks-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if (Test-Path $root) { throw 'Report directory already exists' }
+          New-Item -ItemType Directory $root | Out-Null
+          $policy = Get-Content deploy/release/required-checks.json -Raw | ConvertFrom-Json
+          $failed = $false
+          foreach ($check in $policy.checks | Where-Object kind -eq trx) {
+            $suite = $check.suite
+            dotnet "tests/$suite/bin/Release/net10.0/$suite.dll" --help | Out-File "$root/$suite-help.txt"
+            if ($LASTEXITCODE -ne 0) { throw 'Native reporter help failed' }
+            dotnet test --project "tests/$suite/$suite.csproj" --configuration Release --no-build --maximum-parallel-tests 1 --minimum-expected-tests $check.minimumCases --treenode-filter '/*/*/*/*[Category!=CandidateEvidence]' --report-trx --report-trx-filename "$suite.trx" --results-directory $root
+            $exitCode = $LASTEXITCODE
+            @{ id = $check.id; exitCode = $exitCode } | ConvertTo-Json | Set-Content "$root/$suite-process.json" -Encoding utf8NoBOM
+            if ($exitCode -ne 0) { $failed = $true }
+            $settings = [System.Xml.XmlReaderSettings]::new()
+            $settings.DtdProcessing = [System.Xml.DtdProcessing]::Prohibit
+            $settings.XmlResolver = $null
+            $reader = [System.Xml.XmlReader]::Create("$root/$suite.trx", $settings)
+            try { $trx = [System.Xml.Linq.XDocument]::Load($reader) } finally { $reader.Dispose() }
+            $ns = [System.Xml.Linq.XNamespace]::Get('http://microsoft.com/schemas/VisualStudio/TeamTest/2010')
+            $definitions = @{}
+            foreach ($definition in $trx.Descendants($ns + 'UnitTest')) { $definitions[$definition.Attribute('id').Value] = $definition.Element($ns + 'TestMethod') }
+            foreach ($result in $trx.Descendants($ns + 'UnitTestResult')) {
+              if ($result.Attribute('outcome').Value -eq 'Passed') { continue }
+              $method = $definitions[$result.Attribute('testId').Value]
+              $identity = $method.Attribute('className').Value + '.' + $method.Attribute('name').Value
+              if ($result.Attribute('outcome').Value -ne 'NotExecuted' -or $identity -cnotin $check.externalCases) { $failed = $true }
+            }
+          }
+          'NON-RELEASE: explicit external Coolify, PostgreSQL and supplied recovery opt-ins may be absent; Q01-Q08 and production admission are pending.' | Set-Content "$root/NON_RELEASE.txt"
+          if ($failed) { throw 'Native checks failed or contained an unexplained skip' }
+      - name: JavaScript scheduling self-check
+        run: node --test tests/Event.ControlPlane.Migration.CharacterizationTests/operation-refresh.test.mjs
+      - name: Private-only boundary
+        run: dotnet run --project tools/Event.ControlPlane.Boundary --configuration Release --no-build -- --root .
+      - name: Retain non-release reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: non-release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pr-checks-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: error
+          retention-days: 7
