@@ -3,7 +3,7 @@
 
 # Control Plane API
 
-Last Updated: 2026-07-13 Europe/Brussels
+Last Updated: 2026-10-19 Europe/Brussels
 
 ## Inbound authentication
 
@@ -52,6 +52,8 @@ HAL is the client source of truth for mutation affordances. Every `POST`, `PUT`,
 
 Authorization absence, denial, and dependency failure are distinct. A missing or wrong-owner resource returns `404`; policy denial of an existing resource returns `403`; inability to obtain a Cerbos decision returns `503` with code `authorization_service_unavailable`. An unavailable or incomplete batch emits no mutation links and never falls back to local rules or Keycloak roles. Self and read links remain ordinary navigation, while clients continue to treat mutation links as the only action authority.
 
+The native OpenAPI transformer declares the `application/problem+json` 503 contract on both protected bearer surfaces, including customer and fleet routes. Anonymous and registration-challenge authentication are not relabeled as bearer authorization. Runtime-document and real HTTP failure tests guard the distinction; generated-client currency is checked separately and does not prove provider availability.
+
 ## Webhook management
 
 `POST /api/webhooks/portal-access` is the only webhook-management operation. It requires the partner-machine onboarding-create policy, creates or reuses the authenticated partner's opaque Svix application mapping, and returns only an absolute HTTPS App Portal URL plus its expiry. The URL expires after 15 minutes and the response carries `Cache-Control: no-store` and `Pragma: no-cache`; neither the Svix API token nor an endpoint signing secret is returned.
@@ -71,6 +73,10 @@ The checked Coolify schema provides typed project, environment, server, service,
 Human operators read the bounded attributed operations projection through `GET /api/fleet`. Closed filters cover customer, registration, Event deployment mode, health, provider reconciliation, unresolved incidents, and evidence freshness; deterministic sort and paging are applied after local evidence enrichment. The response reports when its 500-instance candidate ceiling truncated the projection.
 
 Customer create, update, archive, and restore require `Idempotency-Key`. Update and lifecycle transitions also require the current monotonic revision. Archived customers remain readable with their deployments, instances, operations, incidents, and support evidence at `GET /api/customers/{id}/summary`, but no new profiles, onboarding, deployment provisioning, or managed-instance operations may be scheduled for them. HAL advertises `update`, `archive`, or `restore` only for the current server state.
+
+Human customer mutations and partner-machine customer creation fingerprint their ordered, normalized fields as a JSON string array before SHA-256. Embedded newlines cannot make distinct requests replay one another. Identical retries retain their result; different requests under one key return `409 idempotency_key_conflict`.
+
+This development change intentionally does not recognize the former newline-delimited fingerprint. Existing receipts remain intact and old-format keys conflict, including after expiry; there is no dual-hash replay, automatic reset or purge. Inspect the retained result/customer before choosing a new key so an uncertain previous success is not duplicated. A disposable-database reset requires separate explicit resource-bound approval and is not part of this change.
 
 The active partner owns a finite capacity policy for customers, managed instances per customer, active operations, active onboarding per customer, provider profiles per customer, and operations per deployment. `POST /api/partners/capacity-policy` uses optimistic revision and refuses ceilings below current usage. Every count-and-write path runs under the partner-scoped PostgreSQL transaction advisory lock.
 

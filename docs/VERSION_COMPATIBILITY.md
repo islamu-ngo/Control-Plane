@@ -18,7 +18,15 @@
 | OpenAPI and generated clients | API maintainers | Every contract change | Two deterministic generations and generated-client build |
 | Managed Event retained-erasure authority | Event and Control Plane maintainers | Every managed Event release selection | Typed mode/secret compatibility, separate authority graph, Event migrations, pre-traffic replay, and independent restore evidence |
 
-Public Event runtime support remains in progress. Operators must select an Event release that actually ships this contract before enabling `RetainedAuthority`; Control Plane manifest support alone is not release compatibility evidence.
+## Managed Event support gate
+
+**Provisioning and redeploy are unavailable.** No Event source/schema/immutable-image/migration-lineage tuple currently has the required compatibility and runtime evidence. Release channel, a plausible version label, an imported schema or a provider capability snapshot cannot establish support. There is no allow-unknown switch or legacy exception.
+
+The Application policy rejects direct and dedicated provisioning, including previously approved/queued work and internal dedicated children, and rejects new redeploy admission and worker dispatch. Blocked compatibility participates in the persisted preview approval invariant. Managed-instance HAL does not advertise redeploy. Existing receipts and retained resources are not deleted or reset. Idempotent lifecycle replays retain their recorded results without authorizing another effect.
+
+Restart remains subject to its existing owner, capability, lifecycle and incident checks. Read-only reconciliation of an already dispatched effect remains available; ambiguous dispatch is never retried to discover whether it succeeded. A historical dedicated workflow may finish readback/registration cleanup for an already accepted child, but cannot prepare a new instance, secret or child.
+
+Re-enablement requires the exact source commit, management schema hash, immutable image digest and migration lineage plus non-skipped bootstrap, least-privilege database roles, explicit durable erasure authority, machine registration, configuration and provider convergence evidence. Verify the supported mode/provider/storage/mail combinations and recovery contract before adding any supported tuple. See the [observed reference receipt](provenance/event-management-reference.json) and [alignment programme](../dev/active/event-reference-alignment/event-reference-alignment-plan.md). The receipt is evidence inventory, not runtime authorization. Current `RetainedAuthority` manifest assumptions still require alignment with Event's current topology; they do not prove a usable managed release.
 
 ## Upgrade procedure
 

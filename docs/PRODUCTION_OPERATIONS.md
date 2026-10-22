@@ -3,7 +3,7 @@
 
 # Production Operations
 
-Last Updated: 2026-07-19 Europe/Brussels
+Last Updated: 2026-10-18 Europe/Brussels
 
 ## Scope and authority
 
@@ -31,14 +31,20 @@ Create `CONTROL_PLANE_DEPLOYMENT_SECRETS_FILE` outside the repository with numer
   "DeploymentSecrets": {
     "database": {
       "primary": {
-        "username": "managed-secret-value",
-        "password": "managed-secret-value",
+        "runtimeUsername": "event_runtime",
+        "runtimePassword": "independent-runtime-secret",
+        "migratorUsername": "event_migrator",
+        "migratorPassword": "independent-migrator-secret",
         "database": "managed-secret-value"
       }
     }
   }
 }
 ```
+
+This is a breaking development payload contract: the old `username`/`password` pair is insufficient. Runtime and migrator names and passwords must differ. Values must not contain NUL or surrounding whitespace: Event trims them, while PostgreSQL initialization uses literal values. Reject mismatched inputs rather than silently rewriting credentials. The managed manifest explicitly selects Event's `Environment` secret provider; only the API receives `Database:Runtime` credentials, only the migration job receives `Database:Migrator` credentials, and the UI receives no database configuration. Plaintext exists only in the transient protected provider submission, never Compose or diagnostics.
+
+**Managed bootstrap remains unproven and provision/redeploy remain disabled** by the [compatibility gate](VERSION_COMPATIBILITY.md). The current PostgreSQL graph initializes the migrator as its bootstrap administrator; it does not provision or grant the separate runtime login. Do not work around this with a shared login or broad grants: a reviewed Event-owned role/bootstrap contract and disposable startup/least-privilege proof are still required. `TlsMode=Prefer` matches the bundled internal PostgreSQL transport; it is not a claim of encrypted external database transport. Erasure authority, provider selection and registration also require their separately tracked acceptance evidence.
 
 Prepare a newly written source before Compose can observe it, then atomically replace the active file. The protected parent and candidate creation require host privilege; the candidate begins as mode `0600` and is never group/world readable before its final ownership and `0440` mode are applied:
 

@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "capturedOn": "2026-10-18",
+  "purpose": "Local source observation, not deployment authorization or a supported runtime tuple.",
+  "source": {
+    "remote": "https://github.com/islamu-ngo/Event.git",
+    "branch": "develop",
+    "commit": "ac6e6a123c1ab9b32c16ab00e50e813bea29272f",
+    "workingTreeClean": true,
+    "remoteFreshnessVerified": false
+  },
+  "artifacts": [
+    {
+      "path": "schemas/openapi_islamu-event.json",
+      "sha256": "e7eab24ad6f371cca9e0f37b043501afe480292b871410c3c2c3071109e26772",
+      "generated": true,
+      "regeneratedForThisObservation": false
+    },
+    {
+      "path": "src/Event.MigrationService/Program.cs",
+      "sha256": "8f48fb697488fcba30907a96a6f9390b203b581f914fb1bff32b86b28d1aa828",
+      "generated": false
+    },
+    {
+      "path": "src/Explore.Persistence/Database/PrimaryDatabaseProviderComposition.cs",
+      "sha256": "512507eafad910c2425f92793f373bf7c2140ab2c4c87982589ae18c6dbad736",
+      "generated": false
+    }
+  ],
+  "runtimeEvidence": {
+    "immutableImageDigests": null,
+    "migrationLineage": null,
+    "migrationLineageStatus": "Unverified; no retained-state transition or restore proof was executed.",
+    "bootstrapVerified": false,
+    "authorityDurabilityVerified": false,
+    "registrationVerified": false,
+    "providerConvergenceVerified": false
+  },
+  "supportedTuples": [],
+  "supportGate": "Refuse new provisioning and redeploy, including previously queued work; restart and read-only reconciliation retain their separate safety checks."
+}

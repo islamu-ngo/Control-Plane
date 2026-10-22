@@ -3,7 +3,7 @@
 
 # Build and verification
 
-Use the exact SDK in `global.json`. There is no shell task runner, scripting framework, or compatibility shim. Checks are C# tests; contract generation is an explicit MSBuild target; the boundary verifier is the sole standalone maintenance tool. Historical plans and dated provenance observations retain their original commands, not current instructions.
+Use the exact SDK in `global.json`. There is no shell task runner, scripting framework, or compatibility shim. Application checks are C# tests; the browser refresh module has a platform-only JavaScript self-check. Contract generation is an explicit MSBuild target; the boundary verifier is the sole standalone maintenance tool. Historical plans and dated provenance observations retain their original commands, not current instructions.
 
 ## Release gate
 
@@ -13,9 +13,12 @@ From the repository root:
 dotnet restore Event.ControlPlane.slnx --locked-mode
 dotnet build Event.ControlPlane.slnx --configuration Release --no-restore -m:1
 dotnet test --solution Event.ControlPlane.slnx --configuration Release --no-build --max-parallel-test-modules 1
+node --test tests/Event.ControlPlane.Migration.CharacterizationTests/operation-refresh.test.mjs
 ```
 
 Build serially because aliased project references can otherwise race when writing the same outputs. Test modules run serially to avoid shared provider-resource contention. Docker, its Buildx plugin, network access to pinned registries, and the existing real-provider prerequisites are required. Missing infrastructure fails its tests; do not treat a filtered local run as release approval. Existing explicitly opt-in external-provider scenarios retain their prerequisites.
+
+The module self-check uses Node.js 22 or newer's built-in test/assert modules, with no package install. It exercises deterministic single-flight scheduling, generation changes, disconnect, terminal and disposal behavior. The deployment component tests exercise the real inbound callback and cancellation/identity fences; `CircuitBearerContinuityTests` separately exercise protected-session freshness and escaped-work denial. None replaces a real authenticated browser/circuit run.
 
 | Protection | Implementation |
 |---|---|
@@ -27,6 +30,14 @@ Build serially because aliased project references can otherwise race when writin
 | Recovery-set integrity, release binding, hostile input rejection | `RecoverySetTests`; supplied input is category `RecoverySet` |
 | Real process death after credential deletion and durable restart settlement | `CredentialCrashRecoveryTests` (`Docker`) and its subprocess harness |
 | Real provider failure/recovery and application behavior | Existing API, infrastructure, persistence, Blazor, migration, and platform-dependency suites |
+
+## Bounded selector regression checks
+
+```sh
+dotnet test --project tests/Event.ControlPlane.Migration.CharacterizationTests/Event.ControlPlane.Migration.CharacterizationTests.csproj --configuration Release --treenode-filter '/*/*/*/*[Category=BoundedSelectorPaging]' --minimum-expected-tests 12
+```
+
+These exercise real-page later selection beyond 20/50/100 items, bounded page calls, readable retained identity, revoked targets, cancellation, disposal and late success/failure after a changed parent target. They do not prove real-browser accessibility, URL-state restoration or every page-level asynchronous-load path. The full characterization suite remains required.
 
 ## Contract generation
 
