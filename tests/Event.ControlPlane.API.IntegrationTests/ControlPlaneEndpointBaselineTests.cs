@@ -312,6 +312,13 @@ public sealed class ControlPlaneEndpointBaselineTests
             contracts.Add((StatusCodes.Status504GatewayTimeout, ["application/problem+json"]));
         }
 
+        if (endpoint.Metadata.GetMetadata<IAllowAnonymous>() is null
+            && endpoint.Metadata.GetMetadata<IAuthorizeData>() is not null
+            && endpoint.Metadata.GetMetadata<RegistrationChallengeAuthenticationMetadata>() is null)
+        {
+            contracts.Add((StatusCodes.Status503ServiceUnavailable, ["application/problem+json"]));
+        }
+
         return contracts
             .GroupBy(contract => contract.StatusCode)
             .Select(group => $"{group.Key}:{string.Join(',', group

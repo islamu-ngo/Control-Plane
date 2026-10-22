@@ -148,6 +148,7 @@ public static class ControlPlaneOpenApiExtensions
                     return Task.CompletedTask;
                 }
 
+                AddProblemResponse(operation, context.Document!, "503", "Authorization Service Unavailable");
                 operation.Security ??= [];
                 var policy = metadata.OfType<IAuthorizeData>()
                     .Select(value => value.Policy)

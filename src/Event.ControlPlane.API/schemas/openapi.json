@@ -110,6 +110,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -191,6 +201,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -289,6 +309,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -414,6 +444,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -514,6 +554,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -640,6 +690,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -721,6 +781,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -846,6 +916,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -906,6 +986,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1010,6 +1100,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1080,6 +1180,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1194,6 +1304,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1264,6 +1384,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1374,6 +1504,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1455,6 +1595,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1580,6 +1730,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1698,6 +1858,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1809,6 +1979,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1942,6 +2122,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2068,6 +2258,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2137,6 +2337,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2215,6 +2425,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2339,6 +2559,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2456,6 +2686,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2547,6 +2787,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2652,6 +2902,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2743,6 +3003,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2866,6 +3136,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2975,6 +3255,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3098,6 +3388,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3214,6 +3514,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3305,6 +3615,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3422,6 +3742,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3639,6 +3969,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3746,6 +4086,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3835,6 +4185,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4071,6 +4431,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4320,6 +4690,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4429,6 +4809,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4790,6 +5180,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4850,6 +5250,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4947,6 +5357,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5061,6 +5481,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5144,6 +5574,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5362,6 +5802,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5643,6 +6093,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5711,6 +6171,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5772,6 +6242,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6522,6 +7002,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6708,6 +7198,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6814,6 +7314,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7154,6 +7664,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -7270,6 +7790,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -7331,6 +7861,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7416,6 +7956,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -7484,6 +8034,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -7545,6 +8105,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7665,6 +8235,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -7763,6 +8343,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7896,6 +8486,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -7975,6 +8575,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8108,6 +8718,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -8234,6 +8854,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -8325,6 +8955,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8450,6 +9090,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -8529,6 +9179,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8627,6 +9287,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8762,6 +9432,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -8890,6 +9570,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -8950,6 +9640,16 @@
           },
           "504": {
             "description": "Gateway Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authorization Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {

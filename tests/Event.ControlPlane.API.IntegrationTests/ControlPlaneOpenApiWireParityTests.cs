@@ -143,6 +143,41 @@ public sealed class ControlPlaneOpenApiWireParityTests
         }
     }
 
+    [Test]
+    [Category("AuthorizationContractParity")]
+    public async Task BearerOperations_DeclareAuthorizationUnavailableAsProblemDetails()
+    {
+        using JsonDocument document = await GenerateDocumentAsync();
+        JsonElement[] operations = document.RootElement.GetProperty("paths")
+            .EnumerateObject()
+            .SelectMany(path => path.Value.EnumerateObject())
+            .Where(operation => operation.Name is "get" or "post" or "put" or "patch" or "delete")
+            .Select(operation => operation.Value)
+            .Where(operation => operation.TryGetProperty("security", out JsonElement security)
+                && security.EnumerateArray().Any(requirement =>
+                    requirement.TryGetProperty("humanBearer", out _)
+                    || requirement.TryGetProperty("partnerMachineBearer", out _)))
+            .ToArray();
+
+        await Assert.That(operations).IsNotEmpty();
+        foreach (string scheme in new[] { "humanBearer", "partnerMachineBearer" })
+        {
+            await Assert.That(operations.Any(operation => operation.GetProperty("security")
+                    .EnumerateArray().Any(requirement => requirement.TryGetProperty(scheme, out _))))
+                .IsTrue();
+        }
+
+        foreach (JsonElement operation in operations)
+        {
+            JsonElement responses = operation.GetProperty("responses");
+            await AssertProblemResponseAsync(responses, "503");
+            await Assert.That(responses.GetProperty("503").GetProperty("content")
+                    .GetProperty("application/problem+json").GetProperty("schema")
+                    .GetProperty("$ref").GetString())
+                .IsEqualTo("#/components/schemas/ProblemDetails");
+        }
+    }
+
     private static async Task AssertProblemResponseAsync(JsonElement responses, string status)
     {
         await Assert.That(responses.TryGetProperty(status, out JsonElement response)).IsTrue();
