@@ -121,12 +121,10 @@
 
         <ControlPlanePanel Title="Fleet operations" Description="Health, provider reconciliation, freshness, and unresolved incidents">
             <form class="control-plane-fleet__filters" @onsubmit="ApplyFiltersAsync" @onsubmit:preventDefault>
-                <MudSelect T="Guid?" Label="Customer" Variant="Variant.Outlined" Clearable="true" @bind-Value="_customerFilter">
-                    @foreach (var customer in _customers?.Value?.Items ?? [])
-                    {
-                        <MudSelectItem T="Guid?" Value="@customer.Id">@customer.DisplayName</MudSelectItem>
-                    }
-                </MudSelect>
+                <ControlPlanePagedSelector TItem="ControlPlaneCustomer" Label="Customer" Clearable="true"
+                                           @bind-Value="_customerFilter" LoadPage="CustomerService.ListAsync"
+                                           ValidateSelection="ValidateCustomerAsync"
+                                           ItemId="@(item => item.Id)" ItemLabel="@(item => item.DisplayName)" />
                 <MudSelect T="ControlPlaneInstanceHealthState?" Label="Health" Variant="Variant.Outlined" Clearable="true" @bind-Value="_healthFilter">
                     @foreach (var state in Enum.GetValues<ControlPlaneInstanceHealthState>())
                     {
@@ -252,7 +250,7 @@
         if (_partnerContext.IsSuccess && _partnerContext.Value?.Partner is not null)
         {
             Task<ControlPlaneResult<ControlPlanePage<ControlPlaneCustomer>>> customers =
-                CustomerService.ListAsync(pageSize: 100);
+                CustomerService.ListAsync(pageSize: 1);
             Task<ControlPlaneResult<ControlPlanePage<ControlPlaneCoolifyConnection>>> connections =
                 InfrastructureService.ListAsync(pageSize: 1);
             Task<ControlPlaneResult<ControlPlanePage<ControlPlaneDeployment>>> deployments =
@@ -380,4 +378,7 @@
 
     private static string DisplayCount<T>(ControlPlaneResult<ControlPlanePage<T>>? result) =>
         result?.IsSuccess == true ? result.Value!.TotalCount.ToString("N0") : "Unavailable";
+
+    private async Task<bool> ValidateCustomerAsync(Guid id, CancellationToken cancellationToken) =>
+        await CustomerService.GetAsync(id, cancellationToken) is { IsSuccess: true, Value: { } item } && item.Id == id;
 }

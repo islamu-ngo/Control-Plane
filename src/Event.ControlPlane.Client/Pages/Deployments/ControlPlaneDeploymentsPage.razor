@@ -2,12 +2,13 @@
 @* ABOUTME: Renders every mutation only from exact collection, deployment, or revision HAL links. *@
 
 @page "/admin/instance/deployments"
-@implements IDisposable
+@implements IAsyncDisposable
+@using Microsoft.JSInterop
 @inject IControlPlaneDeploymentService DeploymentService
 @inject IControlPlaneCustomerService CustomerService
 @inject IControlPlaneInfrastructureService InfrastructureService
 @inject IDialogService Dialogs
-@inject TimeProvider TimeProvider
+@inject IJSRuntime Javascript
 
 <PageTitle>Control Plane Deployments</PageTitle>
 
@@ -42,28 +43,14 @@
     {
         <ControlPlanePanel Title="New deployment preview">
             <div class="control-plane-deployments__envelope">
-                <MudSelect T="Guid"
-                           @bind-Value="_customerAccountId"
-                           Label="Customer"
-                           Variant="Variant.Outlined"
-                           Margin="Margin.Dense"
-                           Required="true">
-                    @foreach (var customer in Customers.Items)
-                    {
-                        <MudSelectItem T="Guid" Value="@customer.Id">@customer.DisplayName</MudSelectItem>
-                    }
-                </MudSelect>
-                <MudSelect T="Guid"
-                           @bind-Value="_infrastructureConnectionId"
-                           Label="Coolify connection"
-                           Variant="Variant.Outlined"
-                           Margin="Margin.Dense"
-                           Required="true">
-                    @foreach (var connection in Connections.Items)
-                    {
-                        <MudSelectItem T="Guid" Value="@connection.Id">@connection.Endpoint.Host / @connection.TeamReference</MudSelectItem>
-                    }
-                </MudSelect>
+                <ControlPlanePagedSelector TItem="ControlPlaneCustomer" Label="Customer" Required="true"
+                                           Value="@SelectedCustomerId" ValueChanged="@(id => _customerAccountId = id ?? Guid.Empty)"
+                                           LoadPage="CustomerService.ListAsync" ValidateSelection="ValidateCustomerAsync"
+                                           ItemId="@(item => item.Id)" ItemLabel="@(item => item.DisplayName)" Disabled="@IsBusy" />
+                <ControlPlanePagedSelector TItem="ControlPlaneCoolifyConnection" Label="Coolify connection" Required="true"
+                                           Value="@SelectedConnectionId" ValueChanged="@(id => _infrastructureConnectionId = id ?? Guid.Empty)"
+                                           LoadPage="InfrastructureService.ListAsync" ValidateSelection="ValidateConnectionAsync"
+                                           ItemId="@(item => item.Id)" ItemLabel="@(item => $"{item.Endpoint.Host} / {item.TeamReference}")" Disabled="@IsBusy" />
                 <MudTextField @bind-Value="_displayName"
                               Label="Display name"
                               Variant="Variant.Outlined"
@@ -425,10 +412,7 @@
 </div>
 
 @code {
-    private static readonly TimeSpan OperationPollingInterval = TimeSpan.FromSeconds(2);
     private ControlPlaneResult<ControlPlanePage<ControlPlaneDeployment>>? _deploymentsResult;
-    private ControlPlaneResult<ControlPlanePage<ControlPlaneCustomer>>? _customersResult;
-    private ControlPlaneResult<ControlPlanePage<ControlPlaneCoolifyConnection>>? _connectionsResult;
     private ControlPlaneResult<ControlPlaneDeployment>? _selectedDeploymentResult;
     private ControlPlaneResult<ControlPlaneDeploymentRevision>? _revisionResult;
     private ControlPlaneResult<ControlPlaneProvisioningOperation>? _provisioningOperationResult;
@@ -445,6 +429,12 @@
     private bool _operationFailed;
     private CancellationTokenSource? _operationPollingCancellation;
     private long _operationPollingGeneration;
+    private IJSObjectReference? _refreshModule;
+    private IJSObjectReference? _refreshScheduler;
+    private DotNetObjectReference<ControlPlaneDeploymentsPage>? _refreshReference;
+    private bool _refreshSchedulerDirty;
+    private bool _operationRefreshInFlight;
+    private bool _automaticRefreshUnavailable;
     private bool _disposed;
 
     private static ControlPlanePage<T> EmptyPage<T>() =>
@@ -453,11 +443,14 @@
     private ControlPlanePage<ControlPlaneDeployment> Deployments =>
         _deploymentsResult?.Value ?? EmptyPage<ControlPlaneDeployment>();
 
-    private ControlPlanePage<ControlPlaneCustomer> Customers =>
-        _customersResult?.Value ?? EmptyPage<ControlPlaneCustomer>();
+    private Guid? SelectedCustomerId => _customerAccountId == Guid.Empty ? null : _customerAccountId;
+    private Guid? SelectedConnectionId => _infrastructureConnectionId == Guid.Empty ? null : _infrastructureConnectionId;
 
-    private ControlPlanePage<ControlPlaneCoolifyConnection> Connections =>
-        _connectionsResult?.Value ?? EmptyPage<ControlPlaneCoolifyConnection>();
+    private async Task<bool> ValidateCustomerAsync(Guid id, CancellationToken cancellationToken) =>
+        await CustomerService.GetAsync(id, cancellationToken) is { IsSuccess: true, Value: { } item } && item.Id == id;
+
+    private async Task<bool> ValidateConnectionAsync(Guid id, CancellationToken cancellationToken) =>
+        await InfrastructureService.GetAsync(id, cancellationToken) is { IsSuccess: true, Value: { } item } && item.Id == id;
 
     private ControlPlaneDeployment? CurrentDeployment => _selectedDeploymentResult?.Value;
     private ControlPlaneDeploymentRevision? CurrentRevision => _revisionResult?.Value;
@@ -497,14 +490,14 @@
     private async Task ReloadAsync()
     {
         _isBusy = true;
-        var deploymentsTask = DeploymentService.ListAsync(_pageNumber, 50);
-        var customersTask = CustomerService.ListAsync();
-        var connectionsTask = InfrastructureService.ListAsync();
-        await Task.WhenAll(deploymentsTask, customersTask, connectionsTask);
-        _deploymentsResult = await deploymentsTask;
-        _customersResult = await customersTask;
-        _connectionsResult = await connectionsTask;
-        _isBusy = false;
+        try
+        {
+            _deploymentsResult = await DeploymentService.ListAsync(_pageNumber, 50);
+        }
+        finally
+        {
+            _isBusy = false;
+        }
     }
 
     private void ToggleCreate()
@@ -729,7 +722,7 @@
 
     private async Task RefreshOperationAsync()
     {
-        if (CurrentOperation is null)
+        if (CurrentOperation is null || IsBusy || _operationRefreshInFlight)
         {
             return;
         }
@@ -1130,73 +1123,118 @@
             return;
         }
 
-        var cancellation = new CancellationTokenSource();
-        _operationPollingCancellation = cancellation;
-        long generation = _operationPollingGeneration;
-        _ = PollOperationAsync(
-            deployment.Id,
-            operation,
-            generation,
-            cancellation.Token);
+        _operationPollingCancellation = new CancellationTokenSource();
+        _refreshSchedulerDirty = true;
     }
 
-    private async Task PollOperationAsync(
-        Guid deploymentId,
-        ControlPlaneProvisioningOperation operation,
-        long generation,
-        CancellationToken cancellationToken)
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (_disposed || _automaticRefreshUnavailable
+            || (_refreshModule is null && _operationPollingCancellation is null))
+        {
+            return;
+        }
+
         try
         {
-            while (!IsTerminalOperation(operation)
-                && HasOperationLink(operation, ControlPlaneLinkRelations.Self))
+            if (_refreshModule is null)
             {
-                await Task.Delay(
-                    OperationPollingInterval,
-                    TimeProvider,
-                    cancellationToken);
-                if (!IsCurrentPollingOperation(generation, deploymentId, operation.Id))
+                _refreshReference = DotNetObjectReference.Create(this);
+                _refreshModule = await Javascript.InvokeAsync<IJSObjectReference>(
+                    "import", "./_content/Event.ControlPlane.Client/js/operation-refresh.js");
+                if (_disposed)
                 {
+                    await _refreshModule.DisposeAsync();
                     return;
                 }
 
-                if (IsBusy)
+                _refreshScheduler = await _refreshModule.InvokeAsync<IJSObjectReference>(
+                    "create", _refreshReference);
+                if (_disposed)
                 {
-                    continue;
-                }
-
-                var result = await DispatchOperationAsync(
-                    operation,
-                    ControlPlaneLinkRelations.Self,
-                    busy: false,
-                    () => DeploymentService.GetOperationAsync(operation.Id, cancellationToken));
-                if (result is null
-                    || !IsCurrentPollingOperation(generation, deploymentId, operation.Id))
-                {
+                    await _refreshScheduler.InvokeVoidAsync("dispose");
+                    await _refreshScheduler.DisposeAsync();
                     return;
                 }
-
-                if (!result.IsSuccess || result.Value is null)
-                {
-                    continue;
-                }
-
-                var returnedOperation = result.Value;
-                if (returnedOperation.Id != operation.Id
-                    || !IsDirectDeploymentOperation(deploymentId, returnedOperation))
-                {
-                    _provisioningOperationResult = IdentityMismatch<ControlPlaneProvisioningOperation>();
-                    StateHasChanged();
-                    return;
-                }
-
-                operation = returnedOperation;
-                _provisioningOperationResult = result;
-                StateHasChanged();
             }
+
+            if (_refreshSchedulerDirty && _refreshScheduler is not null)
+            {
+                _refreshSchedulerDirty = false;
+                await _refreshScheduler.InvokeVoidAsync("watch",
+                    _operationPollingCancellation is not null ? _operationPollingGeneration : (long?)null);
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            StopOperationPolling();
+        }
+        catch (JSException)
+        {
+            _automaticRefreshUnavailable = true;
+            StopOperationPolling();
+            SetOperationMessage("Automatic refresh is unavailable. Use Refresh to read current state.", failed: true);
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    [JSInvokable]
+    public async Task<bool> RefreshOperationFromBrowserAsync(long generation)
+    {
+        if (CurrentDeployment is not { } deployment
+            || CurrentOperation is not { } operation
+            || _operationPollingCancellation is null
+            || !IsCurrentPollingOperation(generation, deployment.Id, operation.Id)
+            || IsTerminalOperation(operation)
+            || !HasOperationLink(operation, ControlPlaneLinkRelations.Self))
+        {
+            return false;
+        }
+
+        if (IsBusy || _operationRefreshInFlight)
+        {
+            return true;
+        }
+
+        _operationRefreshInFlight = true;
+        var cancellationToken = _operationPollingCancellation.Token;
+        try
+        {
+            // The inbound JS invocation supplies activity; renderer dispatch alone is not authority.
+            var result = await DispatchOperationAsync(
+                operation,
+                ControlPlaneLinkRelations.Self,
+                busy: false,
+                () => DeploymentService.GetOperationAsync(operation.Id, cancellationToken));
+            if (result is null || !IsCurrentPollingOperation(generation, deployment.Id, operation.Id))
+            {
+                return false;
+            }
+
+            _provisioningOperationResult = result.IsSuccess && result.Value is { } returnedOperation
+                && (returnedOperation.Id != operation.Id
+                    || !IsDirectDeploymentOperation(deployment.Id, returnedOperation))
+                    ? IdentityMismatch<ControlPlaneProvisioningOperation>()
+                    : result;
+            bool keepRefreshing = _provisioningOperationResult.IsSuccess
+                && CurrentOperation is { } current
+                && !IsTerminalOperation(current)
+                && HasOperationLink(current, ControlPlaneLinkRelations.Self);
+            if (!keepRefreshing)
+            {
+                StopOperationPolling();
+            }
+
+            await InvokeAsync(StateHasChanged);
+            return keepRefreshing;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            return false;
+        }
+        finally
+        {
+            _operationRefreshInFlight = false;
         }
     }
 
@@ -1209,6 +1247,7 @@
     private void StopOperationPolling()
     {
         _operationPollingGeneration++;
+        _refreshSchedulerDirty = true;
         var cancellation = _operationPollingCancellation;
         _operationPollingCancellation = null;
         if (cancellation is null)
@@ -1234,9 +1273,34 @@
         && operation.ManagedEventInstanceId is null
         && operation.Kind == ControlPlaneProvisioningOperationKind.Provision;
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         _disposed = true;
         StopOperationPolling();
+        try
+        {
+            if (_refreshScheduler is not null)
+            {
+                await _refreshScheduler.InvokeVoidAsync("dispose");
+                await _refreshScheduler.DisposeAsync();
+            }
+
+            if (_refreshModule is not null)
+            {
+                await _refreshModule.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        finally
+        {
+            _refreshReference?.Dispose();
+        }
     }
 }

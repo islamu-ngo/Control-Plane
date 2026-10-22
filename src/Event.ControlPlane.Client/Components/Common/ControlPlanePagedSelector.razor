@@ -1,0 +1,170 @@
+@* ABOUTME: Pages authorized selector items without fetching or retaining the entire fleet. *@
+@* ABOUTME: Retains only the selected item and fences cancelled, superseded and disposed reads. *@
+
+@typeparam TItem where TItem : class
+@implements IDisposable
+
+<div aria-busy="@_loading.ToString().ToLowerInvariant()">
+    <MudSelect T="Guid?" Label="@Label" Variant="Variant.Outlined" Margin="Margin.Dense"
+               Value="@Value" ValueChanged="SelectAsync" Clearable="@Clearable" ToStringFunc="DisplayLabel"
+               Disabled="@(Disabled || _loading || _failed)" Required="@Required">
+        @if (_selected is not null && !Items.Any(item => ItemId(item) == ItemId(_selected)))
+        {
+            <MudSelectItem T="Guid?" Value="@ItemId(_selected)">@ItemLabel(_selected)</MudSelectItem>
+        }
+        @foreach (var item in Items)
+        {
+            <MudSelectItem T="Guid?" Value="@ItemId(item)" @key="ItemId(item)">@ItemLabel(item)</MudSelectItem>
+        }
+    </MudSelect>
+    <nav aria-label="@($"{Label} pages")">
+        <ControlPlaneActionButton Size="Size.Small" Variant="Variant.Text"
+                                  Disabled="@(Disabled || _loading || _pageNumber <= 1)"
+                                  AriaLabel="@($"Previous {Label} page")"
+                                  OnClick="@(() => LoadAsync(_pageNumber - 1))">Previous</ControlPlaneActionButton>
+        <span>Page @_pageNumber@(_page is null ? "" : $" of {Math.Max(1, _page.TotalPages)}")</span>
+        <ControlPlaneActionButton Size="Size.Small" Variant="Variant.Text"
+                                  Disabled="@(Disabled || _loading || _page is null || _pageNumber >= _page.TotalPages)"
+                                  AriaLabel="@($"Next {Label} page")"
+                                  OnClick="@(() => LoadAsync(_pageNumber + 1))">Next</ControlPlaneActionButton>
+        <ControlPlaneActionButton Size="Size.Small" Variant="Variant.Text" Disabled="@Disabled"
+                                  AriaLabel="@($"Refresh {Label} choices")"
+                                  OnClick="@(() => LoadAsync(_pageNumber))">Refresh</ControlPlaneActionButton>
+    </nav>
+    @if (_failed)
+    {
+        <p role="alert">@Label choices are unavailable. Refresh to retry.</p>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public Func<int, int, CancellationToken, Task<ControlPlaneResult<ControlPlanePage<TItem>>>> LoadPage { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<Guid, CancellationToken, Task<bool>> ValidateSelection { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<TItem, Guid> ItemId { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<TItem, string> ItemLabel { get; set; } = default!;
+    [Parameter] public Guid? Value { get; set; }
+    [Parameter] public EventCallback<Guid?> ValueChanged { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public bool Required { get; set; }
+    [Parameter] public bool Clearable { get; set; }
+    [Parameter] public int PageSize { get; set; } = 50;
+
+    private ControlPlanePage<TItem>? _page;
+    private TItem? _selected;
+    private int _pageNumber = 1;
+    private long _generation;
+    private bool _loading;
+    private bool _failed;
+    private bool _disposed;
+    private CancellationTokenSource? _cancellation;
+    private IReadOnlyList<TItem> Items => _page?.Items ?? [];
+
+    protected override Task OnInitializedAsync() => LoadAsync(1);
+
+    protected override void OnParametersSet()
+    {
+        if (_selected is not null && ItemId(_selected) != Value) _selected = null;
+    }
+
+    private string DisplayLabel(Guid? id)
+    {
+        var item = Items.FirstOrDefault(item => ItemId(item) == id)
+            ?? (_selected is not null && ItemId(_selected) == id ? _selected : null);
+        return item is null ? "" : ItemLabel(item);
+    }
+
+    private async Task LoadAsync(int pageNumber)
+    {
+        if (_disposed || pageNumber < 1) return;
+        _cancellation?.Cancel();
+        _cancellation?.Dispose();
+        var cancellation = _cancellation = new CancellationTokenSource();
+        var generation = ++_generation;
+        var selectedId = Value;
+        _loading = true;
+        _failed = false;
+        try
+        {
+            var result = await LoadPage(pageNumber, Math.Clamp(PageSize, 1, 50), cancellation.Token);
+            if (!IsCurrent(generation) || Value != selectedId) return;
+            if (!result.IsSuccess || result.Value is not { } page || page.PageNumber != pageNumber
+                || page.Items.Count > Math.Clamp(PageSize, 1, 50))
+            {
+                await FailAsync();
+                return;
+            }
+
+            _pageNumber = pageNumber;
+            _page = page;
+            if (selectedId is { } id)
+            {
+                var allowed = await ValidateSelection(id, cancellation.Token);
+                if (!IsCurrent(generation) || Value != selectedId) return;
+                if (!allowed)
+                {
+                    _selected = null;
+                    await ValueChanged.InvokeAsync(null);
+                }
+                else
+                {
+                    _selected = Items.FirstOrDefault(item => ItemId(item) == id) ?? _selected;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException)
+        {
+            if (IsCurrent(generation) && Value == selectedId) await FailAsync();
+        }
+        finally
+        {
+            if (IsCurrent(generation)) _loading = false;
+        }
+    }
+
+    private async Task SelectAsync(Guid? id)
+    {
+        if (_disposed || Disabled || _loading || _failed || id == Value) return;
+        var item = Items.FirstOrDefault(item => ItemId(item) == id);
+        if (id is not null && item is null) return;
+        var generation = _generation;
+        var previousValue = Value;
+        var cancellation = _cancellation!;
+        _loading = true;
+        try
+        {
+            var allowed = id is null || await ValidateSelection(id.Value, cancellation.Token);
+            if (!IsCurrent(generation) || Value != previousValue) return;
+            _selected = allowed ? item : null;
+            await ValueChanged.InvokeAsync(allowed ? id : null);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException)
+        {
+            if (IsCurrent(generation) && Value == previousValue) await FailAsync();
+        }
+        finally
+        {
+            if (IsCurrent(generation)) _loading = false;
+        }
+    }
+
+    private async Task FailAsync()
+    {
+        _failed = true;
+        _page = null;
+        _selected = null;
+        if (Value is not null) await ValueChanged.InvokeAsync(null);
+    }
+
+    private bool IsCurrent(long generation) => !_disposed && generation == _generation;
+
+    public void Dispose()
+    {
+        _disposed = true;
+        ++_generation;
+        _cancellation?.Cancel();
+        _cancellation?.Dispose();
+    }
+}

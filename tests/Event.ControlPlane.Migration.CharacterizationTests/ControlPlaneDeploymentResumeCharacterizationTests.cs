@@ -3,6 +3,7 @@
 
 using Bunit;
 using Event.ControlPlane.Client.Contracts;
+using Event.ControlPlane.Client.Pages.Deployments;
 using Event.ControlPlane.Client.Services;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
@@ -67,9 +68,10 @@ public sealed partial class ControlPlanePageRenderingCharacterizationTests
     }
 
     [Test]
-    public async Task Deployments_FreshSelectionAutomaticallyPollsUntilTerminalWithoutReplay()
+    [TUnit.Core.Category("OperationRefreshAuthority")]
+    public async Task Deployments_FreshInboundCallbackRefreshesUntilTerminalWithoutServerTimerOrReplay()
     {
-        await using var context = CreateContext();
+        await using var context = CreateContext(out var scheduler);
         var timeProvider = new ManualPollingTimeProvider();
         context.Services.AddSingleton<TimeProvider>(timeProvider);
         var deploymentId = Guid.Parse("01980b25-6400-7000-8000-000000000445");
@@ -119,20 +121,19 @@ public sealed partial class ControlPlanePageRenderingCharacterizationTests
         var page = context.Render(Page("ControlPlaneDeploymentsPage"));
         page.Find("button[aria-label='Review Polling deployment']").Click();
 
-        await Assert.That(timeProvider.PendingDelayCount).IsEqualTo(1);
-        await Assert.That(timeProvider.LastDelay).IsEqualTo(TimeSpan.FromSeconds(2));
+        await Assert.That(timeProvider.PendingDelayCount).IsEqualTo(0);
+        await Assert.That(timeProvider.LastDelay).IsNull();
         await Assert.That(proxy.Calls.GetValueOrDefault(
             nameof(IControlPlaneDeploymentService.GetOperationAsync))).IsEqualTo(0);
-        await Assert.That(timeProvider.AdvanceNext()).IsTrue();
-        page.WaitForAssertion(() =>
-        {
-            if (proxy.Calls.GetValueOrDefault(
-                    nameof(IControlPlaneDeploymentService.GetOperationAsync)) != 1
-                || !page.Markup.Contains("Succeeded", StringComparison.Ordinal))
-            {
-                throw new InvalidOperationException("Automatic polling did not render the terminal operation.");
-            }
-        });
+        var component = page.FindComponent<ControlPlaneDeploymentsPage>().Instance;
+        long generation = (long)scheduler.Invocations.Last(call => call.Identifier == "watch").Arguments.Single()!;
+        bool keepRefreshing = await page.InvokeAsync(() => component.RefreshOperationFromBrowserAsync(generation));
+        await Assert.That(keepRefreshing).IsFalse();
+        await Assert.That(proxy.Calls.GetValueOrDefault(
+            nameof(IControlPlaneDeploymentService.GetOperationAsync))).IsEqualTo(1);
+        await Assert.That(page.Markup).Contains("Succeeded");
+        await Assert.That(await page.InvokeAsync(() => component.RefreshOperationFromBrowserAsync(generation)))
+            .IsFalse();
 
         await Assert.That(timeProvider.PendingDelayCount).IsEqualTo(0);
         await Assert.That(proxy.Calls.GetValueOrDefault(
@@ -140,9 +141,12 @@ public sealed partial class ControlPlanePageRenderingCharacterizationTests
     }
 
     [Test]
-    public async Task Deployments_ClosingDetailsRejectsAnInFlightAutomaticPollCompletion()
+    [Arguments(false)]
+    [Arguments(true)]
+    [TUnit.Core.Category("OperationRefreshAuthority")]
+    public async Task Deployments_ClosingOrDisposingCancelsOneInFlightRefreshAndRejectsItsCompletion(bool dispose)
     {
-        await using var context = CreateContext();
+        await using var context = CreateContext(out var scheduler);
         var timeProvider = new ManualPollingTimeProvider();
         context.Services.AddSingleton<TimeProvider>(timeProvider);
         var deploymentId = Guid.Parse("01980b25-6400-7000-8000-000000000447");
@@ -188,29 +192,43 @@ public sealed partial class ControlPlanePageRenderingCharacterizationTests
 
         var page = context.Render(Page("ControlPlaneDeploymentsPage"));
         page.Find("button[aria-label='Review Superseded deployment']").Click();
-        await Assert.That(timeProvider.AdvanceNext()).IsTrue();
-        page.WaitForAssertion(() =>
+        var component = page.FindComponent<ControlPlaneDeploymentsPage>().Instance;
+        long generation = (long)scheduler.Invocations.Last(call => call.Identifier == "watch").Arguments.Single()!;
+        Task<bool>? refresh = null;
+        await page.InvokeAsync(() => { refresh = component.RefreshOperationFromBrowserAsync(generation); });
+        await Assert.That(proxy.Calls.GetValueOrDefault(
+            nameof(IControlPlaneDeploymentService.GetOperationAsync))).IsEqualTo(1);
+        await Assert.That(await page.InvokeAsync(() => component.RefreshOperationFromBrowserAsync(generation)))
+            .IsTrue();
+        page.Find("button[aria-label='Refresh provisioning operation']").Click();
+        await Assert.That(proxy.Calls.GetValueOrDefault(
+            nameof(IControlPlaneDeploymentService.GetOperationAsync))).IsEqualTo(1);
+        var cancellation = (CancellationToken)proxy.LastArguments[
+            nameof(IControlPlaneDeploymentService.GetOperationAsync)][1]!;
+        if (dispose)
         {
-            if (proxy.Calls.GetValueOrDefault(
-                    nameof(IControlPlaneDeploymentService.GetOperationAsync)) != 1)
-            {
-                throw new InvalidOperationException("Automatic polling did not begin.");
-            }
-        });
-        page.Find("button[aria-label='Close deployment details']").Click();
+            await page.InvokeAsync(() => component.DisposeAsync().AsTask());
+        }
+        else
+        {
+            page.Find("button[aria-label='Close deployment details']").Click();
+        }
+
+        await Assert.That(cancellation.IsCancellationRequested).IsTrue();
         pendingPoll.SetResult(ControlPlaneResult.Success(Operation(
             operationId,
             deploymentId,
             ControlPlaneProvisioningOperationStatus.Succeeded,
             operation.Links)));
 
-        page.WaitForAssertion(() =>
+        await Assert.That(await refresh!).IsFalse();
+        await Assert.That(await page.InvokeAsync(() => component.RefreshOperationFromBrowserAsync(generation)))
+            .IsFalse();
+        await Assert.That(page.Markup).DoesNotContain("Succeeded");
+        if (!dispose)
         {
-            if (page.Markup.Contains("Provisioning operation", StringComparison.Ordinal))
-            {
-                throw new InvalidOperationException("A stale automatic poll restored closed deployment details.");
-            }
-        });
+            await Assert.That(page.Markup).DoesNotContain("Provisioning operation");
+        }
         await Assert.That(timeProvider.PendingDelayCount).IsEqualTo(0);
     }
 

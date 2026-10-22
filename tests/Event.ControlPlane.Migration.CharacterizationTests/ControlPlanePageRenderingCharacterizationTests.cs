@@ -674,10 +674,15 @@ public sealed partial class ControlPlanePageRenderingCharacterizationTests
             (nameof(IControlPlaneCustomerService.GetOperationsSummaryAsync), ControlPlaneResult.Success(
                 CustomerSummary(customer))));
 
-    private static BunitContext CreateContext()
+    private static BunitContext CreateContext() => CreateContext(out _);
+
+    private static BunitContext CreateContext(out BunitJSInterop operationRefresh)
     {
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
+        var module = context.JSInterop.SetupModule(
+            "./_content/Event.ControlPlane.Client/js/operation-refresh.js");
+        operationRefresh = module.SetupModule(invocation => invocation.Identifier == "create");
         context.Services.AddMudServices();
         context.Services.AddSingleton(TimeProvider.System);
         return context;

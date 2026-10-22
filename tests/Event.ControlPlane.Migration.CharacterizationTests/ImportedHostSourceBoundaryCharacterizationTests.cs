@@ -147,7 +147,10 @@ public sealed class ImportedHostSourceBoundaryCharacterizationTests
         await Assert.That(layout).DoesNotContain("access_token");
         await Assert.That(layout).DoesNotContain("Authorization");
         await Assert.That(enrichment).Contains("properties.GetTokenValue(\"access_token\")");
-        await Assert.That(enrichment).Contains("claim.Type.StartsWith(AdminClaimPrefix");
+        await Assert.That(System.Text.RegularExpressions.Regex.IsMatch(
+            enrichment,
+            @"claim\.Type\.StartsWith\(\s*AdminClaimPrefix\s*,\s*StringComparison\.OrdinalIgnoreCase\)"))
+            .IsTrue();
         await Assert.That(enrichment).Contains("ReplaceAdminClaims(principal, authority)");
     }
 
