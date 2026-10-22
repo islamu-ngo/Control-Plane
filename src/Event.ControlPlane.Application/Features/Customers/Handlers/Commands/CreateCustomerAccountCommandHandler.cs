@@ -1,8 +1,6 @@
 // ABOUTME: Creates and reads customer accounts within the installation's active partner boundary.
 // ABOUTME: Generates ownership identifiers server-side and returns only secret-free account metadata.
 
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Event.ControlPlane.Application.Abstractions;
 using Event.ControlPlane.Application.Authorization;
@@ -43,7 +41,7 @@ public sealed class CreateCustomerAccountCommandHandler(
         return await MutateAsync(
             "customers.create",
             request.IdempotencyKey,
-            Hash(
+            CustomerMutationFingerprint.Hash(
                 request.DisplayName.Trim(),
                 request.ExternalReference?.Trim() ?? string.Empty,
                 request.CommercialAttributionReference?.Trim() ?? string.Empty),
@@ -120,7 +118,7 @@ public sealed class CreateCustomerAccountCommandHandler(
         return await MutateAsync(
             "customers.update",
             request.IdempotencyKey,
-            Hash(
+            CustomerMutationFingerprint.Hash(
                 request.CustomerAccountId.ToString("D"),
                 request.ExpectedRevision.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 request.DisplayName.Trim(),
@@ -216,7 +214,7 @@ public sealed class CreateCustomerAccountCommandHandler(
         await MutateAsync(
             route,
             idempotencyKey,
-            Hash(
+            CustomerMutationFingerprint.Hash(
                 customerAccountId.ToString("D"),
                 expectedRevision.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 targetStatus.ToString()),
@@ -439,9 +437,6 @@ public sealed class CreateCustomerAccountCommandHandler(
 
     private static string? Normalize(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-
-    private static byte[] Hash(params string[] values) =>
-        SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', values)));
 
     private sealed record StoredCustomerMutation(
         CustomerAccountView? Customer,

@@ -1,8 +1,6 @@
 // ABOUTME: Creates customer accounts for a bound partner-machine identity through the existing aggregate.
 // ABOUTME: Records idempotency and machine audit evidence atomically without weakening human customer access.
 
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Event.ControlPlane.Application.Abstractions;
 using Event.ControlPlane.Application.Authorization;
@@ -52,11 +50,10 @@ public sealed class CreatePartnerCustomerAccountCommandHandler(
         var displayName = request.DisplayName.Trim();
         var externalReference = request.ExternalReference?.Trim();
         var attributionReference = request.CommercialAttributionReference?.Trim();
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(string.Join(
-            '\n',
+        var hash = CustomerMutationFingerprint.Hash(
             displayName,
             externalReference ?? string.Empty,
-            attributionReference ?? string.Empty)));
+            attributionReference ?? string.Empty);
         return await unitOfWork.ExecuteInTransactionAsync(
             async transactionCancellationToken =>
             {

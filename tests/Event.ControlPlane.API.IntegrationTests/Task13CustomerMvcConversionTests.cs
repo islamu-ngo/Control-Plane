@@ -149,7 +149,11 @@ public sealed class Task13CustomerMvcConversionTests
     }
 
     [Test]
-    public async Task InvalidLifecycleAndProfileRevisionInputs_RemainValidationFailuresAndConflictsStay409()
+    [Arguments("customer_revision_mismatch")]
+    [Arguments("idempotency_key_conflict")]
+    [Category("CustomerMutationIdempotency")]
+    public async Task InvalidLifecycleAndProfileRevisionInputs_RemainValidationFailuresAndConflictsStay409(
+        string conflictCode)
     {
         var customerId = Guid.Parse("01980f0c-4300-7000-8000-000000000010");
         IValidator<ArchiveCustomerAccountCommand> lifecycle = CreateValidator<ArchiveCustomerAccountCommand>(
@@ -172,7 +176,7 @@ public sealed class Task13CustomerMvcConversionTests
 
         CommandResult<CustomerAccountView> conflict = CommandResult<CustomerAccountView>.Failed(
             new ApplicationError(
-                "customer_revision_mismatch",
+                conflictCode,
                 ApplicationErrorCategory.Conflict,
                 "The customer changed; reload before retrying."));
         var mapped = (ControlPlaneHttpActionResult)conflict.ToActionResult(_ => TypedResults.Ok());
@@ -180,8 +184,8 @@ public sealed class Task13CustomerMvcConversionTests
 
         await Assert.That(problem.Status).IsEqualTo(StatusCodes.Status409Conflict);
         await Assert.That(problem.Type)
-            .IsEqualTo("urn:event-control-plane:problem:customer_revision_mismatch");
-        await Assert.That(problem.Extensions["code"]).IsEqualTo("customer_revision_mismatch");
+            .IsEqualTo($"urn:event-control-plane:problem:{conflictCode}");
+        await Assert.That(problem.Extensions["code"]).IsEqualTo(conflictCode);
     }
 
     private static IValidator<TRequest> CreateValidator<TRequest>(string typeName)
