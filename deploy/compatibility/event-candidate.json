@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "controlPlaneCommit": null,
+  "eventCommit": null,
+  "managementSchemaSha256": null,
+  "images": [],
+  "locksSha256": null,
+  "configurationSha256": null,
+  "policySha256": null,
+  "controlPlaneMigration": null,
+  "eventMigration": null
+}
