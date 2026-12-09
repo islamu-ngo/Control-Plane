@@ -1,13 +1,13 @@
 <!-- ABOUTME: Defines the private Control Plane repository contract for agents and maintainers. -->
 <!-- ABOUTME: Protects the public/private product boundary and provenance requirements before source import. -->
 
-# Event Control Plane Agent Contract
+# ISLAMU Control Plane Agent Contract
 
 Last Updated: 2026-07-10 Europe/Brussels
 
 ## Scope
 
-This repository is the private implementation home for the ISLAMU Event Control Plane. It may receive the existing public `Event.ControlPlane.Blazor` and `Event.ControlPlane.Client` projects only after provenance has been recorded in `docs/provenance/` and verified against the public source tree.
+This repository is the private implementation home for the ISLAMU Control Plane, the operator platform for ISLAMU's self-hosted software family (Event first; Asset and future products to follow). It may receive the existing public `Event.ControlPlane.Blazor` and `Event.ControlPlane.Client` projects only after provenance has been recorded in `docs/provenance/` and verified against the public source tree.
 
 ## Boundary rules
 

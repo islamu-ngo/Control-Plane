@@ -7,13 +7,13 @@ Last Updated: 2026-10-19 Europe/Brussels
 
 ## 1. Fleet Architecture Overview
 
-The Event Control Plane operates as the central control tower for a distributed, heterogeneous fleet of ISLAMU Event instances.
+The ISLAMU Control Plane operates as the central control tower for a distributed, heterogeneous fleet of ISLAMU Event instances.
 
 Unlike traditional single-instance consoles, ECP treats every managed Event installation as an autonomous managed node bound to a central authority through directional cryptographic trust.
 
 ```mermaid
 flowchart TD
-    subgraph CP["Event Control Plane (Central Brain)"]
+    subgraph CP["ISLAMU Control Plane (Central Brain)"]
         Registry["Fleet Registry"]
         Policy["Compatibility & Plan Policy"]
         Ops["Durable Operations Engine"]

@@ -9,15 +9,15 @@ Last Updated: 2026-10-19 Europe/Brussels
 
 Most commercial control planes operate telemetry by installing invasive background agents that scrape user databases, log IP addresses, and phone home attendee activities.
 
-In adherence to Islamic Value-Sensitive Design principles (**Avoiding Tajassus / Anti-Surveillance** and **Amanah / Data Stewardship**), Event Control Plane implements an **ethical, aggregate-only observability architecture**:
+In adherence to Islamic Value-Sensitive Design principles (**Avoiding Tajassus / Anti-Surveillance** and **Amanah / Data Stewardship**), ISLAMU Control Plane implements an **ethical, aggregate-only observability architecture**:
 
 ```
 [❌ FORBIDDEN: Direct DB Scraping or Attendee Telemetry]
-Event Control Plane ───X───> Event Instance Database (PostgreSQL / SQLite)
-Event Control Plane ───X───> Attendee Browser Sessions / IP Logs
+ISLAMU Control Plane ───X───> Event Instance Database (PostgreSQL / SQLite)
+ISLAMU Control Plane ───X───> Attendee Browser Sessions / IP Logs
 
 [✅ APPROVED: Bounded Management API Aggregation]
-Event Control Plane ───────> GET /api/management/telemetry/summary ───> Event Instance
+ISLAMU Control Plane ───────> GET /api/management/telemetry/summary ───> Event Instance
                              - Total Events (Count)
                              - Active Tenants (Count)
                              - Storage Bytes Consumed (Integer)

@@ -1,17 +1,17 @@
-<!-- ABOUTME: Authoritative product vision, purpose, and strategic direction for Event Control Plane. -->
-<!-- ABOUTME: Defines how ECP transcends infrastructure deployment into a multi-instance fleet intelligence and BYOC platform. -->
+<!-- ABOUTME: Authoritative product vision, purpose, and strategic direction for ISLAMU Control Plane. -->
+<!-- ABOUTME: Defines how ICP transcends infrastructure deployment into a multi-product fleet intelligence and BYOC platform. -->
 
-# Event Control Plane — Product Vision & Strategic Direction
+# ISLAMU Control Plane — Product Vision & Strategic Direction
 
 Last Updated: 2026-10-19 Europe/Brussels
 
 ## 1. Executive Summary: Beyond the Deployment Wrapper
 
-Event Control Plane (ECP) is **not** an alternate user interface on top of Coolify, Dokploy, Kamal, or Docker. 
+ISLAMU Control Plane (ECP) is **not** an alternate user interface on top of Coolify, Dokploy, Kamal, or Docker. 
 
 If ECP were merely a web UI triggering API calls to provision containers and kick off backups, it would have no independent value — Coolify and Dokploy already provide robust interfaces for those infrastructure tasks.
 
-Instead, Event Control Plane is a **Fleet Intelligence, Multi-Instance Governance, and Bring-Your-Own-Cloud (BYOC) Operator Platform** for ISLAMU Event.
+Instead, ISLAMU Control Plane is a **Fleet Intelligence, Multi-Instance Governance, and Bring-Your-Own-Cloud (BYOC) Operator Platform** for the ISLAMU self-hosted software family, beginning with ISLAMU Event and extending to ISLAMU Asset and future approved products.
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
@@ -35,7 +35,7 @@ Instead, Event Control Plane is a **Fleet Intelligence, Multi-Instance Governanc
 
 > **The Fundamental Axiom:**
 > *Coolify and Dokploy manage containers and servers.*
-> *Event Control Plane manages the **business and governance of running ISLAMU Event fleets**.*
+> *ISLAMU Control Plane manages the **business and governance of running ISLAMU Event fleets**.*
 
 ---
 
@@ -143,7 +143,7 @@ The machine-to-machine API gateway:
 
 ## 5. Islamic Value-Sensitive Design (I-VSD) Alignment
 
-Event Control Plane embeds Islamic ethical principles into systems architecture:
+ISLAMU Control Plane embeds Islamic ethical principles into systems architecture:
 
 - **Amanah (Trust & Stewardship):** Customer data and operator credentials are held under strict stewardship. Plaintext secrets are never stored in databases; Data Protection wrapping keys guard sessions; backups must have proven, isolated recovery drills before release claims.
 - **Adl (Justice & Equity):** Quotas prevent any single tenant from starving community resources. Free tenancy is administered fairly through transparent eligibility criteria rather than arbitrary favoritism.

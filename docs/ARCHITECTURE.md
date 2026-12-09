@@ -7,7 +7,7 @@ Last Updated: 2026-07-20 Europe/Brussels
 
 ## Boundary
 
-Event Control Plane is private operator tooling for ISLAMU Event. The public Event repository remains the self-hostable product and must not depend on private code from this repository.
+ISLAMU Control Plane is private operator tooling for the ISLAMU self-hosted software family. ISLAMU Event is the first supported product module; ISLAMU Asset and future approved products follow as bounded product modules. Each public product repository remains independently self-hostable and must not depend on private Control Plane code.
 
 ## Source ownership
 
@@ -188,3 +188,7 @@ The platform supports sovereign community deployments and fleet-wide content saf
 - **BYOC Architecture:** Allows external organizations to retain complete data sovereignty on their own cloud infrastructure while delegating lifecycle management, automated updates, and backup monitoring to ECP. See [`docs/BYOC_ARCHITECTURE.md`](BYOC_ARCHITECTURE.md).
 - **Cross-Instance Moderation:** Provides a centralized queue for abuse reports flagged across instances, enabling human operators to dispatch signed moderation actions (quarantine, suspension, blocklists) while upholding Islamic procedural due process (**Adl**). See [`docs/CROSS_INSTANCE_MODERATION.md`](CROSS_INSTANCE_MODERATION.md).
 
+
+## Product modules and PaaS boundary
+
+ISLAMU Control Plane is a product-independent operations platform. Event is the first product module; Asset and future products are added as bounded modules. Infrastructure operations are translated through PaaS adapters; the planned PaaSKit .NET library will provide reusable adapter implementations, but is not yet available. See [`docs/CONTROL_PLANE_SCOPE.md`](CONTROL_PLANE_SCOPE.md) and [`docs/PAASKIT.md`](PAASKIT.md).

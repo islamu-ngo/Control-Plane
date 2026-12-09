@@ -11,7 +11,7 @@ Resource management in the ISLAMU Event ecosystem operates at two distinct level
 
 1. **Instance-Level Administration (Owned by Public Event):**
    Within a single Multi-Tenant Event deployment, instance administrators define tenant configurations, local branding, and feature toggles.
-2. **Fleet-Level Service Governance (Owned by Event Control Plane):**
+2. **Fleet-Level Service Governance (Owned by ISLAMU Control Plane):**
    The Control Plane defines and enforces the overarching **Service Plans** and **Resource Quotas** allocated to instances and tenants across the fleet.
 
 ```

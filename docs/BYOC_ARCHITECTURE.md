@@ -16,7 +16,7 @@ However, these organizations rarely have the in-house engineering capacity to ma
 
 The **Bring Your Own Cloud (BYOC)** offering solves this:
 > The customer provides the compute, storage, and server infrastructure.
-> The ISLAMU Event Control Plane provides the **management, updates, health monitoring, and operational intelligence**.
+> The ISLAMU ISLAMU Control Plane provides the **management, updates, health monitoring, and operational intelligence**.
 
 ```
 ┌─────────────────────────────────┐

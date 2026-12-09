@@ -28,7 +28,7 @@ Private implementation work does not authorize relicensing, public source mutati
 The product boundary maintains strict functional separation between the open-source application and the private fleet control plane:
 
 - **Public Event (AGPL-3.0-or-later):** The independent, self-hostable event discovery, registration, and management application. It owns single-instance operations, local tenant settings, local branding, and event-day execution. It never requires the Control Plane to build, deploy, or run.
-- **Event Control Plane (Private):** The operator platform governing multi-instance fleets, infrastructure provider automation (Coolify/Dokploy), consolidated analytics, service plans (e.g., 5GB vs 500GB vs 5TB quotas), subsidized non-profit tenancy programs, centralized community moderation, and BYOC enterprise connectivity.
+- **ISLAMU Control Plane (Private):** The operator platform governing multi-instance fleets across the ISLAMU self-hosted software family (Event first; Asset and future products next), infrastructure provider automation (Coolify/Dokploy and future providers via PaaSKit), consolidated analytics, service plans (e.g., 5GB vs 500GB vs 5TB quotas), subsidized non-profit tenancy programs, centralized community moderation, and BYOC enterprise connectivity.
 - **Integration Boundary:** All communication between the Control Plane and Event instances occurs exclusively over authenticated HTTP management contracts (`/api/management/*`). The Control Plane never accesses instance databases directly or introduces private code into public repositories.
 
 ## Verification

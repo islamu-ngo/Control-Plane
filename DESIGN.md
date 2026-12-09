@@ -1,7 +1,7 @@
-<!-- ABOUTME: Canonical visual and interaction contract for the private Event Control Plane operator UI. -->
+<!-- ABOUTME: Canonical visual and interaction contract for the private ISLAMU Control Plane operator UI. -->
 <!-- ABOUTME: Codifies the existing MudBlazor wrapper system and the restrained fleet-console direction. -->
 
-# Event Control Plane Design System
+# ISLAMU Control Plane Design System
 
 ## 1. Atmosphere & Identity
 
