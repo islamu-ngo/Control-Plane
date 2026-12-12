@@ -1,0 +1,20 @@
+// ABOUTME: Supplies an invalid MVC controller whose URL embeds an API-version segment.
+// ABOUTME: Proves Task 10 preserves stable canonical routes while using non-URL version readers.
+
+namespace ControlPlane.API.Fixtures;
+
+[ApiController]
+[ApiVersion(0.1)]
+[Route("api/v{version:apiVersion}/widgets")]
+public sealed class VersionedRouteController(ISender sender) : ControllerBase
+{
+    [HttpGet("{widgetId:guid}", Name = "GetVersionedWidget")]
+    [EndpointSummary("Get a widget")]
+    [EndpointDescription("Returns the requested widget through a versioned URL.")]
+    [ProducesResponseType(typeof(WidgetDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetWidget(Guid widgetId, CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(new GetWidgetQuery(widgetId), cancellationToken);
+        return Ok(result);
+    }
+}

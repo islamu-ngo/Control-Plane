@@ -87,7 +87,7 @@ ISLAMU Control Plane is architected for sovereign self-hosting with explicit own
 |---|---|---|
 | **Production Compose** | PostgreSQL, additive Keycloak provisioner, migration service, API with durable workers, and Interactive Server Blazor BFF behind a reverse proxy. | 📖 **[compose.production.yaml](compose.production.yaml)** and [Production Operations](docs/PRODUCTION_OPERATIONS.md) |
 | **Coolify (Managed or External)** | Versioned topology ownership blueprint with one `mandatory-v1` runtime contract; Coolify remains external connectivity only. | 📖 **[control-plane-topologies.json](deploy/coolify/control-plane-topologies.json)** and [Mandatory Stack Operations](docs/MANDATORY_STACK_OPERATIONS.md) |
-| **Developer Orchestration** | Local development and cloud-native adaptation via .NET Aspire AppHost. | 📖 **[.NET Aspire AppHost](src/Event.ControlPlane.AppHost/Event.ControlPlane.AppHost.csproj)** |
+| **Developer Orchestration** | Local development and cloud-native adaptation via .NET Aspire AppHost. | 📖 **[.NET Aspire AppHost](src/ControlPlane.AppHost/ControlPlane.AppHost.csproj)** |
 | **Recovery & Restore** | Integrity-checked recovery set validation before any live mutation; no automated full restore drill. | 📖 **[Testing & Recovery](docs/TESTING.md)** and [Production Operations](docs/PRODUCTION_OPERATIONS.md) |
 
 For hardware sizing, topology ownership, and mandatory dependency pins, consult the **[Mandatory Stack Operations](docs/MANDATORY_STACK_OPERATIONS.md)** and **[Version Compatibility](docs/VERSION_COMPATIBILITY.md)** guides.
@@ -158,17 +158,17 @@ git clone https://github.com/islamu-ngo/Event-Control-Plane.git
 cd Event-Control-Plane
 cp .env.example .env
 curl -sSL https://aspire.dev/install.sh | bash # only needed when aspire CLI is not installed
-aspire run --apphost src/Event.ControlPlane.AppHost/Event.ControlPlane.AppHost.csproj
+aspire run --apphost src/ControlPlane.AppHost/ControlPlane.AppHost.csproj
 ```
 
-This orchestrates PostgreSQL, Keycloak, Cerbos, Svix, `src/Event.ControlPlane.API`, `src/Event.ControlPlane.Blazor`, and the Aspire dashboard.
+This orchestrates PostgreSQL, Keycloak, Cerbos, Svix, `src/ControlPlane.API`, `src/ControlPlane.Blazor`, and the Aspire dashboard.
 
 For a locked, serial release verification run:
 
 ```bash
-dotnet restore Event.ControlPlane.slnx --locked-mode
-dotnet build Event.ControlPlane.slnx --configuration Release --no-restore -m:1
-dotnet test --solution Event.ControlPlane.slnx --configuration Release --no-build --max-parallel-test-modules 1
+dotnet restore ControlPlane.slnx --locked-mode
+dotnet build ControlPlane.slnx --configuration Release --no-restore -m:1
+dotnet test --solution ControlPlane.slnx --configuration Release --no-build --max-parallel-test-modules 1
 ```
 
 Bundled Keycloak starts from the isolated development fixture realm. Use the setup-time operator panel to inspect and explicitly create absent realm/client resources. Production deployments must use the additive provisioner, never the development fixture.

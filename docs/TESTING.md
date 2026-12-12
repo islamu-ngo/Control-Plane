@@ -10,10 +10,10 @@ Use the exact SDK in `global.json`. There is no shell task runner, scripting fra
 From the repository root:
 
 ```sh
-dotnet restore Event.ControlPlane.slnx --locked-mode
-dotnet build Event.ControlPlane.slnx --configuration Release --no-restore -m:1
-dotnet test --solution Event.ControlPlane.slnx --configuration Release --no-build --max-parallel-test-modules 1
-node --test tests/Event.ControlPlane.Migration.CharacterizationTests/operation-refresh.test.mjs
+dotnet restore ControlPlane.slnx --locked-mode
+dotnet build ControlPlane.slnx --configuration Release --no-restore -m:1
+dotnet test --solution ControlPlane.slnx --configuration Release --no-build --max-parallel-test-modules 1
+node --test tests/ControlPlane.Migration.CharacterizationTests/operation-refresh.test.mjs
 ```
 
 Build serially because aliased project references can otherwise race when writing the same outputs. Test modules run serially to avoid shared provider-resource contention. Docker, its Buildx plugin, network access to pinned registries, and the existing real-provider prerequisites are required. Missing infrastructure fails its tests; do not treat a filtered local run as release approval. Existing explicitly opt-in external-provider scenarios retain their prerequisites.
@@ -23,7 +23,7 @@ The module self-check uses Node.js 22 or newer's built-in test/assert modules, w
 | Protection | Implementation |
 |---|---|
 | Architecture, package/image/schema pins, failure contracts | Architecture tests, including `VersionCompatibilityTests` and `MandatoryFailureMatrixTests` |
-| Provenance, XML/JSON dependency escapes, malformed documents, explicit sibling checks | Architecture boundary fixtures and `tools/Event.ControlPlane.Boundary` |
+| Provenance, XML/JSON dependency escapes, malformed documents, explicit sibling checks | Architecture boundary fixtures and `tools/ControlPlane.Boundary` |
 | Pinned policy compilation and positive/negative decisions | `CerbosPolicyTests` (`Docker`) |
 | Exact registry index and Linux/amd64 identity | `RegistryImageTests` (`Registry`) |
 | Current, byte-deterministic generated contracts without overwriting source | `GeneratedContractTests` (`Contracts`) |
@@ -34,7 +34,7 @@ The module self-check uses Node.js 22 or newer's built-in test/assert modules, w
 ## Bounded selector regression checks
 
 ```sh
-dotnet test --project tests/Event.ControlPlane.Migration.CharacterizationTests/Event.ControlPlane.Migration.CharacterizationTests.csproj --configuration Release --treenode-filter '/*/*/*/*[Category=BoundedSelectorPaging]' --minimum-expected-tests 12
+dotnet test --project tests/ControlPlane.Migration.CharacterizationTests/ControlPlane.Migration.CharacterizationTests.csproj --configuration Release --treenode-filter '/*/*/*/*[Category=BoundedSelectorPaging]' --minimum-expected-tests 12
 ```
 
 These exercise real-page later selection beyond 20/50/100 items, bounded page calls, readable retained identity, revoked targets, cancellation, disposal and late success/failure after a changed parent target. They do not prove real-browser accessibility, URL-state restoration or every page-level asynchronous-load path. The full characterization suite remains required.
@@ -52,7 +52,7 @@ This restores the pinned local NSwag tool, builds the API documentation host in 
 Check currency and determinism without changing those artifacts:
 
 ```sh
-dotnet test --project tests/Event.ControlPlane.Operations.Tests/Event.ControlPlane.Operations.Tests.csproj --configuration Release --treenode-filter '/*/*/GeneratedContractTests/*'
+dotnet test --project tests/ControlPlane.Operations.Tests/ControlPlane.Operations.Tests.csproj --configuration Release --treenode-filter '/*/*/GeneratedContractTests/*'
 ```
 
 The test generates twice into temporary output directories and compares both generations with the checked-in baseline. A stale contract fails rather than silently rewriting source.
@@ -61,11 +61,11 @@ The test generates twice into temporary output directories and compares both gen
 
 ```sh
 # Private provenance and dependency graph only: no sibling inspection.
-dotnet run --project tools/Event.ControlPlane.Boundary --configuration Release -- --root .
+dotnet run --project tools/ControlPlane.Boundary --configuration Release -- --root .
 # Explicit read-only inspection of the configured sibling.
-dotnet run --project tools/Event.ControlPlane.Boundary --configuration Release -- --root . --public-root ../Event
+dotnet run --project tools/ControlPlane.Boundary --configuration Release -- --root . --public-root ../Event
 # Also require the dated remote, branch, commit, and literal status observation.
-dotnet run --project tools/Event.ControlPlane.Boundary --configuration Release -- --root . --public-root ../Event --verify-current-reference
+dotnet run --project tools/ControlPlane.Boundary --configuration Release -- --root . --public-root ../Event --verify-current-reference
 ```
 
 See [the boundary contract](PUBLIC_PRIVATE_BOUNDARY.md). Fixture tests use their own temporary repositories, never the real public sibling.
@@ -76,7 +76,7 @@ Set `CONTROL_PLANE_RECOVERY_SET` to the absolute supplied recovery directory. Th
 
 ```sh
 : "${CONTROL_PLANE_RECOVERY_SET:?set an absolute recovery-set directory}"
-dotnet test --project tests/Event.ControlPlane.Operations.Tests/Event.ControlPlane.Operations.Tests.csproj --configuration Release --treenode-filter '/*/*/RecoverySetTests/SuppliedRecoverySet_IsIntegrityCheckedBeforeRestore'
+dotnet test --project tests/ControlPlane.Operations.Tests/ControlPlane.Operations.Tests.csproj --configuration Release --treenode-filter '/*/*/RecoverySetTests/SuppliedRecoverySet_IsIntegrityCheckedBeforeRestore'
 ```
 
 Without that environment variable the supplied-set test is explicitly skipped; hostile-input fixture tests still run. This checks required artifacts, strict checksums, forbidden/symlinked inputs, matching release contracts/version, and exact safe Cerbos archive contents without extracting them. It does **not** prove that SQL or application archives are usable, image/migration inventories are truthful, or provider recovery evidence is valid. It restores nothing.

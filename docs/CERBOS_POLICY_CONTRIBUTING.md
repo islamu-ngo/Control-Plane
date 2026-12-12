@@ -20,11 +20,11 @@ A change to a protected request or mutation relation must update the catalog, ty
 5. Run the policy and boundary gates from the repository root:
 
 ```bash
-dotnet test --project tests/Event.ControlPlane.Operations.Tests/Event.ControlPlane.Operations.Tests.csproj --configuration Release --treenode-filter '/*/*/CerbosPolicyTests/*'
-dotnet test --project tests/Event.ControlPlane.Application.UnitTests/Event.ControlPlane.Application.UnitTests.csproj --configuration Release --verbosity quiet
-dotnet test --project tests/Event.ControlPlane.Architecture.Tests/Event.ControlPlane.Architecture.Tests.csproj --configuration Release --verbosity quiet
-dotnet test --project tests/Event.ControlPlane.Infrastructure.IntegrationTests/Event.ControlPlane.Infrastructure.IntegrationTests.csproj --configuration Release --verbosity quiet
-dotnet test --project tests/Event.ControlPlane.PlatformDependencies.IntegrationTests/Event.ControlPlane.PlatformDependencies.IntegrationTests.csproj --configuration Release --verbosity quiet
+dotnet test --project tests/ControlPlane.Operations.Tests/ControlPlane.Operations.Tests.csproj --configuration Release --treenode-filter '/*/*/CerbosPolicyTests/*'
+dotnet test --project tests/ControlPlane.Application.UnitTests/ControlPlane.Application.UnitTests.csproj --configuration Release --verbosity quiet
+dotnet test --project tests/ControlPlane.Architecture.Tests/ControlPlane.Architecture.Tests.csproj --configuration Release --verbosity quiet
+dotnet test --project tests/ControlPlane.Infrastructure.IntegrationTests/ControlPlane.Infrastructure.IntegrationTests.csproj --configuration Release --verbosity quiet
+dotnet test --project tests/ControlPlane.PlatformDependencies.IntegrationTests/ControlPlane.PlatformDependencies.IntegrationTests.csproj --configuration Release --verbosity quiet
 ```
 
 `CerbosPolicyTests` uses the release-pinned Cerbos image digest and runs compile plus the policy test suite. Architecture tests reject missing catalog requests, action drift, missing fact contributors, extra policy resources, runtime editors, alternate decision engines, and unfiltered mutation groups. The real provider suite is required before deleting or narrowing parity behavior because it exercises the production client and live bundle.

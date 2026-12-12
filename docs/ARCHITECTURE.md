@@ -13,16 +13,16 @@ ISLAMU Control Plane is private operator tooling for the ISLAMU self-hosted soft
 
 The approved technical move imported these former public projects into this repository:
 
-- `/home/amir/ISLAMU/Github/Event/Event.ControlPlane.Blazor`
-- `/home/amir/ISLAMU/Github/Event/Event.ControlPlane.Client`
+- `/home/amir/ISLAMU/Github/Event/ControlPlane.Blazor`
+- `/home/amir/ISLAMU/Github/Event/ControlPlane.Client`
 
 The public source directories have been removed after hash/provenance verification. The public repository retains `Event.Web.BffHosting` as a reusable core BFF library, but this repository has no project or package dependency on it.
 
 ## Imported project shape
 
-`Event.ControlPlane.Blazor` is the sole private Blazor web host. It references the private client Razor class library and private service defaults; public Event implementation projects are outside its build graph.
+`ControlPlane.Blazor` is the sole private Blazor web host. It references the private client Razor class library and private service defaults; public Event implementation projects are outside its build graph.
 
-`Event.ControlPlane.Client` remains a host-neutral Razor class library for shared components and contracts.
+`ControlPlane.Client` remains a host-neutral Razor class library for shared components and contracts.
 
 ## Private BFF and fleet shell
 
@@ -40,7 +40,7 @@ Audit evidence carries required partner attribution plus exact customer/deployme
 
 ## Generated source
 
-`Event.ControlPlane.Blazor/Clients/EventApiClient.g.cs` remains a generated migration artifact until the private OpenAPI client replacement is complete. Review it as generated source, never as hand-authored application code.
+`ControlPlane.Blazor/Clients/EventApiClient.g.cs` remains a generated migration artifact until the private OpenAPI client replacement is complete. Review it as generated source, never as hand-authored application code.
 
 ## Keycloak ownership
 
@@ -52,7 +52,7 @@ Managed and external Keycloak topologies use the same product contract. The depl
 
 The initialization deployment secret enters the API as `ControlPlaneInitialization:DeploymentSecret`, is encrypted on first use with the API Data Protection key ring into the protected credential volume, and is never stored in PostgreSQL. Runtime rotation atomically replaces that fixed ciphertext while initialization is open. The protected value survives process restarts and is not reset from the original deployment input.
 
-`Event.ControlPlane.PlatformDependencies.IntegrationTests` starts the AppHost in `PlatformDependenciesOnly` mode, which constructs isolated Keycloak, PostgreSQL, and digest-pinned Cerbos validation/PDP resources but no migration, API, or Blazor resource. The test drives a real confidential Authorization Code plus S256 PKCE login through the production Blazor OIDC handler, validates real signed tokens through the production API JWT handlers, exercises private operator/bootstrap transactions against PostgreSQL, and evaluates the production authorization client against the approved policy bundle. This test topology adds no authentication or decision substitute and no supported runtime mode.
+`ControlPlane.PlatformDependencies.IntegrationTests` starts the AppHost in `PlatformDependenciesOnly` mode, which constructs isolated Keycloak, PostgreSQL, and digest-pinned Cerbos validation/PDP resources but no migration, API, or Blazor resource. The test drives a real confidential Authorization Code plus S256 PKCE login through the production Blazor OIDC handler, validates real signed tokens through the production API JWT handlers, exercises private operator/bootstrap transactions against PostgreSQL, and evaluates the production authorization client against the approved policy bundle. This test topology adds no authentication or decision substitute and no supported runtime mode.
 
 The same project also starts the normal AppHost graph serially. A scoped Npgsql migration SQL generator repairs only the historical `client_onboarding_dedicated_previews` create-table operation whose named check referenced the omitted `deployment_revision` column; the applied migration source remains unchanged. The normal graph proves migrations complete before API, Keycloak/Cerbos/Svix endpoint addresses come from Aspire endpoint references rather than fixed host ports, API and Blazor liveness become discoverable, and readiness verifies the exact Cerbos bundle. With no external Coolify connector configured, readiness is intentionally `Degraded` rather than falsely healthy. Stopping Svix keeps liveness and aggregate readiness at `200 Degraded`, closes the webhook worker's claim gate, and leaves canonical publications queued; restarting Svix resumes claims in the same process. AppHost never provisions or fakes Coolify; an opt-in Infrastructure test probes a deployment-owned external endpoint through the production encrypted connector credential path.
 

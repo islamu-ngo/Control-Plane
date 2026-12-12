@@ -1,0 +1,43 @@
+<!-- ABOUTME: Runs isolated real-provider integration tests for mandatory Control Plane dependencies. -->
+<!-- ABOUTME: Uses the production AppHost and authentication handlers without test authentication schemes. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
+    <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
+    <TestingPlatformShowTestsFailure>true</TestingPlatformShowTestsFailure>
+    <IsTestProject>true</IsTestProject>
+    <UseTestingPlatformProtocol>true</UseTestingPlatformProtocol>
+    <IsTestingPlatformEnabled>true</IsTestingPlatformEnabled>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.Testing" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <PackageReference Include="Microsoft.Testing.Platform" />
+    <PackageReference Include="Microsoft.Testing.Platform.MSBuild" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="TUnit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\..\src\ControlPlane.API\ControlPlane.API.csproj" />
+    <ProjectReference Include="..\..\src\ControlPlane.AppHost\ControlPlane.AppHost.csproj" />
+    <ProjectReference Include="..\..\src\ControlPlane.Application\ControlPlane.Application.csproj" />
+    <ProjectReference Include="..\..\src\ControlPlane.Blazor\ControlPlane.Blazor.csproj" Aliases="global,BlazorHost" />
+    <ProjectReference Include="..\..\src\ControlPlane.Domain\ControlPlane.Domain.csproj" />
+    <ProjectReference Include="..\..\src\ControlPlane.Infrastructure\ControlPlane.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\ControlPlane.Persistence\ControlPlane.Persistence.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="SvixReceiver/**/*.cs" />
+  </ItemGroup>
+</Project>

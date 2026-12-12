@@ -159,7 +159,7 @@ services:
   control-plane-migrationservice:
     build:
       context: .
-      dockerfile: src/Event.ControlPlane.MigrationService/Dockerfile
+      dockerfile: src/ControlPlane.MigrationService/Dockerfile
     image: event-control-plane-migrationservice:${CONTROL_PLANE_IMAGE_TAG:-local}
     restart: "no"
     read_only: true
@@ -198,7 +198,7 @@ services:
   control-plane-api:
     build:
       context: .
-      dockerfile: src/Event.ControlPlane.API/Dockerfile
+      dockerfile: src/ControlPlane.API/Dockerfile
     image: event-control-plane-api:${CONTROL_PLANE_IMAGE_TAG:-local}
     restart: unless-stopped
     read_only: true
@@ -266,7 +266,7 @@ services:
   control-plane-blazor:
     build:
       context: .
-      dockerfile: src/Event.ControlPlane.Blazor/Dockerfile
+      dockerfile: src/ControlPlane.Blazor/Dockerfile
     image: event-control-plane-blazor:${CONTROL_PLANE_IMAGE_TAG:-local}
     restart: unless-stopped
     read_only: true

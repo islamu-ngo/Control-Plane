@@ -1,0 +1,29 @@
+<!-- ABOUTME: Defines the private Control Plane persistence layer boundary. -->
+<!-- ABOUTME: References Application and Domain and owns the independent PostgreSQL EF Core model. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="EFCore.NamingConventions" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ControlPlane.Application\ControlPlane.Application.csproj" />
+    <ProjectReference Include="..\ControlPlane.Domain\ControlPlane.Domain.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ControlPlane.Persistence.IntegrationTests" />
+    <InternalsVisibleTo Include="ControlPlane.PlatformDependencies.IntegrationTests" />
+  </ItemGroup>
+</Project>

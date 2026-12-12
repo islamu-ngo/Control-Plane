@@ -1,0 +1,48 @@
+// ABOUTME: Exposes short-lived owner-scoped Svix App Portal access through MVC.
+// ABOUTME: Preserves partner authorization, no-store caching, bounded provider failures, rate limits, and timeouts.
+
+using Asp.Versioning;
+using ControlPlane.API.Authentication;
+using ControlPlane.API.Infrastructure;
+using ControlPlane.API.Platform;
+using ControlPlane.API.Results;
+using ControlPlane.Application.Webhooks;
+using MediatR;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http.Timeouts;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using MvcProblemDetails = Microsoft.AspNetCore.Mvc.ProblemDetails;
+
+namespace ControlPlane.API.Onboarding;
+
+[ApiController]
+[ApiVersionNeutral]
+[Route("api/webhooks")]
+[Tags("Outbound Webhooks")]
+[Authorize(Policy = ControlPlaneJwtAuthenticationExtensions.PartnerOnboardingCreatePolicy)]
+public sealed class WebhookPortalController(ISender sender) : ControllerBase
+{
+    [HttpPost("portal-access", Name = "CreateWebhookPortalAccess")]
+    [EnableRateLimiting(ControlPlaneApiPlatformExtensions.WriteRatePolicy)]
+    [RequestTimeout(ControlPlaneApiPlatformExtensions.ProviderOperationTimeoutPolicy)]
+    [ControlPlaneMutationRelationMetadata(ControlPlaneMutationRelations.ManageWebhooks, "POST")]
+    [EndpointSummary("Creates short-lived owner-scoped Svix App Portal access")]
+    [EndpointDescription("")]
+    [ProducesResponseType(typeof(WebhookPortalAccessResource), StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
+    [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status403Forbidden, "application/problem+json")]
+    [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+    [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status503ServiceUnavailable, "application/problem+json")]
+    [ProducesResponseType(typeof(MvcProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<ActionResult> CreatePortalAccess(CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(
+            new CreateWebhookPortalAccessCommand(),
+            cancellationToken);
+        return result.ToActionResult(value => TypedResults.Ok(
+            new WebhookPortalAccessResource(value.Url, value.ExpiresAt)));
+    }
+}

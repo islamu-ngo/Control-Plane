@@ -1,0 +1,3 @@
+# ABOUTME: Supplies the isolated Task 5 folder-convention adversarial input.
+# ABOUTME: Places a handler under Requests so the organization guard must reject it.
+src/ControlPlane.Application/Features/Customers/Requests/Commands/MisplacedCommandHandler.cs

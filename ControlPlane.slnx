@@ -1,0 +1,30 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ControlPlane.API/ControlPlane.API.csproj" />
+    <Project Path="src/ControlPlane.AppHost/ControlPlane.AppHost.csproj" />
+    <Project Path="src/ControlPlane.Application/ControlPlane.Application.csproj" />
+    <Project Path="src/ControlPlane.Blazor/ControlPlane.Blazor.csproj" />
+    <Project Path="src/ControlPlane.Client/ControlPlane.Client.csproj" />
+    <Project Path="src/ControlPlane.Domain/ControlPlane.Domain.csproj" />
+    <Project Path="src/ControlPlane.Infrastructure/ControlPlane.Infrastructure.csproj" />
+    <Project Path="src/ControlPlane.Maintenance/ControlPlane.Maintenance.csproj" />
+    <Project Path="src/ControlPlane.MigrationService/ControlPlane.MigrationService.csproj" />
+    <Project Path="src/ControlPlane.Persistence/ControlPlane.Persistence.csproj" />
+    <Project Path="src/ControlPlane.ServiceDefaults/ControlPlane.ServiceDefaults.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ControlPlane.API.IntegrationTests/ControlPlane.API.IntegrationTests.csproj" />
+    <Project Path="tests/ControlPlane.Application.UnitTests/ControlPlane.Application.UnitTests.csproj" />
+    <Project Path="tests/ControlPlane.Architecture.Tests/ControlPlane.Architecture.Tests.csproj" />
+    <Project Path="tests/ControlPlane.Blazor.IntegrationTests/ControlPlane.Blazor.IntegrationTests.csproj" />
+    <Project Path="tests/ControlPlane.Infrastructure.IntegrationTests/ControlPlane.Infrastructure.IntegrationTests.csproj" />
+    <Project Path="tests/ControlPlane.Migration.CharacterizationTests/ControlPlane.Migration.CharacterizationTests.csproj" />
+    <Project Path="tests/ControlPlane.Persistence.IntegrationTests/ControlPlane.Persistence.IntegrationTests.csproj" />
+    <Project Path="tests/ControlPlane.PlatformDependencies.IntegrationTests/ControlPlane.PlatformDependencies.IntegrationTests.csproj" />
+    <Project Path="tests/ControlPlane.Operations.Tests/ControlPlane.Operations.Tests.csproj" />
+    <Project Path="tests/ControlPlane.CredentialCrashHarness/ControlPlane.CredentialCrashHarness.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/ControlPlane.Boundary/ControlPlane.Boundary.csproj" />
+  </Folder>
+</Solution>

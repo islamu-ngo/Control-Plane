@@ -1,5 +1,5 @@
 {
   "appHost": {
-    "path": "src/Event.ControlPlane.AppHost/Event.ControlPlane.AppHost.csproj"
+    "path": "src/ControlPlane.AppHost/ControlPlane.AppHost.csproj"
   }
 }

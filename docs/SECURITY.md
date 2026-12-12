@@ -54,7 +54,7 @@ The private API schema and both checked NSwag clients are generated only from re
 
 ## Offline final-Owner recovery boundary
 
-- Recovery of the final Owner is intentionally absent from HTTP, BFF, setup, and ordinary runtime paths. Only the `Event.ControlPlane.Maintenance recover-last-owner` executable can request it.
+- Recovery of the final Owner is intentionally absent from HTTP, BFF, setup, and ordinary runtime paths. Only the `ControlPlane.Maintenance recover-last-owner` executable can request it.
 - Every API replica holds a shared PostgreSQL advisory lease for its process lifetime; recovery requires the matching exclusive lease and therefore fails before mutation while any API replica is running. API startup likewise fails while recovery owns exclusivity.
 - Recovery accepts only an existing operator UUIDv7 and expected positive revision, locks the permanently closed initialization singleton, refuses while any active Owner exists, and mutates the operator plus immutable evidence in one transaction. Evidence contains the locally derived OS actor, target, revisions, status, outcome, and correlation only; it excludes Keycloak subjects, credentials, and arbitrary operator text.
 

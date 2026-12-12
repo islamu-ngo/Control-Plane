@@ -98,10 +98,10 @@ Compose mounts the file read-only into the networkless validator and API. The AP
 |---|---|
 | `compose.production.yaml` | PostgreSQL, additive Keycloak job, immutable Cerbos validation/PDP, one-shot migrator, API/workers, Blazor, volumes, health, and dependency ordering |
 | `deploy/coolify/control-plane-topologies.json` | Managed/external provider ownership blueprint bound to the single `mandatory-v1` runtime contract |
-| `src/Event.ControlPlane.API/Dockerfile` | API plus operation, callback, and registration-cleanup workers |
-| `src/Event.ControlPlane.Blazor/Dockerfile` | Interactive Server BFF with opaque persisted sessions |
-| `src/Event.ControlPlane.MigrationService/Dockerfile` | One-shot EF Core migrator with PostgreSQL advisory lock |
-| `src/Event.ControlPlane.Maintenance/Event.ControlPlane.Maintenance.csproj` | Offline-only audited final-Owner recovery executable |
+| `src/ControlPlane.API/Dockerfile` | API plus operation, callback, and registration-cleanup workers |
+| `src/ControlPlane.Blazor/Dockerfile` | Interactive Server BFF with opaque persisted sessions |
+| `src/ControlPlane.MigrationService/Dockerfile` | One-shot EF Core migrator with PostgreSQL advisory lock |
+| `src/ControlPlane.Maintenance/ControlPlane.Maintenance.csproj` | Offline-only audited final-Owner recovery executable |
 | `docker/keycloak/Dockerfile.provisioner` | One-shot private Keycloak realm extension |
 | `policies/cerbos/` and `docker/cerbos/cerbos.yaml` | Versioned private policy bundle and immutable disk-store configuration |
 | `docker/production-validation/Dockerfile` | Networkless fail-fast validation of production URLs, secrets, and partner binding |
@@ -189,13 +189,13 @@ trap 'handle_signal 130' INT
 trap 'handle_signal 143' TERM
 
 docker build --pull --no-cache \
-  --file src/Event.ControlPlane.API/Dockerfile \
+  --file src/ControlPlane.API/Dockerfile \
   --tag "$api_image" .
 docker build --pull --no-cache \
-  --file src/Event.ControlPlane.Blazor/Dockerfile \
+  --file src/ControlPlane.Blazor/Dockerfile \
   --tag "$blazor_image" .
 docker build --pull --no-cache \
-  --file src/Event.ControlPlane.MigrationService/Dockerfile \
+  --file src/ControlPlane.MigrationService/Dockerfile \
   --tag "$migration_image" .
 docker build --pull --no-cache \
   --file docker/keycloak/Dockerfile.provisioner \
@@ -420,7 +420,7 @@ event-control-plane_control-plane-bff-sessions:bff-sessions.tgz
 VOLUMES
 
 (cd "$backup_dir" && rm -f SHA256SUMS && sha256sum -- * > SHA256SUMS)
-CONTROL_PLANE_RECOVERY_SET="$backup_dir" dotnet test --project tests/Event.ControlPlane.Operations.Tests/Event.ControlPlane.Operations.Tests.csproj --configuration Release --treenode-filter '/*/*/RecoverySetTests/SuppliedRecoverySet_IsIntegrityCheckedBeforeRestore'
+CONTROL_PLANE_RECOVERY_SET="$backup_dir" dotnet test --project tests/ControlPlane.Operations.Tests/ControlPlane.Operations.Tests.csproj --configuration Release --treenode-filter '/*/*/RecoverySetTests/SuppliedRecoverySet_IsIntegrityCheckedBeforeRestore'
 "${compose[@]}" up --detach --wait --no-deps control-plane-api
 "${compose[@]}" up --detach --wait --no-deps control-plane-blazor
 ```
@@ -439,7 +439,7 @@ compose=(docker compose --env-file "$CONTROL_PLANE_ENV_FILE" --file compose.prod
 backup_dir="$CONTROL_PLANE_RECOVERY_SET"
 quarantine_dir="/secure-backups/control-plane-quarantine-$(date -u +%Y%m%dT%H%M%SZ)"
 
-CONTROL_PLANE_RECOVERY_SET="$backup_dir" dotnet test --project tests/Event.ControlPlane.Operations.Tests/Event.ControlPlane.Operations.Tests.csproj --configuration Release --treenode-filter '/*/*/RecoverySetTests/SuppliedRecoverySet_IsIntegrityCheckedBeforeRestore'
+CONTROL_PLANE_RECOVERY_SET="$backup_dir" dotnet test --project tests/ControlPlane.Operations.Tests/ControlPlane.Operations.Tests.csproj --configuration Release --treenode-filter '/*/*/RecoverySetTests/SuppliedRecoverySet_IsIntegrityCheckedBeforeRestore'
 mkdir "$quarantine_dir"
 "${compose[@]}" stop control-plane-blazor control-plane-api
 running="$("${compose[@]}" ps --status running --services)"
@@ -517,7 +517,7 @@ Use this only when no active private Owner remains. It restores Owner to one exi
 3. Run the maintenance executable from the same trusted release with the normal Control Plane database connection supplied through `ConnectionStrings__ControlPlaneDb`:
 
 ```bash
-dotnet Event.ControlPlane.Maintenance.dll recover-last-owner \
+dotnet ControlPlane.Maintenance.dll recover-last-owner \
   --operator-id "$CONTROL_PLANE_RECOVERY_OPERATOR_ID" \
   --expected-revision "$CONTROL_PLANE_RECOVERY_EXPECTED_REVISION"
 ```
@@ -630,8 +630,8 @@ set -euo pipefail
 : "${CONTROL_PLANE_DB_CONNECTION_STRING:?set a review-only database connection string}"
 dotnet tool restore
 dotnet tool run dotnet-ef migrations script --idempotent \
-  --project src/Event.ControlPlane.Persistence/Event.ControlPlane.Persistence.csproj \
-  --startup-project src/Event.ControlPlane.API/Event.ControlPlane.API.csproj \
+  --project src/ControlPlane.Persistence/ControlPlane.Persistence.csproj \
+  --startup-project src/ControlPlane.API/ControlPlane.API.csproj \
   --output /secure-review/control-plane-idempotent.sql
 ```
 

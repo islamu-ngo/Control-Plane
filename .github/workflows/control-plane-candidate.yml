@@ -74,9 +74,9 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $sha = git rev-parse HEAD
           if ($LASTEXITCODE -ne 0 -or $sha -cne $env:CONTROL_PLANE_EXPECTED_SHA -or (git status --porcelain)) { throw 'Candidate checkout must be the exact clean reviewed commit' }
-          dotnet restore Event.ControlPlane.slnx --locked-mode
+          dotnet restore ControlPlane.slnx --locked-mode
           if ($LASTEXITCODE -ne 0) { throw 'Locked restore failed' }
-          dotnet build Event.ControlPlane.slnx --configuration Release --no-restore -m:1 --verbosity quiet
+          dotnet build ControlPlane.slnx --configuration Release --no-restore -m:1 --verbosity quiet
           if ($LASTEXITCODE -ne 0) { throw 'Release build failed' }
           if (git status --porcelain) { throw 'Build changed executable checkout' }
       - name: Collect same-run native evidence
@@ -104,7 +104,7 @@ jobs:
           $operationsRoot = Join-Path $env:RUNNER_TEMP "contract-source-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
           git worktree add --detach $operationsRoot $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0) { throw 'Isolated contract checkout failed' }
-          foreach ($project in @('Event.ControlPlane.Operations.Tests', 'Event.ControlPlane.CredentialCrashHarness')) {
+          foreach ($project in @('ControlPlane.Operations.Tests', 'ControlPlane.CredentialCrashHarness')) {
             $target = Join-Path $operationsRoot "tests/$project/bin/Release"
             New-Item -ItemType Directory -Force $target | Out-Null
             Copy-Item "tests/$project/bin/Release/net10.0" $target -Recurse
@@ -118,15 +118,15 @@ jobs:
               dotnet "tests/$suite/bin/Release/net10.0/$suite.dll" --help | Out-File "$root/$suite-help.txt"
               if ($LASTEXITCODE -ne 0) { throw 'Native reporter help failed' }
               $path = "$suite.trx"
-              if ($suite -ceq 'Event.ControlPlane.Operations.Tests') {
+              if ($suite -ceq 'ControlPlane.Operations.Tests') {
                 dotnet "$operationsRoot/tests/$suite/bin/Release/net10.0/$suite.dll" --maximum-parallel-tests 1 --minimum-expected-tests ([Math]::Max(1, $check.minimumCases - $check.externalCases.Count)) --treenode-filter '/*/*/*/*[Category!=CandidateEvidence]' --report-trx --report-trx-filename $path --results-directory $root
               } else {
                 dotnet test --project "tests/$suite/$suite.csproj" --configuration Release --no-build --maximum-parallel-tests 1 --minimum-expected-tests ([Math]::Max(1, $check.minimumCases - $check.externalCases.Count)) --treenode-filter '/*/*/*/*[Category!=CandidateEvidence]' --report-trx --report-trx-filename $path --results-directory $root
               }
               $exitCode = $LASTEXITCODE
             } else {
-              if ($check.id -ceq 'javascript') { node --test tests/Event.ControlPlane.Migration.CharacterizationTests/operation-refresh.test.mjs }
-              elseif ($check.id -ceq 'boundary') { dotnet run --project tools/Event.ControlPlane.Boundary --configuration Release --no-build -- --root . }
+              if ($check.id -ceq 'javascript') { node --test tests/ControlPlane.Migration.CharacterizationTests/operation-refresh.test.mjs }
+              elseif ($check.id -ceq 'boundary') { dotnet run --project tools/ControlPlane.Boundary --configuration Release --no-build -- --root . }
               else { throw 'Unknown command check' }
               $exitCode = $LASTEXITCODE
               $path = "$($check.id).json"
@@ -145,7 +145,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          dotnet test --project tests/Event.ControlPlane.Operations.Tests/Event.ControlPlane.Operations.Tests.csproj --configuration Release --no-build --treenode-filter '/*/*/CandidateEvidenceTests/*' --minimum-expected-tests 1 --report-trx --report-trx-filename candidate-verifier.trx --results-directory "$env:CONTROL_PLANE_CANDIDATE_EVIDENCE/verifier"
+          dotnet test --project tests/ControlPlane.Operations.Tests/ControlPlane.Operations.Tests.csproj --configuration Release --no-build --treenode-filter '/*/*/CandidateEvidenceTests/*' --minimum-expected-tests 1 --report-trx --report-trx-filename candidate-verifier.trx --results-directory "$env:CONTROL_PLANE_CANDIDATE_EVIDENCE/verifier"
           if ($LASTEXITCODE -ne 0) { throw 'Required candidate evidence validation failed' }
           'Native code evidence validated. Production admission is NO-GO; operational Q01-Q08, accountable owner decisions and complete candidate identity remain pending.' | Add-Content $env:GITHUB_STEP_SUMMARY
       - name: Retain same-run non-admitting evidence

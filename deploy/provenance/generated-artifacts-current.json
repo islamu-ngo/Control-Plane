@@ -4,19 +4,19 @@
   "mutable": true,
   "artifacts": [
     {
-      "path": "src/Event.ControlPlane.API/schemas/openapi.json",
+      "path": "src/ControlPlane.API/schemas/openapi.json",
       "sha256": "a6856860f42ac424c32ebd1e1b7bfcb9b0dbb106ec93ebecf1f1f5d620603138",
       "bytes": 434008
     },
     {
-      "path": "src/Event.ControlPlane.Blazor/Clients/ControlPlaneApiClient.g.cs",
-      "sha256": "0e860770f8612d56a6e9d1120d1a17dd590175427656afc2b93730d78df50edf",
-      "bytes": 1134382
+      "path": "src/ControlPlane.Blazor/Clients/ControlPlaneApiClient.g.cs",
+      "sha256": "9cee543d8706a70d9df5a3ea6ad50d05c0fd8c17d91cd18ebb1cd4708ea8c25a",
+      "bytes": 1134376
     },
     {
-      "path": "src/Event.ControlPlane.Infrastructure/Coolify/Generated/CoolifyApiClient.g.cs",
-      "sha256": "b06ffe439a33b1f0d522f951e2c9236e3f8bce58de912f33330cec13737bdb01",
-      "bytes": 1463046
+      "path": "src/ControlPlane.Infrastructure/Coolify/Generated/CoolifyApiClient.g.cs",
+      "sha256": "757b4768c8539fccde2b841386614d848a5db7b2480e26bf2cd757b6c1569a71",
+      "bytes": 1463040
     }
   ]
 }

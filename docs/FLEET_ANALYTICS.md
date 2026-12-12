@@ -113,7 +113,7 @@ Coolify and server panels show raw cron jobs, but cannot tell if an Event applic
 
 ## 5. Application Layer Implementation
 
-In `Event.ControlPlane.Application`, analytics is implemented as a read-only query service aggregating existing repository data and management reads:
+In `ControlPlane.Application`, analytics is implemented as a read-only query service aggregating existing repository data and management reads:
 
 - `GetFleetOverviewQuery`: Returns cluster-wide totals, instance health breakdowns, and overall storage utilization.
 - `GetFleetVersionMatrixQuery`: Groups instances by installed release version and flags upgrade recommendations.

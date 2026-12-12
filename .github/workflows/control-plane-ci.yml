@@ -32,8 +32,8 @@ jobs:
           package-manager-cache: false
       - name: Locked restore and serialized Release build
         run: |
-          dotnet restore Event.ControlPlane.slnx --locked-mode
-          dotnet build Event.ControlPlane.slnx --configuration Release --no-restore -m:1 --verbosity quiet
+          dotnet restore ControlPlane.slnx --locked-mode
+          dotnet build ControlPlane.slnx --configuration Release --no-restore -m:1 --verbosity quiet
       - name: Run serial native test modules and inspect skips
         shell: pwsh
         run: |
@@ -69,9 +69,9 @@ jobs:
           'NON-RELEASE: explicit external Coolify, PostgreSQL and supplied recovery opt-ins may be absent; Q01-Q08 and production admission are pending.' | Set-Content "$root/NON_RELEASE.txt"
           if ($failed) { throw 'Native checks failed or contained an unexplained skip' }
       - name: JavaScript scheduling self-check
-        run: node --test tests/Event.ControlPlane.Migration.CharacterizationTests/operation-refresh.test.mjs
+        run: node --test tests/ControlPlane.Migration.CharacterizationTests/operation-refresh.test.mjs
       - name: Private-only boundary
-        run: dotnet run --project tools/Event.ControlPlane.Boundary --configuration Release --no-build -- --root .
+        run: dotnet run --project tools/ControlPlane.Boundary --configuration Release --no-build -- --root .
       - name: Retain non-release reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

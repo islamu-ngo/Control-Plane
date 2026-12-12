@@ -5,10 +5,10 @@
     <RepositoryRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..'))</RepositoryRoot>
     <ContractsOutputRoot Condition="'$(ContractsOutputRoot)' == ''">$(RepositoryRoot)</ContractsOutputRoot>
     <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
-    <ApiSchema>$(ContractsOutputRoot)/src/Event.ControlPlane.API/schemas/openapi.json</ApiSchema>
-    <BlazorClient>$(ContractsOutputRoot)/src/Event.ControlPlane.Blazor/Clients/ControlPlaneApiClient.g.cs</BlazorClient>
-    <CoolifyClient>$(ContractsOutputRoot)/src/Event.ControlPlane.Infrastructure/Coolify/Generated/CoolifyApiClient.g.cs</CoolifyClient>
-    <DocumentCache>$(ContractsOutputRoot)/src/Event.ControlPlane.API/obj/contracts.OpenApiFiles.cache</DocumentCache>
+    <ApiSchema>$(ContractsOutputRoot)/src/ControlPlane.API/schemas/openapi.json</ApiSchema>
+    <BlazorClient>$(ContractsOutputRoot)/src/ControlPlane.Blazor/Clients/ControlPlaneApiClient.g.cs</BlazorClient>
+    <CoolifyClient>$(ContractsOutputRoot)/src/ControlPlane.Infrastructure/Coolify/Generated/CoolifyApiClient.g.cs</CoolifyClient>
+    <DocumentCache>$(ContractsOutputRoot)/src/ControlPlane.API/obj/contracts.OpenApiFiles.cache</DocumentCache>
   </PropertyGroup>
 
   <UsingTask TaskName="NormalizeContractWhitespace" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
@@ -35,10 +35,10 @@
     <Exec WorkingDirectory="$(RepositoryRoot)" Command="dotnet tool restore" />
     <Exec WorkingDirectory="$(RepositoryRoot)"
           EnvironmentVariables="DOTNET_ENVIRONMENT=Development;ASPNETCORE_ENVIRONMENT=Development"
-          Command="dotnet build src/Event.ControlPlane.API/Event.ControlPlane.API.csproj --configuration $(Configuration) --verbosity quiet -p:OpenApiGenerateDocumentsOnBuild=true -p:OpenApiDocumentsDirectory=&quot;$([System.IO.Path]::GetDirectoryName('$(ApiSchema)'))&quot; -p:_OpenApiDocumentsCache=&quot;$(DocumentCache)&quot;" />
-    <Exec WorkingDirectory="$(RepositoryRoot)/src/Event.ControlPlane.Blazor"
+          Command="dotnet build src/ControlPlane.API/ControlPlane.API.csproj --configuration $(Configuration) --verbosity quiet -p:OpenApiGenerateDocumentsOnBuild=true -p:OpenApiDocumentsDirectory=&quot;$([System.IO.Path]::GetDirectoryName('$(ApiSchema)'))&quot; -p:_OpenApiDocumentsCache=&quot;$(DocumentCache)&quot;" />
+    <Exec WorkingDirectory="$(RepositoryRoot)/src/ControlPlane.Blazor"
           Command="dotnet nswag run nswag.json &quot;/variables:ApiSchema=$(ApiSchema),ClientOutput=$(BlazorClient)&quot;" />
-    <Exec WorkingDirectory="$(RepositoryRoot)/src/Event.ControlPlane.Client"
+    <Exec WorkingDirectory="$(RepositoryRoot)/src/ControlPlane.Client"
           Command="dotnet nswag run nswag.json &quot;/variables:ClientOutput=$(CoolifyClient)&quot;" />
     <NormalizeContractWhitespace Files="$(ApiSchema);$(BlazorClient);$(CoolifyClient)" />
   </Target>

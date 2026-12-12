@@ -124,7 +124,7 @@ Neither credential grants access to human operator roles or other instances.
 To ensure that the Control Plane remains an independent product rather than a vendor-locked Coolify wrapper, all compute orchestration is accessed through the `IInfrastructureProvider` port:
 
 ```csharp
-namespace Event.ControlPlane.Application.Infrastructure;
+namespace ControlPlane.Application.Infrastructure;
 
 public interface IInfrastructureProvider
 {

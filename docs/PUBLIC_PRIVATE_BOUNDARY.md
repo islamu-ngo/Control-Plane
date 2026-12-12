@@ -7,7 +7,7 @@
 
 The public Event repository and this private Control Plane are independent products and build graphs. Public Event has no project, package, or repository-path dependency on private Control Plane code. The private repository has no project reference to public Event source. Runtime integration uses documented HTTP and protocol contracts only.
 
-The original `Event.ControlPlane.Blazor` and `Event.ControlPlane.Client` import receipts under [`docs/provenance`](provenance/) are immutable historical evidence. Their 73 manifest rows and four receipt-file hashes are sealed by [`public-private-boundary.json`](../deploy/provenance/public-private-boundary.json). Their public source directories were removed after the verified import, so those receipts must not be rewritten to resemble current private source.
+The original `ControlPlane.Blazor` and `ControlPlane.Client` import receipts under [`docs/provenance`](provenance/) are immutable historical evidence. Their 73 manifest rows and four receipt-file hashes are sealed by [`public-private-boundary.json`](../deploy/provenance/public-private-boundary.json). Their public source directories were removed after the verified import, so those receipts must not be rewritten to resemble current private source.
 
 Current generated private artifacts are mutable outputs, not import provenance. Their replaceable hashes and sizes live in [`generated-artifacts-current.json`](../deploy/provenance/generated-artifacts-current.json). A current generation updates that observation without changing any canonical receipt byte.
 
@@ -36,9 +36,9 @@ The product boundary maintains strict functional separation between the open-sou
 Run from the private repository:
 
 ```bash
-dotnet run --project tools/Event.ControlPlane.Boundary --configuration Release -- --root .
-dotnet run --project tools/Event.ControlPlane.Boundary --configuration Release -- --root . --public-root ../Event
-dotnet run --project tools/Event.ControlPlane.Boundary --configuration Release -- --root . --public-root ../Event --verify-current-reference
+dotnet run --project tools/ControlPlane.Boundary --configuration Release -- --root .
+dotnet run --project tools/ControlPlane.Boundary --configuration Release -- --root . --public-root ../Event
+dotnet run --project tools/ControlPlane.Boundary --configuration Release -- --root . --public-root ../Event --verify-current-reference
 dotnet build --configuration Release --verbosity quiet
 ```
 

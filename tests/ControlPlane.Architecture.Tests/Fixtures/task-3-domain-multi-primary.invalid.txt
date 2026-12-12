@@ -1,0 +1,12 @@
+// ABOUTME: Supplies an intentionally invalid Domain source file for the Task 3 structure guard.
+// ABOUTME: Contains two unrelated substantial top-level types so focused ownership must reject it.
+
+namespace ControlPlane.Architecture.Tests.Fixtures;
+
+public sealed class FirstAggregate
+{
+}
+
+public sealed class SecondAggregate
+{
+}

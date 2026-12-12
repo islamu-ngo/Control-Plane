@@ -1,0 +1,1306 @@
+@* ABOUTME: Provides the managed Event deployment inventory, schema-v1 previews, and revision approval UI. *@
+@* ABOUTME: Renders every mutation only from exact collection, deployment, or revision HAL links. *@
+
+@page "/admin/instance/deployments"
+@implements IAsyncDisposable
+@using Microsoft.JSInterop
+@inject IControlPlaneDeploymentService DeploymentService
+@inject IControlPlaneCustomerService CustomerService
+@inject IControlPlaneInfrastructureService InfrastructureService
+@inject IDialogService Dialogs
+@inject IJSRuntime Javascript
+
+<PageTitle>Control Plane Deployments</PageTitle>
+
+<div class="control-plane-deployments">
+    <ControlPlanePageHeader Title="Deployments"
+                            Eyebrow="Managed fleet">
+        <ActionsContent>
+            <MudTooltip Text="Refresh deployments">
+                <MudIconButton Icon="@Icons.Material.Filled.Refresh"
+                               Color="Color.Default"
+                               Disabled="@IsBusy"
+                               OnClick="ReloadAsync"
+                               aria-label="Refresh deployments" />
+            </MudTooltip>
+            @if (CanCreatePreview)
+            {
+                <ControlPlaneActionButton Color="Color.Primary"
+                                          Variant="Variant.Filled"
+                                          Disabled="@IsBusy"
+                                          StartIcon="@Icons.Material.Filled.Add"
+                                          AriaLabel="Create deployment preview"
+                                          OnClick="ToggleCreate">New preview</ControlPlaneActionButton>
+            }
+        </ActionsContent>
+    </ControlPlanePageHeader>
+
+    <ControlPlaneCommandStatus Loading="@(IsBusy && _deploymentsResult is not null)"
+                               Failed="@_operationFailed"
+                               Message="@_operationMessage" />
+
+    @if (_showCreate && CanCreatePreview)
+    {
+        <ControlPlanePanel Title="New deployment preview">
+            <div class="control-plane-deployments__envelope">
+                <ControlPlanePagedSelector TItem="ControlPlaneCustomer" Label="Customer" Required="true"
+                                           Value="@SelectedCustomerId" ValueChanged="@(id => _customerAccountId = id ?? Guid.Empty)"
+                                           LoadPage="CustomerService.ListAsync" ValidateSelection="ValidateCustomerAsync"
+                                           ItemId="@(item => item.Id)" ItemLabel="@(item => item.DisplayName)" Disabled="@IsBusy" />
+                <ControlPlanePagedSelector TItem="ControlPlaneCoolifyConnection" Label="Coolify connection" Required="true"
+                                           Value="@SelectedConnectionId" ValueChanged="@(id => _infrastructureConnectionId = id ?? Guid.Empty)"
+                                           LoadPage="InfrastructureService.ListAsync" ValidateSelection="ValidateConnectionAsync"
+                                           ItemId="@(item => item.Id)" ItemLabel="@(item => $"{item.Endpoint.Host} / {item.TeamReference}")" Disabled="@IsBusy" />
+                <MudTextField @bind-Value="_displayName"
+                              Label="Display name"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Required="true"
+                              MaxLength="200" />
+            </div>
+            <ControlPlaneDeploymentSpecificationForm Disabled="@IsBusy"
+                                                     SubmitLabel="Create preview"
+                                                     OnSubmit="CreatePreviewAsync"
+                                                     OnCancel="CancelCreate" />
+        </ControlPlanePanel>
+    }
+
+    @if (_deploymentsResult is null)
+    {
+        <ControlPlanePanel Title="Loading deployments" aria-live="polite">
+            <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+        </ControlPlanePanel>
+    }
+    else if (!_deploymentsResult.IsSuccess)
+    {
+        <ControlPlanePanel Title="Deployments unavailable">
+            <p class="control-plane-deployments__message" role="alert">@DeploymentProblem</p>
+        </ControlPlanePanel>
+    }
+    else
+    {
+        <ControlPlanePanel Title="Deployment inventory" Description="@DeploymentCountLabel">
+            @if (Deployments.Items.Count == 0)
+            {
+                <p class="control-plane-deployments__message">No deployments.</p>
+            }
+            else
+            {
+                <MudTable T="ControlPlaneDeployment"
+                          Items="@Deployments.Items"
+                          Dense="true"
+                          Hover="true"
+                          Elevation="0"
+                          Class="control-plane-deployments__table">
+                    <HeaderContent>
+                        <MudTh>Name</MudTh>
+                        <MudTh>Status</MudTh>
+                        <MudTh>Event mode</MudTh>
+                        <MudTh>Placement</MudTh>
+                        <MudTh>Version</MudTh>
+                        <MudTh>Updated</MudTh>
+                        <MudTh Class="control-plane-deployments__actions-heading">Actions</MudTh>
+                    </HeaderContent>
+                    <RowTemplate Context="deployment">
+                        <MudTd DataLabel="Name">
+                            <span class="control-plane-deployments__name">@deployment.DisplayName</span>
+                        </MudTd>
+                        <MudTd DataLabel="Status">@FormatEnum(deployment.Status)</MudTd>
+                        <MudTd DataLabel="Event mode">@FormatEnum(deployment.Specification.EventDeploymentMode)</MudTd>
+                        <MudTd DataLabel="Placement">@FormatEnum(deployment.Specification.InfrastructurePlacement)</MudTd>
+                        <MudTd DataLabel="Version">@deployment.Specification.EventVersion</MudTd>
+                        <MudTd DataLabel="Updated">@deployment.UpdatedAt.ToLocalTime().ToString("g")</MudTd>
+                        <MudTd DataLabel="Actions">
+                            <div class="control-plane-deployments__row-actions">
+                                @if (_busyDeploymentId == deployment.Id)
+                                {
+                                    <MudProgressCircular Size="Size.Small" Color="Color.Primary" Indeterminate="true" />
+                                }
+                                <MudTooltip Text="Review deployment">
+                                    <MudIconButton Icon="@Icons.Material.Filled.Visibility"
+                                                   Color="Color.Default"
+                                                   Size="Size.Small"
+                                                   Disabled="@IsBusy"
+                                                   OnClick="@(() => SelectDeploymentAsync(deployment))"
+                                                   aria-label="@($"Review {deployment.DisplayName}")" />
+                                </MudTooltip>
+                                @if (HasDeploymentLink(deployment, ControlPlaneLinkRelations.Preview))
+                                {
+                                    <MudTooltip Text="Create a new preview revision">
+                                        <MudIconButton Icon="@Icons.Material.Filled.Preview"
+                                                       Color="Color.Primary"
+                                                       Size="Size.Small"
+                                                       Disabled="@IsBusy"
+                                                       OnClick="@(() => BeginRepreviewAsync(deployment))"
+                                                       aria-label="@($"Preview {deployment.DisplayName}")" />
+                                    </MudTooltip>
+                                }
+                            </div>
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+                @if (Deployments.TotalPages > 1)
+                {
+                    <nav class="control-plane-deployments__pagination" aria-label="Deployment pages">
+                        <MudTooltip Text="Previous page">
+                            <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft"
+                                           Size="Size.Small"
+                                           Disabled="@(IsBusy || Deployments.PageNumber <= 1)"
+                                           OnClick="PreviousPageAsync"
+                                           aria-label="Previous deployment page" />
+                        </MudTooltip>
+                        <span>Page @Deployments.PageNumber of @Deployments.TotalPages</span>
+                        <MudTooltip Text="Next page">
+                            <MudIconButton Icon="@Icons.Material.Filled.ChevronRight"
+                                           Size="Size.Small"
+                                           Disabled="@(IsBusy || Deployments.PageNumber >= Deployments.TotalPages)"
+                                           OnClick="NextPageAsync"
+                                           aria-label="Next deployment page" />
+                        </MudTooltip>
+                    </nav>
+                }
+            }
+        </ControlPlanePanel>
+    }
+
+    @if (CurrentDeployment is not null)
+    {
+        <ControlPlanePanel Title="@CurrentDeployment.DisplayName"
+                           Class="@DetailsPanelClass">
+            <ActionsContent>
+                @if (CanRepreview)
+                {
+                    <ControlPlaneActionButton Color="Color.Primary"
+                                              Variant="Variant.Outlined"
+                                              Size="Size.Small"
+                                              Disabled="@IsBusy"
+                                              StartIcon="@Icons.Material.Filled.Preview"
+                                              AriaLabel="Create a new preview revision"
+                                              OnClick="ToggleRepreview">New revision</ControlPlaneActionButton>
+                }
+                @if (CanApprove)
+                {
+                    <ControlPlaneActionButton Color="Color.Success"
+                                              Variant="Variant.Filled"
+                                              Size="Size.Small"
+                                              Disabled="@IsBusy"
+                                              StartIcon="@Icons.Material.Filled.CheckCircle"
+                                              AriaLabel="Approve current deployment revision"
+                                              OnClick="ApproveAsync">Approve</ControlPlaneActionButton>
+                }
+                @if (CanProvision)
+                {
+                    <ControlPlaneActionButton Color="Color.Success"
+                                              Variant="Variant.Filled"
+                                              Size="Size.Small"
+                                              Disabled="@IsBusy"
+                                              StartIcon="@Icons.Material.Filled.PlayArrow"
+                                              AriaLabel="Provision approved deployment revision"
+                                              OnClick="ProvisionAsync">Provision</ControlPlaneActionButton>
+                }
+                <MudTooltip Text="Close deployment details">
+                    <MudIconButton Icon="@Icons.Material.Filled.Close"
+                                   Size="Size.Small"
+                                   Disabled="@IsBusy"
+                                   OnClick="CloseDetails"
+                                   aria-label="Close deployment details" />
+                </MudTooltip>
+            </ActionsContent>
+
+            <ChildContent>
+                @if (_showRepreview && CanRepreview)
+                {
+                    <div class="control-plane-deployments__revision-form">
+                        <ControlPlaneDeploymentSpecificationForm @key="CurrentDeployment.Id"
+                                                                 Specification="@CurrentDeployment.Specification"
+                                                                 SubmitLabel="Create revision preview"
+                                                                 Disabled="@IsBusy"
+                                                                 OnSubmit="RepreviewAsync"
+                                                                 OnCancel="CancelRepreview" />
+                    </div>
+                }
+                else
+                {
+                    <section class="control-plane-deployments__section" aria-labelledby="deployment-specification-heading">
+                    <h3 id="deployment-specification-heading">Desired state</h3>
+                    <dl class="control-plane-deployments__facts">
+                        <div><dt>Schema</dt><dd>@CurrentDeployment.Specification.SchemaVersion</dd></div>
+                        <div><dt>Event mode</dt><dd>@FormatEnum(CurrentDeployment.Specification.EventDeploymentMode)</dd></div>
+                        <div><dt>Infrastructure placement</dt><dd>@FormatEnum(CurrentDeployment.Specification.InfrastructurePlacement)</dd></div>
+                        <div><dt>Release channel</dt><dd>@FormatEnum(CurrentDeployment.Specification.ReleaseChannel)</dd></div>
+                        <div><dt>Event version</dt><dd>@CurrentDeployment.Specification.EventVersion</dd></div>
+                        <div><dt>Public origin</dt><dd>@CurrentDeployment.Specification.PublicBaseUri</dd></div>
+                        <div><dt>Tenant hostname</dt><dd>@CurrentDeployment.Specification.TenantHostname</dd></div>
+                        <div><dt>Admin hostname</dt><dd>@Display(CurrentDeployment.Specification.AdminHostname)</dd></div>
+                        <div><dt>Target server</dt><dd>@CurrentDeployment.Specification.TargetServerUuid</dd></div>
+                        <div><dt>Existing project</dt><dd>@Display(CurrentDeployment.Specification.ExistingProjectUuid)</dd></div>
+                        <div><dt>Resources</dt><dd>@FormatEnum(CurrentDeployment.Specification.ResourceProfile)</dd></div>
+                        <div><dt>Keycloak</dt><dd>@FormatEnum(CurrentDeployment.Specification.KeycloakMode)</dd></div>
+                        <div><dt>Keycloak endpoint</dt><dd>@Display(CurrentDeployment.Specification.ExternalKeycloakEndpoint)</dd></div>
+                        <div><dt>Keycloak realm</dt><dd>@Display(CurrentDeployment.Specification.ExternalKeycloakRealm)</dd></div>
+                        <div><dt>Storage</dt><dd>@FormatEnum(CurrentDeployment.Specification.StorageMode)</dd></div>
+                        <div><dt>Storage endpoint</dt><dd>@Display(CurrentDeployment.Specification.ExternalStorageEndpoint)</dd></div>
+                        <div><dt>Email</dt><dd>@FormatEnum(CurrentDeployment.Specification.EmailMode)</dd></div>
+                        <div><dt>SMTP host</dt><dd>@Display(CurrentDeployment.Specification.SmtpHost)</dd></div>
+                        <div><dt>SMTP port</dt><dd>@Display(CurrentDeployment.Specification.SmtpPort)</dd></div>
+                        <div><dt>Backup</dt><dd>@FormatEnum(CurrentDeployment.Specification.BackupProfile)</dd></div>
+                        <div><dt>Erasure durability</dt><dd>@FormatEnum(CurrentDeployment.Specification.LocationPrivacyErasureDurabilityMode)</dd></div>
+                    </dl>
+                    <dl class="control-plane-deployments__facts control-plane-deployments__facts--secrets">
+                        <div><dt>Database credentials</dt><dd>@Configured(CurrentDeployment.Specification.Secrets.DatabaseCredentials)</dd></div>
+                        <div><dt>Setup token</dt><dd>@Configured(CurrentDeployment.Specification.Secrets.SetupToken)</dd></div>
+                        <div><dt>Keycloak client secret</dt><dd>@Configured(CurrentDeployment.Specification.Secrets.KeycloakClientSecret)</dd></div>
+                        <div><dt>Keycloak admin</dt><dd>@Configured(CurrentDeployment.Specification.Secrets.KeycloakAdmin)</dd></div>
+                        <div><dt>Keycloak database</dt><dd>@Configured(CurrentDeployment.Specification.Secrets.KeycloakDatabase)</dd></div>
+                        <div><dt>Object storage</dt><dd>@Configured(CurrentDeployment.Specification.Secrets.ObjectStorage)</dd></div>
+                        <div><dt>SMTP credentials</dt><dd>@Configured(CurrentDeployment.Specification.Secrets.Smtp)</dd></div>
+                        <div><dt>Redis</dt><dd>@Configured(CurrentDeployment.Specification.Secrets.Redis)</dd></div>
+                        <div><dt>Retained authority</dt><dd>@(CurrentDeployment.Specification.LocationPrivacyErasureDurabilityMode == ControlPlaneLocationPrivacyErasureDurabilityMode.RetainedAuthority ? "Configured" : "Not configured")</dd></div>
+                    </dl>
+                    </section>
+                }
+
+                @if (_revisionResult is null && !_showRepreview)
+                {
+                    <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+                }
+                else if (_revisionResult is { IsSuccess: false })
+                {
+                    <p class="control-plane-deployments__message" role="alert">@RevisionProblem</p>
+                }
+                else if (CurrentRevision is not null && !_showRepreview)
+                {
+                    <section class="control-plane-deployments__section" aria-labelledby="deployment-preview-heading">
+                    <div class="control-plane-deployments__section-heading">
+                        <h3 id="deployment-preview-heading">Revision @CurrentRevision.Revision preview</h3>
+                        <span class="@RiskClass(CurrentRevision.Preview.OverallRisk)">@FormatEnum(CurrentRevision.Preview.OverallRisk) risk</span>
+                    </div>
+                    <dl class="control-plane-deployments__facts">
+                        <div><dt>Status</dt><dd>@FormatEnum(CurrentRevision.Status)</dd></div>
+                        <div><dt>Specification hash</dt><dd class="control-plane-deployments__hash">@CurrentRevision.SpecificationHash</dd></div>
+                        <div><dt>Preview hash</dt><dd class="control-plane-deployments__hash">@CurrentRevision.PreviewHash</dd></div>
+                        <div><dt>Blocked steps</dt><dd>@(CurrentRevision.HasBlockedSteps ? "Yes" : "No")</dd></div>
+                        <div><dt>Created</dt><dd>@CurrentRevision.CreatedAt.ToLocalTime().ToString("g")</dd></div>
+                        <div><dt>Approved</dt><dd>@Display(CurrentRevision.ApprovedAt?.ToLocalTime())</dd></div>
+                    </dl>
+                    </section>
+
+                    <section class="control-plane-deployments__section" aria-labelledby="deployment-allocation-heading">
+                    <h3 id="deployment-allocation-heading">Resource allocation</h3>
+                    <dl class="control-plane-deployments__facts">
+                        <div><dt>Profile</dt><dd>@FormatEnum(CurrentRevision.Preview.ResourceAllocation.Profile)</dd></div>
+                        <div><dt>API</dt><dd>@CurrentRevision.Preview.ResourceAllocation.ApiCpuMillicores mCPU / @CurrentRevision.Preview.ResourceAllocation.ApiMemoryMiB MiB</dd></div>
+                        <div><dt>UI</dt><dd>@CurrentRevision.Preview.ResourceAllocation.UiCpuMillicores mCPU / @CurrentRevision.Preview.ResourceAllocation.UiMemoryMiB MiB</dd></div>
+                        <div><dt>Database</dt><dd>@CurrentRevision.Preview.ResourceAllocation.DatabaseCpuMillicores mCPU / @CurrentRevision.Preview.ResourceAllocation.DatabaseMemoryMiB MiB</dd></div>
+                        <div><dt>Database storage</dt><dd>@CurrentRevision.Preview.ResourceAllocation.DatabaseStorageGiB GiB</dd></div>
+                        <div><dt>Redis</dt><dd>@CurrentRevision.Preview.ResourceAllocation.RedisMemoryMiB MiB</dd></div>
+                        <div><dt>Backup retention</dt><dd>@CurrentRevision.Preview.ResourceAllocation.BackupRetentionDays days</dd></div>
+                    </dl>
+                    </section>
+
+                    @if (CurrentRevision.Preview.Compatibility.Count > 0)
+                    {
+                        <section class="control-plane-deployments__section" aria-labelledby="deployment-compatibility-heading">
+                        <h3 id="deployment-compatibility-heading">Compatibility</h3>
+                        <div class="control-plane-deployments__table-scroll">
+                            <table class="control-plane-deployments__data-table">
+                                <thead><tr><th>Component</th><th>State</th><th>Code</th></tr></thead>
+                                <tbody>
+                                    @foreach (var item in CurrentRevision.Preview.Compatibility)
+                                    {
+                                        <tr><td>@item.Component</td><td>@FormatEnum(item.State)</td><td><code>@item.Code</code></td></tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        </section>
+                    }
+
+                    @if (CurrentRevision.Preview.Warnings.Count > 0)
+                    {
+                        <section class="control-plane-deployments__section" aria-labelledby="deployment-warnings-heading">
+                        <h3 id="deployment-warnings-heading">Warnings</h3>
+                        <ul class="control-plane-deployments__list">
+                            @foreach (var warning in CurrentRevision.Preview.Warnings)
+                            {
+                                <li><code>@warning</code></li>
+                            }
+                        </ul>
+                        </section>
+                    }
+
+                    <section class="control-plane-deployments__section" aria-labelledby="deployment-steps-heading">
+                    <h3 id="deployment-steps-heading">Provider diff</h3>
+                    <div class="control-plane-deployments__table-scroll">
+                        <table class="control-plane-deployments__data-table">
+                            <thead>
+                                <tr><th>Resource</th><th>Action</th><th>Risk</th><th>Reason</th><th>Version</th><th>Secrets</th><th>Rollback</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var step in CurrentRevision.Preview.Steps)
+                                {
+                                    <tr>
+                                        <td>@step.ResourceKind<br /><code>@step.ResourceKey</code></td>
+                                        <td>@FormatEnum(step.Action)</td>
+                                        <td>@FormatEnum(step.Risk)</td>
+                                        <td><code>@step.ReasonCode</code></td>
+                                        <td>@Display(step.DesiredVersion)</td>
+                                        <td>@DisplayPurposes(step.SecretReferencePurposes)</td>
+                                        <td><code>@step.RollbackCode</code></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    </section>
+
+                    @if (CurrentRevision.Preview.RollbackNotes.Count > 0)
+                    {
+                        <section class="control-plane-deployments__section" aria-labelledby="deployment-rollback-heading">
+                        <h3 id="deployment-rollback-heading">Rollback</h3>
+                        <ul class="control-plane-deployments__list">
+                            @foreach (var note in CurrentRevision.Preview.RollbackNotes)
+                            {
+                                <li><code>@note</code></li>
+                            }
+                        </ul>
+                        </section>
+                    }
+
+                    @if (CurrentOperation is not null)
+                    {
+                        <section class="control-plane-deployments__section" aria-labelledby="deployment-operation-heading">
+                            <div class="control-plane-deployments__section-heading">
+                                <h3 id="deployment-operation-heading">Provisioning operation</h3>
+                                <div class="control-plane-deployments__row-actions">
+                                    <MudTooltip Text="Refresh operation">
+                                        <MudIconButton Icon="@Icons.Material.Filled.Refresh"
+                                                       Size="Size.Small"
+                                                       Disabled="@IsBusy"
+                                                       OnClick="RefreshOperationAsync"
+                                                       aria-label="Refresh provisioning operation" />
+                                    </MudTooltip>
+                                    @if (CanCancelOperation)
+                                    {
+                                        <MudTooltip Text="Cancel before next provider action">
+                                            <MudIconButton Icon="@Icons.Material.Filled.Cancel"
+                                                           Color="Color.Error"
+                                                           Size="Size.Small"
+                                                           Disabled="@IsBusy"
+                                                           OnClick="CancelOperationAsync"
+                                                           aria-label="Cancel provisioning operation" />
+                                        </MudTooltip>
+                                    }
+                                </div>
+                            </div>
+                            <dl class="control-plane-deployments__facts">
+                                <div><dt>Status</dt><dd>@FormatEnum(CurrentOperation.Status)</dd></div>
+                                <div><dt>Current step</dt><dd>@CurrentOperation.CurrentStep</dd></div>
+                                <div><dt>Reconciliation</dt><dd>@FormatEnum(CurrentOperation.ReconciliationStatus)</dd></div>
+                                <div><dt>Attempts</dt><dd>@CurrentOperation.Attempts.Count</dd></div>
+                                <div><dt>Next attempt</dt><dd>@Display(CurrentOperation.NextAttemptAt?.ToLocalTime())</dd></div>
+                                <div><dt>Cancellation requested</dt><dd>@Display(CurrentOperation.CancellationRequestedAt?.ToLocalTime())</dd></div>
+                                <div><dt>Terminal error</dt><dd>@Display(CurrentOperation.TerminalErrorCode)</dd></div>
+                                <div><dt>Updated</dt><dd>@CurrentOperation.UpdatedAt.ToLocalTime().ToString("g")</dd></div>
+                            </dl>
+                        </section>
+                    }
+                }
+            </ChildContent>
+        </ControlPlanePanel>
+    }
+</div>
+
+@code {
+    private ControlPlaneResult<ControlPlanePage<ControlPlaneDeployment>>? _deploymentsResult;
+    private ControlPlaneResult<ControlPlaneDeployment>? _selectedDeploymentResult;
+    private ControlPlaneResult<ControlPlaneDeploymentRevision>? _revisionResult;
+    private ControlPlaneResult<ControlPlaneProvisioningOperation>? _provisioningOperationResult;
+    private Guid? _busyDeploymentId;
+    private bool _isBusy;
+    private bool _showCreate;
+    private bool _showRepreview;
+    private Guid _customerAccountId;
+    private Guid _infrastructureConnectionId;
+    private string? _displayName;
+    private string? _operationMessage;
+    private string? _provisionIdempotencyKey;
+    private int _pageNumber = 1;
+    private bool _operationFailed;
+    private CancellationTokenSource? _operationPollingCancellation;
+    private long _operationPollingGeneration;
+    private IJSObjectReference? _refreshModule;
+    private IJSObjectReference? _refreshScheduler;
+    private DotNetObjectReference<ControlPlaneDeploymentsPage>? _refreshReference;
+    private bool _refreshSchedulerDirty;
+    private bool _operationRefreshInFlight;
+    private bool _automaticRefreshUnavailable;
+    private bool _disposed;
+
+    private static ControlPlanePage<T> EmptyPage<T>() =>
+        new([], 1, 50, 0, 0, ControlPlaneHal.EmptyLinks);
+
+    private ControlPlanePage<ControlPlaneDeployment> Deployments =>
+        _deploymentsResult?.Value ?? EmptyPage<ControlPlaneDeployment>();
+
+    private Guid? SelectedCustomerId => _customerAccountId == Guid.Empty ? null : _customerAccountId;
+    private Guid? SelectedConnectionId => _infrastructureConnectionId == Guid.Empty ? null : _infrastructureConnectionId;
+
+    private async Task<bool> ValidateCustomerAsync(Guid id, CancellationToken cancellationToken) =>
+        await CustomerService.GetAsync(id, cancellationToken) is { IsSuccess: true, Value: { } item } && item.Id == id;
+
+    private async Task<bool> ValidateConnectionAsync(Guid id, CancellationToken cancellationToken) =>
+        await InfrastructureService.GetAsync(id, cancellationToken) is { IsSuccess: true, Value: { } item } && item.Id == id;
+
+    private ControlPlaneDeployment? CurrentDeployment => _selectedDeploymentResult?.Value;
+    private ControlPlaneDeploymentRevision? CurrentRevision => _revisionResult?.Value;
+    private ControlPlaneProvisioningOperation? CurrentOperation => _provisioningOperationResult?.Value;
+    private bool IsBusy => _isBusy || _busyDeploymentId is not null;
+    private static ControlPlaneHalTarget CreatePreviewTarget =>
+        ControlPlanePageHalTargets.DeploymentsCollection(ControlPlaneLinkRelations.CreatePreview)!;
+    private bool CanCreatePreview => ControlPlaneHal.HasLink(Deployments, CreatePreviewTarget);
+    private bool CanRepreview => HasDeploymentLink(CurrentDeployment, ControlPlaneLinkRelations.Preview);
+    private bool CanApprove => CurrentDeployment is { } deployment
+        && CurrentRevision is { DeploymentId: var deploymentId } revision
+        && deploymentId == deployment.Id
+        && HasRevisionLink(revision, ControlPlaneLinkRelations.Approve);
+    private bool CanProvision => CurrentDeployment is { } deployment
+        && CurrentRevision is { DeploymentId: var deploymentId } revision
+        && deploymentId == deployment.Id
+        && HasRevisionLink(revision, ControlPlaneLinkRelations.Provision);
+    private string? DetailsPanelClass => CanRepreview || CanApprove || CanProvision
+        ? null
+        : "control-plane-panel--single-compact-action";
+    private bool CanCancelOperation => CurrentDeployment is { } deployment
+        && CurrentOperation is { DeploymentId: var deploymentId } operation
+        && deploymentId == deployment.Id
+        && HasOperationLink(operation, ControlPlaneLinkRelations.Cancel);
+    private string DeploymentProblem => ControlPlaneUiText.Problem(
+        _deploymentsResult,
+        "The deployment inventory could not be loaded.");
+    private string RevisionProblem => ControlPlaneUiText.Problem(
+        _revisionResult,
+        "The current deployment revision could not be loaded.");
+    private string DeploymentCountLabel => Deployments.TotalCount == 1
+        ? "1 deployment"
+        : $"{Deployments.TotalCount} deployments";
+
+    protected override Task OnInitializedAsync() => ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        _isBusy = true;
+        try
+        {
+            _deploymentsResult = await DeploymentService.ListAsync(_pageNumber, 50);
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private void ToggleCreate()
+    {
+        if (!CanCreatePreview)
+        {
+            return;
+        }
+
+        _showCreate = !_showCreate;
+        _showRepreview = false;
+        _operationMessage = null;
+    }
+
+    private void CancelCreate()
+    {
+        _showCreate = false;
+        ClearCreateEnvelope();
+    }
+
+    private async Task CreatePreviewAsync(ControlPlaneDeploymentSpecification specification)
+    {
+        if (!CanCreatePreview || _customerAccountId == Guid.Empty
+            || _infrastructureConnectionId == Guid.Empty || string.IsNullOrWhiteSpace(_displayName))
+        {
+            SetOperationMessage("Customer, connection, and display name are required.", failed: true);
+            return;
+        }
+
+        var request = new ControlPlaneDeploymentCreatePreviewRequest(
+            _customerAccountId,
+            _infrastructureConnectionId,
+            _displayName.Trim(),
+            specification);
+        bool wasBusy = IsBusy;
+        _isBusy = true;
+        try
+        {
+            var result = await ControlPlaneHal.DispatchAsync(
+                Deployments,
+                CreatePreviewTarget,
+                wasBusy,
+                () => DeploymentService.CreatePreviewAsync(request));
+            if (result is null)
+            {
+                return;
+            }
+
+            if (result.IsSuccess && result.Value is { } preview
+                && preview.Deployment.Id != Guid.Empty
+                && preview.Deployment.CustomerAccountId == request.CustomerAccountId
+                && preview.Deployment.InfrastructureConnectionId == request.InfrastructureConnectionId
+                && preview.Revision.Id != Guid.Empty
+                && preview.Revision.DeploymentId == preview.Deployment.Id)
+            {
+                StopOperationPolling();
+                _selectedDeploymentResult = ControlPlaneResult.Success(preview.Deployment);
+                _revisionResult = ControlPlaneResult.Success(preview.Revision);
+                _provisioningOperationResult = null;
+                _provisionIdempotencyKey = null;
+                _showCreate = false;
+                SetOperationMessage($"Preview revision {preview.Revision.Revision} created.", failed: false);
+                ClearCreateEnvelope();
+                _deploymentsResult = await DeploymentService.ListAsync(_pageNumber, 50);
+            }
+            else if (result.IsSuccess)
+            {
+                SetOperationMessage(ResourceIdentityMismatch, failed: true);
+            }
+            else
+            {
+                SetOperationMessage(
+                    ControlPlaneUiText.Problem(result, "The deployment preview could not be created."),
+                    failed: true);
+            }
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task SelectDeploymentAsync(ControlPlaneDeployment deployment)
+    {
+        StopOperationPolling();
+        bool wasBusy = IsBusy;
+        _busyDeploymentId = deployment.Id;
+        _operationMessage = null;
+        _showRepreview = false;
+        _revisionResult = null;
+        _provisioningOperationResult = null;
+        _provisionIdempotencyKey = null;
+        var deploymentResult = await DeploymentService.GetAsync(deployment.Id);
+        if (deploymentResult.IsSuccess
+            && deploymentResult.Value is { } returnedDeployment
+            && !SameDeploymentIdentity(deployment, returnedDeployment))
+        {
+            _selectedDeploymentResult = IdentityMismatch<ControlPlaneDeployment>();
+            _busyDeploymentId = null;
+            return;
+        }
+
+        _selectedDeploymentResult = deploymentResult;
+        if (deploymentResult.IsSuccess
+            && deploymentResult.Value is { } selectedDeployment
+            && HasDeploymentLink(selectedDeployment, ControlPlaneLinkRelations.LatestRevision))
+        {
+            var revisionResult = await DispatchDeploymentAsync(
+                selectedDeployment,
+                ControlPlaneLinkRelations.LatestRevision,
+                wasBusy,
+                () => DeploymentService.GetLatestRevisionAsync(selectedDeployment.Id));
+            _revisionResult = revisionResult is { IsSuccess: true, Value: { } revision }
+                && revision.DeploymentId != selectedDeployment.Id
+                    ? IdentityMismatch<ControlPlaneDeploymentRevision>()
+                    : revisionResult;
+        }
+        else if (deploymentResult.IsSuccess)
+        {
+            _revisionResult = ControlPlaneResult.Failure<ControlPlaneDeploymentRevision>(
+                ControlPlaneResultKind.NotFound,
+                new ControlPlaneProblem(
+                    "latest_revision_unavailable",
+                    "The latest deployment revision is not available."));
+        }
+
+        if (deploymentResult.IsSuccess
+            && deploymentResult.Value is { } operationDeployment
+            && HasDeploymentLink(operationDeployment, ControlPlaneLinkRelations.LatestOperation))
+        {
+            var operationResult = await DispatchDeploymentAsync(
+                operationDeployment,
+                ControlPlaneLinkRelations.LatestOperation,
+                wasBusy,
+                () => DeploymentService.GetLatestOperationAsync(operationDeployment.Id));
+            _provisioningOperationResult = operationResult is { IsSuccess: true, Value: { } operation }
+                && !IsDirectDeploymentOperation(operationDeployment.Id, operation)
+                    ? IdentityMismatch<ControlPlaneProvisioningOperation>()
+                    : operationResult;
+        }
+
+        _busyDeploymentId = null;
+        StartOperationPolling(CurrentOperation);
+    }
+
+    private async Task ProvisionAsync()
+    {
+        if (!CanProvision || CurrentDeployment is null || CurrentRevision is null)
+        {
+            return;
+        }
+
+        var deployment = CurrentDeployment;
+        var revision = CurrentRevision;
+        if (!await ControlPlaneConfirmation.ShowAsync(
+                Dialogs,
+                "Confirm deployment provisioning",
+                $"Provision {deployment.DisplayName} from approved revision {revision.Revision}. A provider command may complete even if this UI disconnects.",
+                $"PROVISION {deployment.DisplayName} REVISION {revision.Revision}",
+                "Provision",
+                Color.Success)
+            || CurrentDeployment?.Id != deployment.Id
+            || CurrentDeployment.CustomerAccountId != deployment.CustomerAccountId
+            || CurrentDeployment.InfrastructureConnectionId != deployment.InfrastructureConnectionId
+            || CurrentRevision?.Id != revision.Id
+            || CurrentRevision.DeploymentId != revision.DeploymentId
+            || CurrentRevision?.Revision != revision.Revision
+            || !CanProvision)
+        {
+            return;
+        }
+
+        bool wasBusy = IsBusy;
+        StopOperationPolling();
+        _busyDeploymentId = deployment.Id;
+        _provisionIdempotencyKey ??= Guid.NewGuid().ToString("N");
+        try
+        {
+            var result = await DispatchRevisionAsync(
+                revision,
+                ControlPlaneLinkRelations.Provision,
+                wasBusy,
+                () => DeploymentService.ProvisionAsync(
+                    revision.DeploymentId,
+                    revision.Revision,
+                    revision.SpecificationHash,
+                    revision.PreviewHash,
+                    _provisionIdempotencyKey));
+            if (result is null)
+            {
+                return;
+            }
+
+            if (result.IsSuccess && result.Value is not null)
+            {
+                if (result.Value.Id == Guid.Empty
+                    || result.Value.DeploymentId != revision.DeploymentId
+                    || result.Value.ApprovedRevision != revision.Revision)
+                {
+                    _provisioningOperationResult = IdentityMismatch<ControlPlaneProvisioningOperation>();
+                    SetOperationMessage(ResourceIdentityMismatch, failed: true);
+                }
+                else
+                {
+                    _provisioningOperationResult = result;
+                    SetOperationMessage($"Provisioning operation {result.Value.Id} scheduled.", failed: false);
+                }
+            }
+            else
+            {
+                SetOperationMessage(
+                    ControlPlaneUiText.Problem(result, "The provisioning operation could not be scheduled."),
+                    failed: true);
+            }
+        }
+        finally
+        {
+            _busyDeploymentId = null;
+            StartOperationPolling(CurrentOperation);
+        }
+    }
+
+    private async Task RefreshOperationAsync()
+    {
+        if (CurrentOperation is null || IsBusy || _operationRefreshInFlight)
+        {
+            return;
+        }
+
+        var operation = CurrentOperation;
+        var deploymentId = CurrentDeployment?.Id;
+        bool wasBusy = IsBusy;
+        StopOperationPolling();
+        _isBusy = true;
+        try
+        {
+            var result = await DispatchOperationAsync(
+                operation,
+                ControlPlaneLinkRelations.Self,
+                wasBusy,
+                () => DeploymentService.GetOperationAsync(operation.Id));
+            if (result is null
+                || CurrentDeployment?.Id != deploymentId
+                || CurrentOperation?.Id != operation.Id)
+            {
+                return;
+            }
+
+            _provisioningOperationResult = result.IsSuccess
+                && result.Value is { } returnedOperation
+                && (returnedOperation.Id != operation.Id
+                    || !IsDirectDeploymentOperation(deploymentId, returnedOperation))
+                    ? IdentityMismatch<ControlPlaneProvisioningOperation>()
+                    : result;
+        }
+        finally
+        {
+            _isBusy = false;
+            StartOperationPolling(CurrentOperation);
+        }
+    }
+
+    private async Task CancelOperationAsync()
+    {
+        if (!CanCancelOperation || CurrentOperation is null)
+        {
+            return;
+        }
+
+        var operation = CurrentOperation;
+        if (!await ControlPlaneConfirmation.ShowAsync(
+                Dialogs,
+                "Confirm operation cancellation",
+                "Request cancellation before the next provider action. Actions already accepted by the provider are not reversed.",
+                $"CANCEL {operation.Id}",
+                "Request cancellation")
+            || CurrentOperation?.Id != operation.Id
+            || !CanCancelOperation)
+        {
+            return;
+        }
+
+        bool wasBusy = IsBusy;
+        StopOperationPolling();
+        _isBusy = true;
+        try
+        {
+            var result = await DispatchOperationAsync(
+                operation,
+                ControlPlaneLinkRelations.Cancel,
+                wasBusy,
+                () => DeploymentService.CancelOperationAsync(operation.Id));
+            if (result is null)
+            {
+                return;
+            }
+
+            if (result.IsSuccess
+                && result.Value is { } returnedOperation
+                && (returnedOperation.Id != operation.Id
+                    || returnedOperation.DeploymentId != operation.DeploymentId))
+            {
+                _provisioningOperationResult = IdentityMismatch<ControlPlaneProvisioningOperation>();
+                SetOperationMessage(ResourceIdentityMismatch, failed: true);
+                return;
+            }
+
+            _provisioningOperationResult = result;
+            SetOperationMessage(
+                result.IsSuccess
+                    ? "Provisioning cancellation requested."
+                    : ControlPlaneUiText.Problem(result, "The provisioning operation could not be cancelled."),
+                failed: !result.IsSuccess);
+        }
+        finally
+        {
+            _isBusy = false;
+            StartOperationPolling(CurrentOperation);
+        }
+    }
+
+    private async Task BeginRepreviewAsync(ControlPlaneDeployment deployment)
+    {
+        await SelectDeploymentAsync(deployment);
+        _showRepreview = CanRepreview;
+    }
+
+    private void ToggleRepreview()
+    {
+        if (!CanRepreview)
+        {
+            return;
+        }
+
+        _showRepreview = !_showRepreview;
+        _operationMessage = null;
+    }
+
+    private void CancelRepreview() => _showRepreview = false;
+
+    private async Task RepreviewAsync(ControlPlaneDeploymentSpecification specification)
+    {
+        if (!CanRepreview || CurrentDeployment is null)
+        {
+            return;
+        }
+
+        var deployment = CurrentDeployment;
+        bool wasBusy = IsBusy;
+        _busyDeploymentId = deployment.Id;
+        try
+        {
+            var result = await DispatchDeploymentAsync(
+                deployment,
+                ControlPlaneLinkRelations.Preview,
+                wasBusy,
+                () => DeploymentService.RepreviewAsync(deployment.Id, specification));
+            if (result is null)
+            {
+                return;
+            }
+
+            if (result.IsSuccess && result.Value is { } preview
+                && SameDeploymentIdentity(deployment, preview.Deployment)
+                && preview.Revision.Id != Guid.Empty
+                && preview.Revision.DeploymentId == deployment.Id)
+            {
+                _selectedDeploymentResult = ControlPlaneResult.Success(preview.Deployment);
+                _revisionResult = ControlPlaneResult.Success(preview.Revision);
+                _provisioningOperationResult = null;
+                _provisionIdempotencyKey = null;
+                _showRepreview = false;
+                SetOperationMessage($"Preview revision {preview.Revision.Revision} created.", failed: false);
+                _deploymentsResult = await DeploymentService.ListAsync(_pageNumber, 50);
+            }
+            else if (result.IsSuccess)
+            {
+                SetOperationMessage(ResourceIdentityMismatch, failed: true);
+            }
+            else
+            {
+                SetOperationMessage(
+                    ControlPlaneUiText.Problem(result, "The deployment preview could not be updated."),
+                    failed: true);
+            }
+        }
+        finally
+        {
+            _busyDeploymentId = null;
+        }
+    }
+
+    private async Task ApproveAsync()
+    {
+        if (!CanApprove || CurrentDeployment is null || CurrentRevision is null)
+        {
+            return;
+        }
+
+        var deployment = CurrentDeployment;
+        var revision = CurrentRevision;
+        if (!await ControlPlaneConfirmation.ShowAsync(
+                Dialogs,
+                "Confirm revision approval",
+                $"Approve revision {revision.Revision} for {deployment.DisplayName}. Provisioning becomes available only from this exact reviewed revision.",
+                $"APPROVE {deployment.DisplayName} REVISION {revision.Revision}",
+                "Approve revision",
+                Color.Success)
+            || CurrentDeployment?.Id != deployment.Id
+            || CurrentDeployment.CustomerAccountId != deployment.CustomerAccountId
+            || CurrentDeployment.InfrastructureConnectionId != deployment.InfrastructureConnectionId
+            || CurrentRevision?.Id != revision.Id
+            || CurrentRevision.DeploymentId != revision.DeploymentId
+            || CurrentRevision?.Revision != revision.Revision
+            || !CanApprove)
+        {
+            return;
+        }
+
+        bool wasBusy = IsBusy;
+        _busyDeploymentId = deployment.Id;
+        try
+        {
+            var result = await DispatchRevisionAsync(
+                revision,
+                ControlPlaneLinkRelations.Approve,
+                wasBusy,
+                () => DeploymentService.ApproveAsync(
+                    revision.DeploymentId,
+                    revision.Revision,
+                    revision.SpecificationHash,
+                    revision.PreviewHash));
+            if (result is null)
+            {
+                return;
+            }
+
+            if (result.IsSuccess && result.Value is not null
+                && result.Value.Id == revision.Id
+                && result.Value.DeploymentId == revision.DeploymentId
+                && result.Value.Revision == revision.Revision)
+            {
+                _revisionResult = result;
+                SetOperationMessage($"Revision {result.Value.Revision} approved.", failed: false);
+            }
+            else if (result.IsSuccess)
+            {
+                _revisionResult = IdentityMismatch<ControlPlaneDeploymentRevision>();
+                SetOperationMessage(ResourceIdentityMismatch, failed: true);
+            }
+            else
+            {
+                SetOperationMessage(
+                    ControlPlaneUiText.Problem(result, "The deployment revision could not be approved."),
+                    failed: true);
+            }
+        }
+        finally
+        {
+            _busyDeploymentId = null;
+        }
+    }
+
+    private void CloseDetails()
+    {
+        StopOperationPolling();
+        _selectedDeploymentResult = null;
+        _revisionResult = null;
+        _provisioningOperationResult = null;
+        _provisionIdempotencyKey = null;
+        _showRepreview = false;
+    }
+
+    private async Task PreviousPageAsync()
+    {
+        if (_pageNumber <= 1)
+        {
+            return;
+        }
+
+        _pageNumber--;
+        await ReloadAsync();
+    }
+
+    private async Task NextPageAsync()
+    {
+        if (_pageNumber >= Deployments.TotalPages)
+        {
+            return;
+        }
+
+        _pageNumber++;
+        await ReloadAsync();
+    }
+
+    private void ClearCreateEnvelope()
+    {
+        _customerAccountId = Guid.Empty;
+        _infrastructureConnectionId = Guid.Empty;
+        _displayName = null;
+    }
+
+    private void SetOperationMessage(string message, bool failed)
+    {
+        _operationMessage = ControlPlaneUiText.Bounded(
+            message,
+            "The deployment action could not be completed.");
+        _operationFailed = failed;
+    }
+
+    private static string Display(object? value) => value switch
+    {
+        null => "Not configured",
+        string text when string.IsNullOrWhiteSpace(text) => "Not configured",
+        _ => value.ToString() ?? "Not configured"
+    };
+
+    private static string Configured(string? reference) =>
+        string.IsNullOrWhiteSpace(reference) ? "Not configured" : "Configured";
+
+    private const string ResourceIdentityMismatch =
+        "The returned deployment resource did not match the requested deployment.";
+
+    private static bool SameDeploymentIdentity(
+        ControlPlaneDeployment expected,
+        ControlPlaneDeployment actual) =>
+        actual.Id == expected.Id
+        && actual.CustomerAccountId == expected.CustomerAccountId
+        && actual.InfrastructureConnectionId == expected.InfrastructureConnectionId;
+
+    private static ControlPlaneResult<T> IdentityMismatch<T>() =>
+        ControlPlaneResult.Failure<T>(
+            ControlPlaneResultKind.Failed,
+            new ControlPlaneProblem("resource_identity_mismatch", ResourceIdentityMismatch));
+
+    private static string DisplayPurposes(IReadOnlyList<string> purposes) =>
+        purposes.Count == 0 ? "None" : string.Join(", ", purposes);
+
+    private static string RiskClass(ControlPlaneDeploymentPreviewRisk risk) =>
+        $"control-plane-deployments__risk control-plane-deployments__risk--{risk.ToString().ToLowerInvariant()}";
+
+    private static string FormatEnum<T>(T value) where T : Enum =>
+        System.Text.RegularExpressions.Regex.Replace(value.ToString(), "([a-z0-9])([A-Z])", "$1 $2");
+
+    private static bool HasDeploymentLink(ControlPlaneDeployment? deployment, string relation)
+    {
+        if (deployment is null)
+        {
+            return false;
+        }
+
+        return ControlPlanePageHalTargets.Deployment(deployment.Id, relation) is { } target
+            && ControlPlaneHal.HasLink(deployment, target);
+    }
+
+    private static Task<ControlPlaneResult<T>?> DispatchDeploymentAsync<T>(
+        ControlPlaneDeployment deployment,
+        string relation,
+        bool busy,
+        Func<Task<ControlPlaneResult<T>>> dispatch)
+    {
+        return ControlPlanePageHalTargets.Deployment(deployment.Id, relation) is { } target
+            ? ControlPlaneHal.DispatchAsync(deployment, target, busy, dispatch)
+            : Task.FromResult<ControlPlaneResult<T>?>(null);
+    }
+
+    private static bool HasRevisionLink(
+        ControlPlaneDeploymentRevision? revision,
+        string relation)
+    {
+        if (revision is null)
+        {
+            return false;
+        }
+
+        return ControlPlanePageHalTargets.Revision(
+                revision.DeploymentId,
+                revision.Revision,
+                relation) is { } target
+            && ControlPlaneHal.HasLink(revision, target);
+    }
+
+    private static Task<ControlPlaneResult<T>?> DispatchRevisionAsync<T>(
+        ControlPlaneDeploymentRevision revision,
+        string relation,
+        bool busy,
+        Func<Task<ControlPlaneResult<T>>> dispatch)
+    {
+        return ControlPlanePageHalTargets.Revision(
+                revision.DeploymentId,
+                revision.Revision,
+                relation) is { } target
+            ? ControlPlaneHal.DispatchAsync(revision, target, busy, dispatch)
+            : Task.FromResult<ControlPlaneResult<T>?>(null);
+    }
+
+    private static bool HasOperationLink(ControlPlaneProvisioningOperation? operation, string relation) =>
+        operation is not null
+        && ControlPlanePageHalTargets.Operation(operation.Id, relation) is { } target
+        && ControlPlaneHal.HasLink(operation, target);
+
+    private static Task<ControlPlaneResult<T>?> DispatchOperationAsync<T>(
+        ControlPlaneProvisioningOperation operation,
+        string relation,
+        bool busy,
+        Func<Task<ControlPlaneResult<T>>> dispatch)
+    {
+        return ControlPlanePageHalTargets.Operation(operation.Id, relation) is { } target
+            ? ControlPlaneHal.DispatchAsync(operation, target, busy, dispatch)
+            : Task.FromResult<ControlPlaneResult<T>?>(null);
+    }
+
+    private void StartOperationPolling(ControlPlaneProvisioningOperation? operation)
+    {
+        StopOperationPolling();
+        if (_disposed
+            || CurrentDeployment is not { } deployment
+            || operation is null
+            || !IsDirectDeploymentOperation(deployment.Id, operation)
+            || IsTerminalOperation(operation)
+            || !HasOperationLink(operation, ControlPlaneLinkRelations.Self))
+        {
+            return;
+        }
+
+        _operationPollingCancellation = new CancellationTokenSource();
+        _refreshSchedulerDirty = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_disposed || _automaticRefreshUnavailable
+            || (_refreshModule is null && _operationPollingCancellation is null))
+        {
+            return;
+        }
+
+        try
+        {
+            if (_refreshModule is null)
+            {
+                _refreshReference = DotNetObjectReference.Create(this);
+                _refreshModule = await Javascript.InvokeAsync<IJSObjectReference>(
+                    "import", "./_content/ControlPlane.Client/js/operation-refresh.js");
+                if (_disposed)
+                {
+                    await _refreshModule.DisposeAsync();
+                    return;
+                }
+
+                _refreshScheduler = await _refreshModule.InvokeAsync<IJSObjectReference>(
+                    "create", _refreshReference);
+                if (_disposed)
+                {
+                    await _refreshScheduler.InvokeVoidAsync("dispose");
+                    await _refreshScheduler.DisposeAsync();
+                    return;
+                }
+            }
+
+            if (_refreshSchedulerDirty && _refreshScheduler is not null)
+            {
+                _refreshSchedulerDirty = false;
+                await _refreshScheduler.InvokeVoidAsync("watch",
+                    _operationPollingCancellation is not null ? _operationPollingGeneration : (long?)null);
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            StopOperationPolling();
+        }
+        catch (JSException)
+        {
+            _automaticRefreshUnavailable = true;
+            StopOperationPolling();
+            SetOperationMessage("Automatic refresh is unavailable. Use Refresh to read current state.", failed: true);
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    [JSInvokable]
+    public async Task<bool> RefreshOperationFromBrowserAsync(long generation)
+    {
+        if (CurrentDeployment is not { } deployment
+            || CurrentOperation is not { } operation
+            || _operationPollingCancellation is null
+            || !IsCurrentPollingOperation(generation, deployment.Id, operation.Id)
+            || IsTerminalOperation(operation)
+            || !HasOperationLink(operation, ControlPlaneLinkRelations.Self))
+        {
+            return false;
+        }
+
+        if (IsBusy || _operationRefreshInFlight)
+        {
+            return true;
+        }
+
+        _operationRefreshInFlight = true;
+        var cancellationToken = _operationPollingCancellation.Token;
+        try
+        {
+            // The inbound JS invocation supplies activity; renderer dispatch alone is not authority.
+            var result = await DispatchOperationAsync(
+                operation,
+                ControlPlaneLinkRelations.Self,
+                busy: false,
+                () => DeploymentService.GetOperationAsync(operation.Id, cancellationToken));
+            if (result is null || !IsCurrentPollingOperation(generation, deployment.Id, operation.Id))
+            {
+                return false;
+            }
+
+            _provisioningOperationResult = result.IsSuccess && result.Value is { } returnedOperation
+                && (returnedOperation.Id != operation.Id
+                    || !IsDirectDeploymentOperation(deployment.Id, returnedOperation))
+                    ? IdentityMismatch<ControlPlaneProvisioningOperation>()
+                    : result;
+            bool keepRefreshing = _provisioningOperationResult.IsSuccess
+                && CurrentOperation is { } current
+                && !IsTerminalOperation(current)
+                && HasOperationLink(current, ControlPlaneLinkRelations.Self);
+            if (!keepRefreshing)
+            {
+                StopOperationPolling();
+            }
+
+            await InvokeAsync(StateHasChanged);
+            return keepRefreshing;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+        finally
+        {
+            _operationRefreshInFlight = false;
+        }
+    }
+
+    private bool IsCurrentPollingOperation(long generation, Guid deploymentId, Guid operationId) =>
+        !_disposed
+        && generation == _operationPollingGeneration
+        && CurrentDeployment?.Id == deploymentId
+        && CurrentOperation?.Id == operationId;
+
+    private void StopOperationPolling()
+    {
+        _operationPollingGeneration++;
+        _refreshSchedulerDirty = true;
+        var cancellation = _operationPollingCancellation;
+        _operationPollingCancellation = null;
+        if (cancellation is null)
+        {
+            return;
+        }
+
+        cancellation.Cancel();
+        cancellation.Dispose();
+    }
+
+    private static bool IsTerminalOperation(ControlPlaneProvisioningOperation operation) =>
+        operation.Status is ControlPlaneProvisioningOperationStatus.Succeeded
+            or ControlPlaneProvisioningOperationStatus.Failed
+            or ControlPlaneProvisioningOperationStatus.Cancelled;
+
+    private static bool IsDirectDeploymentOperation(
+        Guid? deploymentId,
+        ControlPlaneProvisioningOperation operation) =>
+        deploymentId is not null
+        && operation.Id != Guid.Empty
+        && operation.DeploymentId == deploymentId
+        && operation.ManagedEventInstanceId is null
+        && operation.Kind == ControlPlaneProvisioningOperationKind.Provision;
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        StopOperationPolling();
+        try
+        {
+            if (_refreshScheduler is not null)
+            {
+                await _refreshScheduler.InvokeVoidAsync("dispose");
+                await _refreshScheduler.DisposeAsync();
+            }
+
+            if (_refreshModule is not null)
+            {
+                await _refreshModule.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        finally
+        {
+            _refreshReference?.Dispose();
+        }
+    }
+}

@@ -61,7 +61,7 @@ The workflow derives CP source, lock-inventory and Cerbos-policy byte identities
 The trusted job provides the absolute directory and independent GitHub/qualification metadata, then runs:
 
 ```sh
-CONTROL_PLANE_REQUIRE_CANDIDATE_EVIDENCE=true dotnet test --project tests/Event.ControlPlane.Operations.Tests/Event.ControlPlane.Operations.Tests.csproj --configuration Release --no-build --treenode-filter '/*/*/CandidateEvidenceTests/*' --minimum-expected-tests 1
+CONTROL_PLANE_REQUIRE_CANDIDATE_EVIDENCE=true dotnet test --project tests/ControlPlane.Operations.Tests/ControlPlane.Operations.Tests.csproj --configuration Release --no-build --treenode-filter '/*/*/CandidateEvidenceTests/*' --minimum-expected-tests 1
 ```
 
 `CONTROL_PLANE_CANDIDATE_EVIDENCE` selects the actual directory. Missing input fails in required mode. Optional local invocation skips explicitly and proves nothing; when selected alone with `--minimum-expected-tests 1`, the native runner reports zero executed tests (exit 8). Required missing-input invocation was observed to fail with exit 2. Changing producer metadata or actual report bytes rejects supplied input rather than falling back to fixtures.

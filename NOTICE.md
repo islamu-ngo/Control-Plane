@@ -5,7 +5,7 @@
 
 Last Updated: 2026-07-10 Europe/Brussels
 
-This repository may receive the existing public `Event.ControlPlane.Blazor` and `Event.ControlPlane.Client` projects from `/home/amir/ISLAMU/Github/Event` after provenance verification.
+This repository may receive the existing public `ControlPlane.Blazor` and `ControlPlane.Client` projects from `/home/amir/ISLAMU/Github/Event` after provenance verification.
 
 The public source repository currently contains a `LICENSE` file whose text is the GNU Affero General Public License, version 3. The public README states the project is licensed under `GNU AGPL-3.0-or-later`.
 
